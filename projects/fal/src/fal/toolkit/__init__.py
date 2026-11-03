@@ -32,11 +32,26 @@ from fal.toolkit.image.image import (
 from fal.toolkit.kv import KVStore
 from fal.toolkit.pydantic import FalBaseModel, Field, Hidden
 from fal.toolkit.schemas import (
+    EDIT_IMAGE_V1,
+    REFERENCE_TO_VIDEO_V1,
+    STANDARDS,
+    TEXT_TO_IMAGE_V1,
+    TEXT_TO_VIDEO_V1,
+    AspectRatioSizing,
     AudioMedia,
+    EditImageInput,
+    FalImageSizing,
     GenerationOutput,
     ImageMedia,
     Media,
+    MultiImageReference,
+    ReferenceToVideoInput,
+    SingleImageReference,
+    Standard,
+    TextToImageInput,
+    TextToVideoInput,
     VideoMedia,
+    VideoSizing,
 )
 from fal.toolkit.utils import (
     FAL_MODEL_WEIGHTS_DIR,
@@ -51,11 +66,14 @@ from fal.toolkit.video.video import Video, VideoField
 
 __all__ = [
     # Classes
+    "AspectRatioSizing",
     "Audio",
     "AudioField",
     "AudioMedia",
     "CompressedFile",
+    "EditImageInput",
     "FalBaseModel",
+    "FalImageSizing",
     "File",
     "FileField",
     "GenerationOutput",
@@ -70,10 +88,17 @@ __all__ = [
     "to_xfal",
     "KVStore",
     "Media",
+    "MultiImageReference",
+    "ReferenceToVideoInput",
+    "SingleImageReference",
+    "Standard",
+    "TextToImageInput",
+    "TextToVideoInput",
     "Video",
     "VideoField",
     "VideoMedia",
     "VideoNormalizationConfig",
+    "VideoSizing",
     "VideoValidationConfig",
     "VideoValidationOptions",
     # Pydantic utilities
@@ -92,6 +117,11 @@ __all__ = [
     "FAL_MODEL_WEIGHTS_DIR",
     "FAL_PERSISTENT_DIR",
     "FAL_REPOSITORY_DIR",
+    "EDIT_IMAGE_V1",
+    "REFERENCE_TO_VIDEO_V1",
+    "STANDARDS",
+    "TEXT_TO_IMAGE_V1",
+    "TEXT_TO_VIDEO_V1",
     # Exceptions
     "FalTookitException",
     "FileUploadException",
