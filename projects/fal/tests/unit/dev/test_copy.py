@@ -138,4 +138,4 @@ def test_cp_help_explains_the_colon(capsys):
 
     out = capsys.readouterr().out
     assert "fal dev cp :/work/out.mp4 ." in out
-    assert "known_hosts" in out
+    assert "lands inside it" in out

@@ -1157,10 +1157,11 @@ def ssh_config(
         lines.append(f"    # {note}")
     lines += [
         f"    ProxyCommand {proxy}",
-        "    # A stopped box starts on connect (~3 min, hence ConnectTimeout). "
-        "Connecting also authorizes your ~/.ssh public keys on the box.",
-        "    # ControlMaster: one connection serves the next ones (each new one costs "
-        "~6 s).",
+        # Comment lines stay under 100 columns.
+        "    # A stopped box starts on connect (~3 min, hence ConnectTimeout).",
+        "    # Connecting also authorizes your ~/.ssh public keys on the box.",
+        "    # ControlMaster: one connection serves the next ones (each new one "
+        "costs ~6 s).",
         "    ConnectTimeout 960",
         "    ServerAliveInterval 30",
         "    ControlMaster auto",

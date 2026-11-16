@@ -88,19 +88,8 @@ whenever the file changes, and removed when the file is emptied or deleted.
 EXEC_DESCRIPTION = """\
 Run one command on the box: fal dev exec -- nvidia-smi
 
-The words after -- run as one program, not through a shell. A single quoted string
-is taken as the program's name, so pipes, && and ; need a shell:
-
-  fal dev exec -- bash -c 'df -h /work && nvidia-smi'
-
-Output is passed through as it arrives, not buffered until the end (a program
-that buffers its own stdout, such as python, still prints in chunks: use python
--u). exec returns when the command does, so start a background job with its output
-redirected and read the log later (for a job that must outlive the call, run it in
-tmux instead):
-
-  fal dev exec -- bash -c 'nohup python train.py > /work/train.log 2>&1 &'
-  fal dev exec -- tail -n 20 /work/train.log
+The words after -- run as one program, not through a shell, so pipes, && and ;
+need bash -c. Output streams as it arrives (use python -u for python).
 """
 
 HOT_DESCRIPTION = """\
@@ -122,35 +111,21 @@ HOT_START_DESCRIPTION = (
 )
 
 DASH_DESCRIPTION = (
-    "Live dashboard for a running dev box. Shows GPU and CPU use, idle shutdown, "
-    "connections, the /work snapshot and recent logs. Keys: s shell, h hold, "
-    "d down, r hot restart, q quit. Watching the box does not keep it awake. "
-    "Idle shutdown counts terminal input, a connected SSH client or editor, GPU "
-    "use of 10% or more, Claude sessions, /hot requests and holds as activity. "
-    "The cost line comes from the platform's usage API and needs a key with "
-    "billing access; it is hidden otherwise."
+    "Live dashboard for a running box: GPU, idle shutdown, connections, /work and "
+    "recent logs. Keys: s shell, h hold, d down, r hot restart, q quit. Watching "
+    "does not keep the box awake."
 )
 
+ENV_NOTE = (
+    "--secret passes a team secret by name (create it with `fal secrets set`); "
+    "values are never shown. --set-env values are stored in the box's settings, "
+    "so use --secret for anything sensitive."
+)
 
-ENV_NOTES = """\
-Secrets and environment: --secret NAME gives the box a team secret. Create it
-with `fal secrets set NAME=value`; the box sees only the names you list, as
-environment variables in shells, `fal dev exec`, ssh, `hot` and Claude
-sessions, and `fal dev status` shows the names, never the values. --set-env
-KEY=VALUE sets a plain variable whose value is stored in the box's settings, so
-use --secret for anything sensitive."""
-
-STARSHIP_NOTE = """\
---starship copies only your starship.toml ($STARSHIP_CONFIG or
-~/.config/starship.toml) into the box's settings (keep secrets out of it) and
-installs starship there."""
-
-TEAM_DATA_NOTE = """\
---team-data keeps the box on the team-shared /data (shared model weights, other
-apps' files) instead of its own volume. By default /data is the box's volume,
-devbox-<name>, and the team /data is not mounted, so a box whose files are on
-the team /data needs this flag to keep them. It is not remembered: pass it on
-every deploy."""
+STARSHIP_HELP = (
+    "Use your local starship prompt on the box (copies your starship.toml into "
+    "the box's settings, so keep secrets out of it). Not remembered across deploys."
+)
 
 NAME_RULES = (
     "Which box and team\n"
@@ -207,13 +182,8 @@ def positive_int(value: str) -> int:
 
 
 NETWORK_NOTE = (
-    "Corporate networks: set HTTPS_PROXY as an http:// URL (and NO_PROXY) and fal "
-    "dev uses it for API, REST and box calls; either letter case works. For a "
-    "custom CA set SSL_CERT_FILE (REST, auth) and "
-    "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH (deploys). "
-    "Allow these hosts: api.alpha.fal.ai, rest.alpha.fal.ai, fal.run, and, for "
-    "the box image build, download.pytorch.org and claude.ai. Raise "
-    "FAL_DEV_CONNECT_TIMEOUT (seconds, default 3) if a slow proxy times out."
+    "Behind a corporate proxy: set HTTPS_PROXY (an http:// URL) and NO_PROXY; "
+    "for a custom CA, SSL_CERT_FILE."
 )
 
 
@@ -238,8 +208,11 @@ def env_pair(value: str) -> tuple[str, str]:
 
 
 def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> None:
-    """--secret and --set-env (and, on deploy, their --unset-* counterparts)."""
-    later = "fal dev deploy"
+    """--secret and --set-env (and, on deploy, their --unset-* counterparts).
+
+    On `up` these apply only when the box is created; its epilog says so once.
+    """
+    kept = " Remembered for later deploys." if removable else ""
     p.add_argument(
         "--secret",
         action="append",
@@ -247,12 +220,8 @@ def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> No
         metavar="NAME",
         type=env_name,
         help=(
-            "Give the box a team secret, by name (repeatable), e.g. HF_TOKEN. "
-            + (
-                "Remembered for later deploys."
-                if removable
-                else f"Applies when the box is created; later use `{later} --secret`."
-            )
+            "Give the box a team secret, by name (repeatable), e.g. HF_TOKEN; "
+            f"create it with `fal secrets set`.{kept}"
         ),
     )
     p.add_argument(
@@ -262,12 +231,8 @@ def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> No
         metavar="KEY=VALUE",
         type=env_pair,
         help=(
-            "Set an environment variable on the box (repeatable; not for secrets). "
-            + (
-                "Remembered for later deploys."
-                if removable
-                else f"Applies when the box is created; later use `{later} --set-env`."
-            )
+            "Set an environment variable on the box (repeatable; not for "
+            f"secrets).{kept}"
         ),
     )
     if not removable:
@@ -621,7 +586,7 @@ def _add_box_commands(subparsers, parents) -> None:
     no_save_help = (
         f"Skip saving {config.LOCAL_WORK} first; changes since the last save are lost."
     )
-    # Same list as the dash help: what keeps a box from idle shutdown.
+    # What keeps a box from idle shutdown; stated once, in the hold help.
     activity = (
         "Idle shutdown counts terminal input, a connected SSH client or editor, "
         "GPU use of 10% or more, Claude sessions, /hot requests and holds as "
@@ -633,7 +598,7 @@ def _add_box_commands(subparsers, parents) -> None:
         "Build the image and (re)deploy your box as a private app. Ends open shells.",
         description=(
             "Build the image and (re)deploy your box as a private app. Ends open "
-            f"shells.\n\n{ENV_NOTES}\n\n{STARSHIP_NOTE}\n\n{TEAM_DATA_NOTE}"
+            f"shells.\n\n{ENV_NOTE}"
         ),
         epilog=examples(
             ("fal dev deploy", "redeploy with the current settings"),
@@ -683,14 +648,13 @@ def _add_box_commands(subparsers, parents) -> None:
             "(not remembered)."
         ),
     )
-    p.add_argument(
-        "--starship",
-        action="store_true",
-        help="Use your local starship prompt on the box (not remembered).",
-    )
+    p.add_argument("--starship", action="store_true", help=STARSHIP_HELP)
     p.add_argument(
         "--dockerfile",
-        help="Your own image, based on the default (see fal/dev/remote/Dockerfile).",
+        help=(
+            "Build the box from your own Dockerfile. It replaces the default "
+            "image, so start from a copy of the default Dockerfile."
+        ),
     )
     add_user_env_arguments(p, removable=True)
     _add_yes(p, YES_DEPLOY_HELP)
@@ -698,7 +662,10 @@ def _add_box_commands(subparsers, parents) -> None:
     p.add_argument(
         "--team-data",
         action="store_true",
-        help="Keep the box on the team-shared /data (not remembered).",
+        help=(
+            "Mount the team-shared /data instead of the box's own volume (not "
+            "remembered: pass it on every deploy)."
+        ),
     )
 
     p = add(
@@ -707,20 +674,15 @@ def _add_box_commands(subparsers, parents) -> None:
         [*parents, box_up],
         "up",
         "Start the box (deploying it the first time) and wait until ready.",
-        description=(
-            "Start the box (deploying it the first time) and wait until ready.\n\n"
-            f"{ENV_NOTES}\n\n{STARSHIP_NOTE}"
-        ),
         epilog=examples(
             ("fal dev up", "start this folder's box"),
             ("fal dev up --name demo", "start (or create) a box named demo"),
             ("fal dev up --machine-type GPU-H100", "start it on another machine type"),
             ("fal dev up --json", "print the result as JSON (scripts)"),
             notes=(
-                "Starting takes a few minutes; the last start's time is remembered "
-                "on this machine and shown as the typical wait. Secrets, --set-env "
-                "and --starship apply when the box is created; to change them on an "
-                "existing box use `fal dev deploy`."
+                "Starting takes a few minutes. --secret, --set-env and --starship "
+                "apply only when up creates the box; to change them later use "
+                "`fal dev deploy`."
             ),
         ),
     )
@@ -738,11 +700,7 @@ def _add_box_commands(subparsers, parents) -> None:
         action="store_true",
         help="Open the live dashboard (fal dev dash) once the box is ready.",
     )
-    p.add_argument(
-        "--starship",
-        action="store_true",
-        help="Use your local starship prompt on the box (applies when created).",
-    )
+    p.add_argument("--starship", action="store_true", help=STARSHIP_HELP)
     add_user_env_arguments(p, removable=False)
     _add_yes(p, YES_DEPLOY_HELP)
     _add_take_over(p)
@@ -829,12 +787,14 @@ def _add_box_commands(subparsers, parents) -> None:
         epilog=examples(
             ("fal dev destroy", "delete this folder's box (asks you to type its name)"),
             ("fal dev destroy --name demo --yes", "delete demo without asking"),
+            ("fal dev destroy --name demo --yes --json", "print the result as JSON"),
             notes=(
                 "--yes needs --name, so a remembered box is never deleted by accident."
             ),
         ),
     )
     _add_yes(p, YES_DESTROY_HELP)
+    _add_json(p)
     add_box(
         "shell",
         "Open an interactive shell on the box.",
@@ -842,12 +802,10 @@ def _add_box_commands(subparsers, parents) -> None:
             ("fal dev shell", "a shell on this folder's box"),
             ("fal dev shell --name demo", "a shell on another box"),
         ),
-        description="Open an interactive shell on the box. Your own shell setup "
-        f"goes in ~/.devboxrc on the box (kept at {config.WORKSPACE_ROOT}/<name>/"
-        ".devboxrc, so it survives restarts). ssh sessions get HISTFILE, DEVBOX_* "
-        "and the uv warning too. Needs a running box: it does not start a stopped "
-        "one (run `fal dev up` first). Leave with exit or ctrl-d; the box keeps "
-        "running.",
+        description=(
+            "Open an interactive shell on a running box (start it with `fal dev up`). "
+            "Put your shell setup in ~/.devboxrc on the box; it survives restarts."
+        ),
     )
 
     p = add_box(
@@ -859,15 +817,8 @@ def _add_box_commands(subparsers, parents) -> None:
             ("fal dev exec -- bash -c 'df -h && ls /work'", "use a shell for pipes"),
             ("echo hi | fal dev exec -i -- cat", "forward piped input"),
             notes=(
-                "Needs a running box: it does not start a stopped one (run `fal dev "
-                "up` first).\n"
-                "Stdin is not forwarded unless you pass -i. There is no -t: a remote "
-                "terminal merges stderr into stdout, which exec's output-loss check "
-                "needs apart; use `fal dev shell` or ssh for an interactive program.\n"
-                "exit codes: the remote command's own code (127 means command not "
-                "found), 75 the output may be incomplete (the connection ended before "
-                "the command's end marker arrived: run it again), 1 an error before "
-                "the command ran"
+                "Needs a running box. Exit code: the command's own; 75 means the "
+                "output may be incomplete (run it again)."
             ),
         ),
     )
@@ -930,10 +881,8 @@ def _add_box_commands(subparsers, parents) -> None:
             "examples:\n"
             "  fal dev hold 4       keep the box up for 4 hours\n"
             "  fal dev hold --off   let idle shutdown apply again\n"
-            f"\n{activity} A hold lasts at most {config.MAX_HOLD_HOURS} hours and "
-            "lives on the running box only: stopping the box (fal dev down, or an "
-            "idle stop) clears it, and a new start has none. Holding a shorter "
-            "time than one already set keeps the longer one."
+            f"\n{activity} Stopping the box clears a hold; a shorter hold never "
+            "replaces a longer one."
         ),
     )
     p.add_argument(
@@ -981,14 +930,9 @@ def _add_box_commands(subparsers, parents) -> None:
             "examples:\n"
             "  fal dev cp :/work/out.mp4 .      download a file\n"
             "  fal dev cp -r ./data :/data/x    upload a folder\n"
-            "A folder copied onto a folder that already exists lands inside it: "
-            "-r ./data :/data/x makes /data/x/data when /data/x exists, and "
-            "`:/work/out .` into an existing local folder makes ./out. The final "
-            "line shows where a download landed. Relative box paths start in the "
-            "box's home folder. Each call opens its own connection (about 6 s "
-            "each); to move many files, copy a folder or use ssh. Uses scp over the "
-            "ssh-proxy with your default keys in ~/.ssh (your ~/.ssh/config is "
-            "not used); ~/.ssh/known_hosts is not touched."
+            "A folder copied onto an existing folder lands inside it. Each call "
+            "opens its own connection (about 6 s), so copy a folder rather than "
+            "many files."
         ),
     )
     p.add_argument("src", help="Source: a local path, or :path on the box.")
@@ -1194,12 +1138,12 @@ def _order_commands(subparsers) -> None:
 def _epilog() -> str:
     import textwrap
 
-    network = textwrap.fill(NETWORK_NOTE, 78)
     animation = textwrap.fill(
         "Waits animate on a terminal; set FAL_DEV_NO_ANIMATION=1 for plain "
         "status lines.",
         78,
     )
+    network = textwrap.fill(NETWORK_NOTE, 78)
     return "\n\n".join(
         [QUICK_START, NAME_RULES, EXIT_CODES, f"{animation}\n\n{network}"]
     )

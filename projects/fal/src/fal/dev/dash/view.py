@@ -253,6 +253,41 @@ def _local_time(snapshot: Snapshot, box_epoch: float, now: float) -> float:
     return box_epoch + (now - _box_clock(snapshot, now))
 
 
+class _Segments:
+    """Segments joined by a separator, wrapping only between segments.
+
+    A plain joined Text wraps at any space, which splits a value such as
+    "up 1h 00m" across lines on a narrow terminal.
+    """
+
+    def __init__(self, segments: list[Text], separator: Text):
+        self.segments = segments
+        self.separator = separator
+
+    def __rich_console__(self, console, options):
+        line = Text()
+        for segment in self.segments:
+            if not line:
+                line = segment.copy()
+                continue
+            joined = line + self.separator + segment
+            if joined.cell_len <= options.max_width:
+                line = joined
+            else:
+                yield line
+                line = segment.copy()
+        yield line
+
+    def __rich_measure__(self, console, options):
+        from rich.measure import Measurement
+
+        widest = max((s.cell_len for s in self.segments), default=0)
+        whole = sum(s.cell_len for s in self.segments) + self.separator.cell_len * max(
+            len(self.segments) - 1, 0
+        )
+        return Measurement(widest, whole)
+
+
 def header(snapshot: Snapshot, box: Box, now: float) -> RenderableType:
     state = snapshot.state
     if state is None:
@@ -278,7 +313,7 @@ def header(snapshot: Snapshot, box: Box, now: float) -> RenderableType:
         guess = estimate_cost(state.machine_type, _uptime(snapshot, now))
         if guess:
             segments.append(_estimate(guess))
-    line = Text(f" {get_column_separator_icon()} ", style=BORDER).join(segments)
+    line = _Segments(segments, Text(f" {get_column_separator_icon()} ", style=BORDER))
     title = Text.styled("fal dev", style=f"bold {ACCENT}") + Text(
         f"  {box.name}", style=TITLE
     )
@@ -653,12 +688,15 @@ def work_panel(probe: dict, box_now: float) -> RenderableType:
             f"{config.SAVE_INTERVAL_MINUTES} min and on fal dev down",
             style=MUTED,
         )
-    saved = ago(work["last_save"], box_now) if work["last_save"] else "none yet"
+    # The stamp is touched by a save and by the restore at start.
+    if work["last_save"]:
+        synced = f"{ago(work['last_save'], box_now)} (saved, or restored at start)"
+    else:
+        synced = "not yet"
     if snap:
-        saved += f" ({size(snap['size'])}"
-        saved += ", or restore)" if work["last_save"] else ")"
+        synced += f", {size(snap['size'])} snapshot"
     rows: list[tuple[str, RenderableType | str]] = [
-        ("last save", saved),
+        ("last synced", synced),
         ("unsaved changes", unsaved),
     ]
     if lease:

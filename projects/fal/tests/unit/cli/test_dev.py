@@ -142,13 +142,13 @@ def test_dev_hot_sync_run_without_watch_is_allowed(monkeypatch):
         hot_commands.cmd_sync(args)
 
 
-def test_dev_exec_help_explains_shell_syntax_and_background_jobs(capsys):
+def test_dev_exec_help_explains_shell_syntax(capsys):
     with pytest.raises(FalParserExit):
         parse_args(["dev", "exec", "--help"])
     out = " ".join(capsys.readouterr().out.split())
-    assert "exec -- bash -c 'df -h /work && nvidia-smi'" in out
-    assert "not buffered" in out
-    assert "nohup python train.py" in out
+    assert "need bash -c" in out
+    assert "exec -- bash -c 'df -h && ls /work'" in out
+    assert "python -u" in out
 
 
 @pytest.mark.parametrize(
@@ -802,9 +802,9 @@ def test_deploy_help_says_secrets_are_team_level(capsys):
         parse_args(["dev", "deploy", "--help"])
 
     out = " ".join(capsys.readouterr().out.split())
-    assert "--secret NAME gives the box a team secret" in out
-    assert "fal secrets set NAME=value" in out
-    assert "sees only the names you list" in out
+    assert "--secret passes a team secret by name" in out
+    assert "fal secrets set" in out
+    assert "values are never shown" in out
     assert "—" not in out
 
 

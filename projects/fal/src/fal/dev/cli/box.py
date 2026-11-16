@@ -539,8 +539,12 @@ def cmd_list(args):
         )
     args.console.print(table)
     if hidden:
+        stopped_total = sum(r.state == "STOPPED" for r in rows)
         err_console(args).print(
-            f"+{hidden} stopped (fal dev list --all)", markup=False, style="dim"
+            f"showing {stopped_total - hidden} of {stopped_total} stopped "
+            "(all: fal dev list --all)",
+            markup=False,
+            style="dim",
         )
 
 
@@ -605,6 +609,18 @@ def cmd_destroy(args):
         state.forget_box(box.app, args.host)
     with contextlib.suppress(OSError):
         state.forget_name(Path.cwd(), box.name, args.host)
+    if _json(args):
+        emit_json(
+            args,
+            {
+                "name": box.name,
+                "app": box.app,
+                "state": "deleted",
+                "runners_killed": len(killed),
+                "volume_kept": config.volume_name(box.name),
+            },
+        )
+        return None
     err = err_console(args)
     err.print(f"deleted {box.app}, killed {len(killed)} runner(s).")
     err.print(

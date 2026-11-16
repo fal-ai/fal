@@ -148,23 +148,33 @@ def test_require_runner():
 @pytest.mark.parametrize(
     "runners, min_concurrency, deployed, expected",
     [
-        ([make_runner("r1")], 1, True, "devbox-demo  RUNNING  1x GPU-H100  up "),
-        ([make_runner("r1")], 0, True, "devbox-demo  STOPPING"),
-        ([make_runner("r1", RunnerState.DRAINING)], 0, True, "devbox-demo  STOPPING"),
+        (
+            [make_runner("r1")],
+            1,
+            True,
+            "demo  RUNNING  app: devbox-demo  1x GPU-H100  up ",
+        ),
+        ([make_runner("r1")], 0, True, "demo  STOPPING  app: devbox-demo"),
+        (
+            [make_runner("r1", RunnerState.DRAINING)],
+            0,
+            True,
+            "demo  STOPPING  app: devbox-demo",
+        ),
         (
             [make_runner("r1", RunnerState.PENDING)],
             1,
             True,
-            "devbox-demo  STARTING  waiting for a runner (queued)",
+            "demo  STARTING  app: devbox-demo  waiting for a runner (queued)",
         ),
         (
             [make_runner("r1", RunnerState.CRASH_BACKOFF)],
             1,
             True,
-            "devbox-demo  FAILED  see why with: fal dev logs --all",
+            "demo  FAILED  app: devbox-demo  see why with: fal dev logs --all",
         ),
-        ([], 0, True, "devbox-demo  STOPPED  start it with: fal dev up"),
-        ([], 0, False, "devbox-demo  STOPPED  not deployed"),
+        ([], 0, True, "demo  STOPPED  app: devbox-demo  start it with: fal dev up"),
+        ([], 0, False, "demo  STOPPED  app: devbox-demo  not deployed"),
     ],
 )
 def test_status_line(runners, min_concurrency, deployed, expected):

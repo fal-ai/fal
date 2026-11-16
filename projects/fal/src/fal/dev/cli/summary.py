@@ -177,9 +177,12 @@ def status_line(snap: Snapshot, box: Box, now: float | None = None) -> Text:
     now = time.time() if now is None else now
     state = snap.state
     code = state.code if state else "unknown"
+    # The name `--name` takes leads; the app name is secondary, and comes before
+    # any hint so a copied command ends cleanly.
     parts = [
-        Text(box.app, style="bold"),
+        Text(box.name, style="bold"),
         Text(code.upper(), style=f"bold {STATE_STYLES.get(code, '')}"),
+        Text(f"app: {box.app}", style=MUTED),
     ]
     if owner := _other_owner(box):
         parts.append(Text(f"owner {owner}", style=MUTED))
