@@ -86,7 +86,9 @@ def show(exc: DevError, console: Console, command: str | None = None) -> None:
     if not console.is_terminal:
         _print_plain(console, plain_lines("error", title, str(exc), exc.fixes))
         return
-    console.print(error_panel(title, [str(exc)], exc.fixes))
+    # The stderr console soft-wraps (long commands stay copyable); a panel must
+    # wrap inside its frame instead, or the message is cut at the border.
+    console.print(error_panel(title, [str(exc)], exc.fixes), soft_wrap=False)
 
 
 def warn(
@@ -99,7 +101,7 @@ def warn(
     if not console.is_terminal:
         _print_plain(console, plain_lines("warning", None, message, fixes))
         return
-    console.print(_panel("warning", WARNING, title, [message], fixes))
+    console.print(_panel("warning", WARNING, title, [message], fixes), soft_wrap=False)
 
 
 def as_json(exc: DevError, command: str | None = None) -> str:

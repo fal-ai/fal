@@ -683,3 +683,26 @@ def test_the_consoles_honour_no_color_and_non_tty():
     # Piped output is never a terminal, so nothing is styled either way.
     assert run({"NO_COLOR": "1"}) == ["True", "False", "True", "False"]
     assert run({}) == ["False", "False", "False", "False"]
+
+
+def test_a_long_error_wraps_inside_the_panel_on_the_stderr_console():
+    import io
+
+    from rich.console import Console
+
+    from fal.dev.cli import error_panel
+    from fal.dev.errors import DevError
+
+    out = io.StringIO()
+    # Soft-wrapping like _stderr_console, on a 60-column terminal, no colour codes.
+    console = Console(
+        file=out, width=60, force_terminal=True, color_system=None, soft_wrap=True
+    )
+    message = "invalid choice: 'stauts' (choose from up, shell, exec, cp, status, dash)"
+
+    error_panel.show(DevError(message, title="fal dev"), console)
+    error_panel.warn(message, console)
+
+    lines = out.getvalue().splitlines()
+    assert sum("dash)" in line for line in lines) == 2
+    assert all(len(line) <= 60 for line in lines)
