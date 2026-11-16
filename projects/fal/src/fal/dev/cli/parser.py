@@ -111,8 +111,9 @@ and infer.py (def infer(state, **params): runs per request, reloaded on save).
 Saving load.py or requirements.txt reloads the weights; any other .py file
 reloads code only. Layout and requirements: fal dev hot start --help
 
-Example: fal dev hot start ./my-model, then
-fal dev hot sync --watch --run --prompt 'a red fox'
+examples:
+  fal dev hot start ./my-model                          push and load the model
+  fal dev hot sync --watch --run --prompt 'a red fox'   reload and run on save
 """
 
 HOT_START_DESCRIPTION = (
@@ -780,7 +781,7 @@ def _add_box_commands(subparsers, parents) -> None:
     _add_json(p)
     p = add_box(
         "status",
-        "Show whether the box is running.",
+        "Show the box's state, machine, uptime and hold.",
         epilog=examples(
             ("fal dev status", "one line: state, machine, uptime, hold"),
             ("fal dev status --json", "the full snapshot for scripts"),
@@ -883,13 +884,14 @@ def _add_box_commands(subparsers, parents) -> None:
     p = add_box(
         "logs",
         "Follow the box's logs.",
-        epilog=(
-            "examples:\n"
-            "  fal dev logs                 last 20 lines, then follow\n"
-            "  fal dev logs -n 100 --no-follow\n"
-            "  fal dev logs --all           the latest runner's whole log\n\n"
-            "The platform keeps only the last 23 hours of start times, so --all "
-            "cannot reach a runner older than that."
+        epilog=examples(
+            ("fal dev logs", "last 20 lines, then follow"),
+            ("fal dev logs -n 100 --no-follow", "last 100 lines, then exit"),
+            ("fal dev logs --all", "the latest runner's whole log"),
+            notes=(
+                "The platform keeps only the last 23 hours of start times, so --all "
+                "cannot reach a runner older than that."
+            ),
         ),
     )
     p.add_argument(
@@ -1061,11 +1063,18 @@ def _add_box_commands(subparsers, parents) -> None:
         "Start the hot server and wait for the model to load.",
         extra_parents=(project,),
         description=HOT_START_DESCRIPTION,
+        epilog=examples(
+            ("fal dev hot start ./my-model", "push and load the model"),
+        ),
     )
     p = add_hot(
         "sync",
         "Push a project folder to the box; reloads the server.",
         extra_parents=(project, request, hot_preview),
+        epilog=examples(
+            ("fal dev hot sync", "push the last used folder once"),
+            ("fal dev hot sync --watch --run -p steps=20", "push on save, then run"),
+        ),
     )
     p.add_argument("--watch", action="store_true", help="Keep pushing as you save.")
     p.add_argument(
@@ -1080,6 +1089,10 @@ def _add_box_commands(subparsers, parents) -> None:
         "run",
         "Send one request to the hot server.",
         extra_parents=(request, hot_preview),
+        epilog=examples(
+            ("fal dev hot run --prompt 'a red fox'", "one request, image saved"),
+            ("fal dev hot run -p steps=20 -o fox.png", "set a parameter and the file"),
+        ),
     )
     p = add_hot("status", "Show the hot server's state and last reload and request.")
     p.add_argument("--log", action="store_true", help="Also show the log tail.")
@@ -1137,6 +1150,10 @@ def _add_view_command(subparsers, parents) -> None:
         "Show images or videos (files or URLs) inline in the terminal.",
         extra_parents=(_preview_parser(),),
         team_help=argparse.SUPPRESS,
+        epilog=examples(
+            ("fal dev view hot-out/fox.png", "a file from a hot run"),
+            ("fal dev view https://example.com/clip.mp4", "a URL"),
+        ),
     )
     p.add_argument("files", nargs="+", help="Image or video files, or URLs.")
 
