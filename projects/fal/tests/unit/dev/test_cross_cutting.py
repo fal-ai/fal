@@ -61,7 +61,7 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
     ):
         assert line in text.split("Quick start")[1]
     # The proxy note and the animation note come after the commands.
-    assert text.index("Corporate networks") > text.index("Quick start")
+    assert text.index("corporate proxy") > text.index("Quick start")
     assert text.index("FAL_DEV_NO_ANIMATION") > text.index("Quick start")
     assert "ssh-proxy" in listed and "not for direct use" in listed
 
@@ -158,12 +158,11 @@ def test_yes_help_says_what_each_command_skips(capsys):
 def test_multi_line_flag_help_moved_to_the_description(capsys):
     text = " ".join(_help(["dev", "deploy"], capsys).split())
 
-    assert "--team-data Keep the box on the team-shared /data (not remembered)." in text
-    assert "--team-data keeps the box on the team-shared /data" in text
-    assert (
-        "--starship Use your local starship prompt on the box (not remembered)." in text
-    )
-    assert "--secret NAME gives the box a team secret" in text
+    assert "--team-data Mount the team-shared /data instead of the box's own" in text
+    starship = "--starship Use your local starship prompt on the box (copies your"
+    assert starship in text
+    assert starship in " ".join(_help(["dev", "up"], capsys).split())
+    assert "--secret passes a team secret by name" in text
     assert "--timeout" not in text  # deploy has none
 
 
@@ -706,3 +705,28 @@ def test_a_long_error_wraps_inside_the_panel_on_the_stderr_console():
     lines = out.getvalue().splitlines()
     assert sum("dash)" in line for line in lines) == 2
     assert all(len(line) <= 60 for line in lines)
+
+
+def test_destroy_json_prints_one_result_object(monkeypatch):
+    box = _Box()
+    box.app_info = lambda: object()
+    box.destroy = lambda: (["r1", "r2"], None)
+    monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
+    monkeypatch.setattr(box_cli.state, "forget_box", lambda *a: None)
+    monkeypatch.setattr(box_cli.state, "forget_name", lambda *a: None)
+    args = parse_args(["dev", "destroy", "--name", "demo", "--yes", "--json"])
+    console, out = _console()
+    err, errors = _console()
+    args.console, args.err = console, err
+
+    box_cli.cmd_destroy(args)
+
+    data = json.loads(out.getvalue())
+    assert data == {
+        "name": "demo",
+        "app": "devbox-demo",
+        "state": "deleted",
+        "runners_killed": 2,
+        "volume_kept": "devbox-demo",
+    }
+    assert errors.getvalue() == ""

@@ -441,7 +441,7 @@ def test_list_orders_running_first_then_recent_and_summarizes(monkeypatch):
 def test_list_caps_stopped_boxes_but_keeps_this_folders(monkeypatch):
     rows = [_row("run", "RUNNING")] + [_row(f"s{i:02d}", "STOPPED") for i in range(15)]
     text = _list(monkeypatch, rows, mine="s14")
-    assert "+4 stopped (fal dev list --all)" in text
+    assert "showing 11 of 15 stopped (all: fal dev list --all)" in text
     assert "s14  <- this folder" in text
     assert "1 running, 15 stopped" in text
     full = _list(monkeypatch, rows, mine="s14", **{})
@@ -606,11 +606,12 @@ def test_a_stopped_box_says_so_for_exec_and_shell():
 def test_ssh_config_is_compact_and_starts_with_the_host_line():
     entry = ssh_config("demo", "fal")
     assert entry.startswith("Host devbox-demo")
-    assert sum(line.strip().startswith("#") for line in entry.splitlines()) == 2
+    assert sum(line.strip().startswith("#") for line in entry.splitlines()) == 3
+    assert max(len(line) for line in entry.splitlines()) <= 100
     assert "—" not in entry
     noted = ssh_config("demo", "/abs/fal", note="absolute path: why")
     assert "# absolute path: why" in noted
-    assert sum(line.strip().startswith("#") for line in noted.splitlines()) == 3
+    assert sum(line.strip().startswith("#") for line in noted.splitlines()) == 4
 
 
 def test_proxy_command_uses_bare_fal_only_for_the_same_install(monkeypatch, tmp_path):

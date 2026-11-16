@@ -38,7 +38,9 @@ def test_status_line_for_a_running_box():
         _idle_probe(38 * 60), cost=Cost(3.15, 2.0), cost_runner="runner-abc"
     )
     line = summary.status_line(snap, FakeDashBox(), now=NOW).plain
-    assert line.startswith("devbox-demo  RUNNING  1x NVIDIA H100 80GB HBM3  up 1h 00m")
+    assert line.startswith(
+        "demo  RUNNING  app: devbox-demo  1x NVIDIA H100 80GB HBM3  up 1h 00m"
+    )
     assert "$3.15 ($2.00/h)" in line
     assert "idle stop in 38m" in line
     assert "/work saved" in line
@@ -53,11 +55,11 @@ def test_a_cpu_box_shows_its_machine_type_without_a_gpu_count():
     snap = _snapshot(_probe(gpus=[], gpu_error=None))
     on(snap, "M")
     line = summary.status_line(snap, FakeDashBox(), now=NOW).plain
-    assert line.startswith("devbox-demo  RUNNING  M  up ")
+    assert line.startswith("demo  RUNNING  app: devbox-demo  M  up ")
     snap.probe = None
     on(snap, "GPU-H100")
     assert summary.status_line(snap, FakeDashBox(), now=NOW).plain.startswith(
-        "devbox-demo  RUNNING  1x GPU-H100  up "
+        "demo  RUNNING  app: devbox-demo  1x GPU-H100  up "
     )
     # The platform only knows upper-case machine types.
     assert parse_args(["dev", "deploy", "--machine-type", " m "]).machine_type == "M"

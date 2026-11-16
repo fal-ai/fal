@@ -1254,8 +1254,15 @@ def test_header_shows_the_hold_end_instead_of_the_countdown():
 
 def test_work_panel_folds_the_snapshot_and_explains_unsaved():
     text = _frame(_snapshot())
-    assert "snapshot  " not in text
-    assert re.search(r"last save +\d+m \d+s ago \(60\.0 MB, or restore\)", text)
+    # The snapshot size rides on the sync row, not a row of its own.
+    assert not any(
+        line.strip(" │").startswith("snapshot") for line in text.splitlines()
+    )
+    assert re.search(
+        r"last synced +\d+m \d+s ago \(saved, or restored at start\), "
+        r"60\.0 MB snapshot",
+        text,
+    )
     expected = f"saved every {config.SAVE_INTERVAL_MINUTES} min and on fal dev down"
     assert expected in " ".join(text.split())
     clean = _frame(_snapshot(_probe(work={"dirty": False})))
@@ -1316,3 +1323,13 @@ def test_footer_marks_an_active_hold():
     probe = _probe(activity={"held": True, "hold_until": NOW + 600})
     keys = _text(render(_snapshot(probe), FakeDashBox(), now=NOW))
     assert "h hold 1h" in keys and "held until" in keys.splitlines()[-3]
+
+
+def test_the_header_wraps_between_segments_not_inside_one():
+    # At 80 columns the header needs two lines; no value is split across them.
+    lines = _frame(_snapshot(), width=80).splitlines()[1:3]
+    assert all(len(line) == 80 for line in lines)
+    assert any("up 1h 00m" in line for line in lines)
+    assert any(re.search(r"stops in \d+m 00s", line) for line in lines)
+    # A wrapped line starts with a segment, not a separator.
+    assert lines[1].strip()[1:].lstrip().startswith("up 1h 00m")
