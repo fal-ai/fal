@@ -737,6 +737,53 @@ def test_deploy_can_remove_a_remembered_secret_and_variable():
     }
 
 
+def _dockerfile_seen(box, **kwargs):
+    """The Dockerfile setting the box app is given by the deploy."""
+    seen = {}
+    box.client.deploy.side_effect = lambda *a, **k: seen.update(
+        dockerfile=box_module.os.environ[config.ENV_DOCKERFILE]
+    )
+    box.stop = MagicMock(return_value=True)
+    summary = box.deploy(**kwargs)
+    return seen["dockerfile"], summary
+
+
+def test_deploy_keeps_the_remembered_dockerfile(tmp_path):
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text("FROM ubuntu:22.04\n")
+    box = make_box(min_concurrency=0)
+    _dockerfile_seen(box, dockerfile=str(dockerfile))
+
+    image, summary = _dockerfile_seen(box)
+
+    assert image == str(dockerfile.resolve())
+    assert f"image: {dockerfile}" in summary
+
+
+def test_deploy_with_dockerfile_default_forgets_the_custom_image(tmp_path):
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text("FROM ubuntu:22.04\n")
+    box = make_box(min_concurrency=0)
+    _dockerfile_seen(box, dockerfile=str(dockerfile))
+
+    image, summary = _dockerfile_seen(box, dockerfile=box_module.DEFAULT_IMAGE)
+
+    assert image == ""
+    assert "image: default" in summary
+    assert _dockerfile_seen(box)[0] == ""
+
+
+def test_deploy_refuses_a_remembered_dockerfile_that_is_gone(tmp_path):
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text("FROM ubuntu:22.04\n")
+    box = make_box(min_concurrency=0)
+    _dockerfile_seen(box, dockerfile=str(dockerfile))
+    dockerfile.unlink()
+
+    with pytest.raises(DevError, match="Dockerfile is gone"):
+        box.deploy()
+
+
 def test_a_failed_deploy_does_not_change_what_is_remembered():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN")

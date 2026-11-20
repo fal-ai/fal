@@ -653,7 +653,9 @@ def _add_box_commands(subparsers, parents) -> None:
         "--dockerfile",
         help=(
             "Build the box from your own Dockerfile. It replaces the default "
-            "image, so start from a copy of the default Dockerfile."
+            "image, so start from a copy of the default Dockerfile "
+            "(fal/dev/remote/Dockerfile). Remembered on this machine for later "
+            "deploys; `--dockerfile default` goes back to the default image."
         ),
     )
     add_user_env_arguments(p, removable=True)
