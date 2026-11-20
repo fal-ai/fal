@@ -47,6 +47,8 @@ POLL_SECONDS = 10
 SSH_READY_MARKER = b"__devbox_sshd_ready__\n"
 # Pythons the default image's torch pin has wheels for.
 SUPPORTED_PYTHON = ((3, 10), (3, 13))
+# `--dockerfile default` drops a remembered custom image.
+DEFAULT_IMAGE = "default"
 # Commands on the runner that take longer than this are given up on.
 RUN_TIMEOUT_SECONDS = 60
 SAVE_TIMEOUT_SECONDS = 1800
@@ -640,6 +642,17 @@ class Box:
         from fal._version import __version__
         from fal.dev.guard import check_limits, check_owner
 
+        remembered = state.load_box(self.app, self.host)
+        if dockerfile == DEFAULT_IMAGE:
+            dockerfile = None
+        elif dockerfile is None and remembered.get("dockerfile"):
+            # Like secrets: a deploy that does not name an image keeps the box's own.
+            dockerfile = remembered["dockerfile"]
+            if not Path(dockerfile).is_file():
+                raise DevError(
+                    f"the box's Dockerfile is gone: {dockerfile}. Pass --dockerfile "
+                    f"<path>, or --dockerfile {DEFAULT_IMAGE} for the default image"
+                )
         python = sys.version_info[:2]
         if not dockerfile and not SUPPORTED_PYTHON[0] <= python <= SUPPORTED_PYTHON[1]:
             low, high = (".".join(map(str, v)) for v in SUPPORTED_PYTHON)
@@ -661,7 +674,7 @@ class Box:
         # Read first: a missing config must not fail after the box was stopped.
         starship_toml = local_starship_config() if starship else ""
         secret_names, user_env = merge_user_env(
-            state.load_box(self.app, self.host),
+            remembered,
             secrets,
             set_env,
             unset_secrets,
@@ -753,7 +766,13 @@ class Box:
         # Remembered, so that later deploys keep them. Best effort: a read-only
         # home must not fail a deploy that worked.
         with contextlib.suppress(OSError):
-            state.update_box(self.app, self.host, secrets=secret_names, env=user_env)
+            state.update_box(
+                self.app,
+                self.host,
+                secrets=secret_names,
+                env=user_env,
+                dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
+            )
         next_step = (
             "Start it with: fal dev up"
             if was_stopped
@@ -767,7 +786,8 @@ class Box:
         )
         summary = (
             f"deployed {self.app} on {machine} with {storage} at "
-            f"/data, idle shutdown after {idle_minutes} min, "
+            f"/data, image: {dockerfile or 'default'}, "
+            f"idle shutdown after {idle_minutes} min, "
             f"secrets: {', '.join(secret_names) or 'none'}, "
             f"env vars: {', '.join(user_env) or 'none'}."
         )
