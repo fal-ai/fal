@@ -110,13 +110,30 @@ SNAPSHOT_FILE = "work.tar.zst"
 SAVE_INTERVAL_MINUTES = 15
 # Written by the box at start; `fal dev down` and `fal dev deploy` run it first.
 SAVE_COMMAND = "/usr/local/bin/devbox-save"
+# Present until this runner owns the lease and has restored /work; `devbox-save`
+# exits SAVE_PENDING_EXIT meanwhile, so `fal dev down` saves on the runner that
+# still has /work.
+WORK_PENDING_FILE = "/tmp/devbox-work-pending"
+SAVE_PENDING_EXIT = 75
+# Present when the snapshot could not be restored; saves go to a copy beside it
+# so they cannot overwrite it, until `devbox-save --overwrite`.
+SAVES_BLOCKED_FILE = "/tmp/devbox-saves-blocked"
 # Names the one runner that may write the snapshot. A runner that starts while
-# the previous one is still saving (a quick restart, a preempted runner's
-# replacement) waits for it to release the lease or stop heartbeating.
+# the previous one is still running (a quick restart, a replace-before-stop
+# move) waits, without a deadline, for it to release the lease or stop
+# heartbeating.
 LEASE_FILE = "work.lease"
 LEASE_HEARTBEAT_SECONDS = 15
 LEASE_STALE_SECONDS = 60
-# Longer than the app's termination grace period, so a stopping runner can save.
+# A missing or unreadable lease is re-read this many times before it counts as free.
+LEASE_READ_ATTEMPTS = 3
+# After claiming, re-read once this much later to make sure no other runner did too.
+LEASE_CONFIRM_SECONDS = 3
+# A snapshot that fails to read is retried before saves are turned off.
+RESTORE_ATTEMPTS = 3
+RESTORE_RETRY_SECONDS = 10
+# How long `fal dev deploy` waits for a stopping runner; longer than the app's
+# termination grace period, so it can finish its save.
 LEASE_WAIT_SECONDS = 360
 
 # `fal dev hot`: a server on the box keeps a model loaded and reloads the code

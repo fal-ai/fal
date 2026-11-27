@@ -365,6 +365,9 @@ def _save_report(output: str | None) -> str:
     import re
 
     text = " ".join((output or "").split()).removeprefix("devbox-save:").strip()
+    # Not a save to the snapshot: say exactly what happened.
+    if "could not be restored" in text or text.startswith("nothing to save"):
+        return f"{config.LOCAL_WORK}: {text}"
     found = re.search(r"saved \S+ \(([^)]+)\)", text)
     if found:
         return f"{config.LOCAL_WORK} saved ({found.group(1)})"

@@ -1,5 +1,6 @@
 # >>> devbox >>>
 [ -f "$WARNING_FILE" ] && cat "$WARNING_FILE"
+[ -f "$WORK_PENDING" ] && echo "devbox: $WORK is still being restored; cd $WORK once it appears"
 if [ -n "$PS1" ]; then
   printf '\e[2mrc file: ~/.devboxrc (%s/.devboxrc). /data is cold after a restart: copy weights you need fast to %s.\e[0m\n' "$DEVBOX_WORKSPACE" "$DEVBOX_WORK"
   # Default prompt: box, GPU, path, git branch. Set before .devboxrc is sourced, so
@@ -28,5 +29,5 @@ if [ -n "$PS1" ]; then
   fi
 fi
 [ -f "$WORKSPACE/.devboxrc" ] && . "$WORKSPACE/.devboxrc"
-cd "$WORK"
+cd "$WORK" 2>/dev/null || true
 # <<< devbox <<<

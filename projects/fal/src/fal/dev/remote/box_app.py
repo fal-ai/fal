@@ -19,6 +19,7 @@ import os
 import re
 import secrets as token_secrets
 import shlex
+import shutil
 import socket
 import subprocess
 import threading
@@ -65,6 +66,10 @@ LEASE = WORKSPACE / config.LEASE_FILE
 LEASE_LOCK = Path("/tmp/devbox-lease.lock")
 SAVE_STAMP = Path(config.SAVE_STAMP)
 WARNING_FILE = Path(config.WARNING_FILE)
+WORK_PENDING = Path(config.WORK_PENDING_FILE)
+SAVES_BLOCKED = Path(config.SAVES_BLOCKED_FILE)
+# Set once /work is restored and this runner owns it.
+WORK_READY = threading.Event()
 # Dotfiles and config directories that live in the workspace and get
 # symlinked into $HOME on start.
 PERSISTED_HOME_FILES = [".gitconfig"]
@@ -211,6 +216,9 @@ def _claude_server() -> None:
     on its own after a long network outage, and right away until Claude Code is
     logged in, so it is restarted, slowly after a quick exit.
     """
+    # Its folder is under /work: anything written there before the restore would
+    # be moved aside and never saved.
+    WORK_READY.wait()
     session = config.CLAUDE_TMUX_SESSION
     # No pre-created session: after a restart it tries to reconnect the previous
     # runner's session, which the server side has already dropped, and fails.
@@ -437,38 +445,54 @@ def _write_lease(state: str) -> None:
 
 
 def _claim_lease() -> None:
-    """Wait for the previous runner to release the lease (or go stale), then take it.
+    """Wait for the previous runner to release the lease or stop heartbeating; take it.
 
-    Without this, a runner that starts while the previous one is still saving
-    restores the older snapshot and later overwrites the newer one.
+    Never takes over from a runner that is still heartbeating. A replace-before-stop
+    (consolidation, `fal runners stop --replace`) keeps the old runner alive until
+    this one is ready, so this runs after setup() returns, not inside it.
     """
-    deadline = time.time() + config.LEASE_WAIT_SECONDS
     announced = False
     while True:
-        lease = signals.read_lease(LEASE)
-        if lease is None:
-            break
-        owner, state, at = lease
-        if (
-            owner == _lease_owner()
-            or state == "released"
-            or time.time() - at > config.LEASE_STALE_SECONDS
-        ):
-            break
-        if time.time() > deadline:
-            _warn(
-                f"runner {owner} still holds {LEASE}; taking over, "
-                "its later saves are refused"
-            )
-            break
+        if _lease_is_free():
+            _write_lease("active")
+            # Another runner may have written at the same moment; one name survives.
+            time.sleep(config.LEASE_CONFIRM_SECONDS)
+            lease = signals.read_lease(LEASE)
+            if lease and lease[0] == _lease_owner() and lease[1] == "active":
+                break
+            print(f"[devbox] lost the race for {LEASE} ({lease}); waiting", flush=True)
         if not announced:
-            print(
-                f"[devbox] waiting for runner {owner} to finish saving {LOCAL_WORK}",
-                flush=True,
+            _warn(
+                f"waiting for the previous runner to save {LOCAL_WORK}; "
+                "it is restored here once that runner stops"
             )
             announced = True
         time.sleep(5)
-    _write_lease("active")
+    _clear_warning("waiting for the previous runner")
+    _clear_warning(f"{LEASE} is unreadable")
+
+
+def _lease_is_free() -> bool:
+    """True when the lease is released, stale, ours, or has never existed.
+
+    A missing or unreadable lease is re-read a few times first: on the shared
+    volume a read can land while another runner replaces the file.
+    """
+    for attempt in range(config.LEASE_READ_ATTEMPTS):
+        if attempt:
+            time.sleep(2)
+        lease = signals.read_lease(LEASE)
+        if lease is not None:
+            owner, state, at = lease
+            return (
+                owner == _lease_owner()
+                or state == "released"
+                or time.time() - at > config.LEASE_STALE_SECONDS
+            )
+    if LEASE.exists():
+        _warn(f"{LEASE} is unreadable; delete it if no other runner of this box runs")
+        return False
+    return True
 
 
 @contextlib.contextmanager
@@ -488,7 +512,10 @@ def _lease_heartbeat() -> None:
         try:
             with _lease_lock():
                 lease = signals.read_lease(LEASE)
-                if lease is None or lease[0] != _lease_owner():
+                if lease is None:  # a read that failed on the shared volume
+                    print(f"[devbox] could not read {LEASE}; retrying", flush=True)
+                    continue
+                if lease[0] != _lease_owner():
                     _warn(
                         f"another runner took over {LOCAL_WORK}; "
                         "this runner no longer saves it"
@@ -512,36 +539,7 @@ def _release_lease() -> None:
         print(f"[devbox] could not release {LEASE}: {exc}", flush=True)
 
 
-def _restore_work() -> None:
-    """Restore /work from the snapshot, and install `devbox-save`.
-
-    An unreadable snapshot is moved aside, never overwritten by the next save.
-    """
-    LOCAL_WORK.mkdir(parents=True, exist_ok=True)
-    if SNAPSHOT.exists():
-        start = time.time()
-        extract = (
-            f"zstd -dc {shlex.quote(str(SNAPSHOT))} | tar -C {LOCAL_WORK.parent} -xpf -"
-        )
-        result = subprocess.run(
-            ["bash", "-o", "pipefail", "-c", extract],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode == 0:
-            print(
-                f"[devbox] restored {LOCAL_WORK} in {time.time() - start:.0f}s",
-                flush=True,
-            )
-        else:
-            kept = SNAPSHOT.with_name(f"{SNAPSHOT.name}.unreadable-{int(time.time())}")
-            SNAPSHOT.rename(kept)
-            _warn(
-                f"could not restore {LOCAL_WORK} ({result.stderr.strip()[-200:]}); "
-                f"the snapshot is kept at {kept}"
-            )
-    SAVE_STAMP.touch()
+def _install_save_script() -> None:
     _install_script(
         config.SAVE_COMMAND,
         _fill(
@@ -553,12 +551,108 @@ def _restore_work() -> None:
             LEASE=shlex.quote(str(LEASE)),
             STAMP=SAVE_STAMP,
             INTERVAL=config.SAVE_INTERVAL_MINUTES,
+            WORK_PENDING=WORK_PENDING,
+            PENDING_EXIT=config.SAVE_PENDING_EXIT,
+            SAVES_BLOCKED=SAVES_BLOCKED,
         ),
     )
 
 
+def _extract_snapshot(into: Path) -> str | None:
+    """Unpack the snapshot into `into`; the error text if it could not be read."""
+    extract = f"zstd -dc {shlex.quote(str(SNAPSHOT))} | tar -C {into} -xpf -"
+    result = subprocess.run(
+        ["bash", "-o", "pipefail", "-c", extract],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return None if result.returncode == 0 else result.stderr.strip()[-200:]
+
+
+def _restore_work() -> None:
+    """Restore /work from the snapshot into a staging directory, then move it in.
+
+    A failed read is retried, since the snapshot may have just been replaced from
+    another node. The snapshot is never renamed; if it stays unreadable, saves go
+    to a copy beside it so the next one cannot overwrite it.
+    """
+    staging = LOCAL_WORK.with_name(f"{LOCAL_WORK.name}.restoring")
+    if SNAPSHOT.exists():
+        error: str | None = None
+        for attempt in range(1, config.RESTORE_ATTEMPTS + 1):
+            shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True)
+            start = time.time()
+            error = _extract_snapshot(staging)
+            if error is None:
+                print(
+                    f"[devbox] restored {LOCAL_WORK} in {time.time() - start:.0f}s",
+                    flush=True,
+                )
+                break
+            print(f"[devbox] restore attempt {attempt} failed: {error}", flush=True)
+            if attempt < config.RESTORE_ATTEMPTS:
+                time.sleep(config.RESTORE_RETRY_SECONDS)
+        if error is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+            _block_saves(f"could not restore {LOCAL_WORK} from {SNAPSHOT} ({error})")
+            return
+        # Anything written to /work while this runner waited is kept beside it.
+        if LOCAL_WORK.exists():
+            if any(LOCAL_WORK.iterdir()):
+                aside = LOCAL_WORK.with_name(
+                    f"{LOCAL_WORK.name}.before-restore-{int(time.time())}"
+                )
+                LOCAL_WORK.rename(aside)
+                _warn(
+                    f"files written to {LOCAL_WORK} before the restore are in {aside}"
+                )
+            else:
+                LOCAL_WORK.rmdir()
+        (staging / LOCAL_WORK.name).rename(LOCAL_WORK)
+        staging.rmdir()
+    LOCAL_WORK.mkdir(parents=True, exist_ok=True)
+
+
+def _block_saves(reason: str) -> None:
+    """Keep the snapshot as it is: saves go to a copy beside it from now on."""
+    SAVES_BLOCKED.touch()
+    LOCAL_WORK.mkdir(parents=True, exist_ok=True)
+    _warn(
+        f"{reason}; it is kept and saves go beside it. Restore it by hand, then "
+        "run devbox-save --overwrite"
+    )
+
+
+def _bring_up_work() -> None:
+    """Take the lease, restore /work, then start saving it."""
+    while True:
+        try:
+            _claim_lease()
+            break
+        except Exception as exc:  # the shared volume can fail a write; try again
+            print(f"[devbox] could not take {LEASE}: {exc!r}", flush=True)
+            time.sleep(config.LEASE_HEARTBEAT_SECONDS)
+    threading.Thread(target=_lease_heartbeat, daemon=True).start()
+    try:
+        _restore_work()
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            _block_saves(f"could not restore {LOCAL_WORK} ({exc!r})")
+    finally:
+        # Whatever happened, /work is this runner's now: saves and teardown must
+        # see it, or a stop would drop what the user writes there. Clear PENDING
+        # first so a teardown that sees WORK_READY never gets a no-op save.
+        with contextlib.suppress(OSError):
+            SAVE_STAMP.touch()
+        WORK_PENDING.unlink(missing_ok=True)
+        WORK_READY.set()
+        threading.Thread(target=_save_loop, daemon=True).start()
+
+
 def _save_work() -> bool:
-    """Run `devbox-save`; True once /work is saved (or unchanged)."""
+    """Run `devbox-save`; True once /work is saved, unchanged, or not ours yet."""
     try:
         result = subprocess.run(
             [config.SAVE_COMMAND],
@@ -571,7 +665,7 @@ def _save_work() -> bool:
         _warn(f"could not save {LOCAL_WORK} ({exc})")
         return False
     output = f"{result.stdout} {result.stderr}".strip()
-    if result.returncode != 0:
+    if result.returncode not in (0, config.SAVE_PENDING_EXIT):
         _warn(f"could not save {LOCAL_WORK}: {output[-300:]}")
         return False
     print(f"[devbox] {output}", flush=True)
@@ -637,6 +731,7 @@ def _prepare_home() -> None:
             WORK=LOCAL_WORK,
             CLAUDE_DIR=CLAUDE_CONFIG_DIR,
             WARNING_FILE=WARNING_FILE,
+            WORK_PENDING=WORK_PENDING,
             BOX_NAME=BOX_NAME,
         )
         bashrc.write_text(f"{existing}\n{block}")
@@ -737,6 +832,8 @@ def _prepare_tools() -> None:
 
 def _hot_dir(value) -> Path:
     """A project folder under /work; anything else is refused."""
+    if WORK_PENDING.exists():
+        raise ValueError(f"{LOCAL_WORK} is still being restored; try again shortly")
     path = Path(str(value or "")).resolve()
     if path != LOCAL_WORK and LOCAL_WORK not in path.parents:
         raise ValueError(f"the project folder must be under {LOCAL_WORK}")
@@ -852,16 +949,16 @@ class DevBox(fal.App):
 
     def setup(self) -> None:
         WORKSPACE.mkdir(parents=True, exist_ok=True)
-        _claim_lease()
-        threading.Thread(target=_lease_heartbeat, daemon=True).start()
-        _restore_work()
+        WORK_PENDING.touch()
+        _install_save_script()
+        # In the background: the previous runner may only stop once this one is ready.
+        threading.Thread(target=_bring_up_work, daemon=True).start()
         _prepare_user_env()
         _prepare_home()
         _check_admin_key()
         _prepare_ssh()
         _prepare_tools()
         threading.Thread(target=_idle_watchdog, daemon=True).start()
-        threading.Thread(target=_save_loop, daemon=True).start()
         if CLAUDE_ENABLED:
             threading.Thread(target=_claude_server, daemon=True).start()
         print(
@@ -874,7 +971,10 @@ class DevBox(fal.App):
 
     def teardown(self) -> None:
         # Last chance on a graceful stop; `fal dev down` and the watchdog save first.
-        _save_work()
+        # A runner stopped before it restored /work has nothing to save; it still
+        # releases a lease it took, so the next runner need not wait for it to go stale.
+        if WORK_READY.is_set():
+            _save_work()
         _release_lease()
 
     # fal apps need at least one endpoint.

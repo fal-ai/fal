@@ -56,6 +56,9 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
         WORKSPACE="/data/devboxes/demo",
         CLAUDE_DIR="/data/c",
         WARNING_FILE="/tmp/w",
+        WORK_PENDING="/tmp/p",
+        PENDING_EXIT=75,
+        SAVES_BLOCKED="/tmp/b",
     )
     path = tmp_path / script
     path.write_text(text)
@@ -233,6 +236,7 @@ def _bashrc(**values):
         WORK="/work",
         CLAUDE_DIR="/data/c",
         WARNING_FILE="/tmp/w",
+        WORK_PENDING="/tmp/no-such-pending-file",
         BOX_NAME="demo",
         **values,
     )
@@ -660,3 +664,251 @@ def test_exec_runs_with_your_environment_and_without_the_admin_key(
     assert done.stdout.split(marker.decode())[0] == (
         'it\'s "bar"\nbaz\nhas-secret\nadmin-hidden\n'
     )
+
+
+def _lease_module(monkeypatch, tmp_path):
+    """box_app with its lease, snapshot and /work under tmp_path, and no real sleeps."""
+    from pathlib import Path
+
+    module = runpy.run_path(str(BOX_APP))
+    g = module["_claim_lease"].__globals__
+    g["LEASE"] = tmp_path / "work.lease"
+    g["SNAPSHOT"] = tmp_path / "work.tar.zst"
+    g["LOCAL_WORK"] = tmp_path / "local" / "work"
+    g["SAVES_BLOCKED"] = tmp_path / "saves-blocked"
+    g["WARNING_FILE"] = tmp_path / "warning"
+    g["_lease_owner"] = lambda: "new-runner"
+    monkeypatch.setattr(config, "LEASE_CONFIRM_SECONDS", 0, raising=False)
+    monkeypatch.setattr(config, "RESTORE_RETRY_SECONDS", 0, raising=False)
+    monkeypatch.setattr(config, "SAVE_COMMAND", str(tmp_path / "devbox-save"))
+    Path(g["LOCAL_WORK"]).parent.mkdir(parents=True)
+    return module, g
+
+
+def test_a_new_runner_waits_for_a_heartbeating_one_however_long(monkeypatch, tmp_path):
+    """A replace-before-stop keeps the old runner alive; taking over early lost work."""
+    import time
+
+    module, g = _lease_module(monkeypatch, tmp_path)
+    lease = g["LEASE"]
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    lease.write_text(f"old-runner active {time.time():.0f}\n")
+    sleeps = []
+    released = []
+
+    def fake_sleep(seconds):
+        clock[0] += seconds
+        if released:
+            return
+        sleeps.append(seconds)
+        # The old runner keeps heartbeating well past the old 360 s limit...
+        assert lease.read_text().startswith("old-runner"), "took over a live runner"
+        if sum(sleeps) < 1000:
+            lease.write_text(f"old-runner active {time.time():.0f}\n")
+        else:  # ...then stops and releases.
+            lease.write_text(f"old-runner released {time.time():.0f}\n")
+            released.append(True)
+
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+    module["_claim_lease"]()
+
+    assert lease.read_text().startswith("new-runner active")
+    assert sum(sleeps) >= 1000
+
+
+def test_an_unreadable_lease_is_not_free(monkeypatch, tmp_path):
+    import time
+
+    module, g = _lease_module(monkeypatch, tmp_path)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    g["LEASE"].write_text("half-written")
+    assert module["_lease_is_free"]() is False
+
+    g["LEASE"].unlink()
+    assert module["_lease_is_free"]() is True
+
+
+def test_an_unreadable_snapshot_is_kept_and_saves_are_blocked(monkeypatch, tmp_path):
+    import shutil
+
+    if not shutil.which("zstd"):
+        pytest.skip("zstd is not installed")
+    module, g = _lease_module(monkeypatch, tmp_path)
+    g["SNAPSHOT"].write_bytes(b"not a snapshot")
+
+    module["_restore_work"]()
+
+    assert g["SNAPSHOT"].read_bytes() == b"not a snapshot"
+    assert not list(tmp_path.glob("work.tar.zst.*"))
+    assert g["SAVES_BLOCKED"].exists()
+    assert g["LOCAL_WORK"].is_dir()
+
+
+def test_restore_keeps_files_written_to_work_before_it_finished(monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+
+    if not shutil.which("zstd"):
+        pytest.skip("zstd is not installed")
+    module, g = _lease_module(monkeypatch, tmp_path)
+    src = tmp_path / "src"
+    (src / "work").mkdir(parents=True)
+    (src / "work" / "MARKER").write_text("saved")
+    subprocess.run(
+        f"tar -C {src} -cf - work | zstd -q -o {g['SNAPSHOT']}",
+        shell=True,
+        check=True,
+    )
+    work = g["LOCAL_WORK"]
+    work.mkdir()
+    (work / "early.txt").write_text("written while waiting")
+
+    module["_restore_work"]()
+
+    assert (work / "MARKER").read_text() == "saved"
+    (aside,) = work.parent.glob("work.before-restore-*")
+    assert (aside / "early.txt").read_text() == "written while waiting"
+    assert not g["SAVES_BLOCKED"].exists()
+
+
+def _save_script(tmp_path):
+    """devbox-save filled in under tmp_path, with stand-ins for flock and hostname."""
+    import os
+    import shutil
+    import subprocess
+
+    if not shutil.which("zstd"):
+        pytest.skip("zstd not installed")
+    module = runpy.run_path(str(BOX_APP))
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "notes").write_text("new")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in (("flock", "exit 0"), ("hostname", "echo me")):
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+    script = tmp_path / "devbox-save"
+    script.write_text(
+        module["_fill"](
+            (REMOTE / "scripts" / "devbox-save.sh").read_text(),
+            WORK=work,
+            WORK_PARENT=tmp_path,
+            WORK_NAME="work",
+            SNAPSHOT=tmp_path / "w.tar.zst",
+            LEASE=tmp_path / "w.lease",
+            STAMP=tmp_path / "stamp",
+            INTERVAL=15,
+            WORK_PENDING=tmp_path / "pending",
+            PENDING_EXIT=config.SAVE_PENDING_EXIT,
+            SAVES_BLOCKED=tmp_path / "blocked",
+        )
+    )
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+    return lambda *args: subprocess.run(
+        ["bash", str(script), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_a_save_before_the_restore_says_so_and_writes_nothing(tmp_path):
+    save = _save_script(tmp_path)
+    (tmp_path / "pending").touch()
+
+    result = save()
+
+    assert result.returncode == config.SAVE_PENDING_EXIT, result.stderr
+    assert not (tmp_path / "w.tar.zst").exists()
+
+
+def test_saves_after_a_failed_restore_go_beside_the_snapshot_until_overwrite(
+    tmp_path,
+):
+    save = _save_script(tmp_path)
+    snapshot = tmp_path / "w.tar.zst"
+    snapshot.write_bytes(b"unreadable but precious")
+    (tmp_path / "blocked").touch()
+
+    result = save()
+
+    assert result.returncode == 0, result.stderr
+    assert snapshot.read_bytes() == b"unreadable but precious"
+    assert (tmp_path / "w.tar.zst.unrestored-me").exists()
+    assert (tmp_path / "blocked").exists()
+
+    result = save("--overwrite")
+
+    assert result.returncode == 0, result.stderr
+    assert snapshot.read_bytes() != b"unreadable but precious"
+    assert not (tmp_path / "blocked").exists()
+
+
+def test_teardown_saves_only_a_restored_work_and_always_releases(tmp_path):
+    from unittest.mock import MagicMock
+
+    module = runpy.run_path(str(BOX_APP))
+    g = module["_bring_up_work"].__globals__
+    g["_save_work"] = MagicMock()
+    g["_release_lease"] = MagicMock()
+
+    module["DevBox"].teardown(MagicMock())
+
+    g["_save_work"].assert_not_called()
+    g["_release_lease"].assert_called_once()
+
+    g["WORK_READY"].set()
+    module["DevBox"].teardown(MagicMock())
+
+    g["_save_work"].assert_called_once()
+
+
+def test_a_restore_that_crashes_still_brings_up_work_with_saves_beside_it(
+    monkeypatch, tmp_path
+):
+    module, g = _lease_module(monkeypatch, tmp_path)
+    g["WORK_PENDING"] = tmp_path / "pending"
+    g["WORK_PENDING"].touch()
+    g["SAVE_STAMP"] = tmp_path / "stamp"
+    g["_claim_lease"] = lambda: None
+    g["_lease_heartbeat"] = lambda: None
+    g["_save_loop"] = lambda: None
+
+    def crash():
+        raise OSError("volume hiccup")
+
+    g["_restore_work"] = crash
+
+    module["_bring_up_work"]()
+
+    assert g["WORK_READY"].is_set()
+    assert not g["WORK_PENDING"].exists()
+    assert g["SAVES_BLOCKED"].exists()
+    assert g["LOCAL_WORK"].is_dir()
+
+
+def test_the_heartbeat_keeps_going_through_an_unreadable_lease(monkeypatch, tmp_path):
+    import time
+
+    module, g = _lease_module(monkeypatch, tmp_path)
+    g["LEASE_LOCK"] = tmp_path / "lease.lock"
+    lease = g["LEASE"]
+    lease.write_text("garbage\n")
+    beats = []
+
+    def fake_sleep(seconds):
+        beats.append(seconds)
+        if len(beats) == 2:
+            lease.write_text(f"new-runner active {time.time():.0f}\n")
+        if len(beats) == 4:
+            lease.write_text(f"new-runner released {time.time():.0f}\n")
+
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+
+    module["_lease_heartbeat"]()
+
+    assert len(beats) == 4
+    assert not g["WARNING_FILE"].exists()

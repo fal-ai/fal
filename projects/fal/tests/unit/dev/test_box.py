@@ -495,6 +495,32 @@ def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
+def test_save_work_runs_on_the_older_runner_while_the_newer_one_restores():
+    box = make_box([make_runner("new", uptime=5), make_runner("old", uptime=600)])
+    box.run = MagicMock(
+        side_effect=[(config.SAVE_PENDING_EXIT, "not restored yet"), (0, "saved")]
+    )
+
+    assert box.save_work() == "saved"
+    assert [c.args[0] for c in box.run.call_args_list] == ["new", "old"]
+
+
+def test_save_work_says_so_when_no_runner_has_work_yet():
+    box = make_box([make_runner("new")])
+    box.run = MagicMock(return_value=(config.SAVE_PENDING_EXIT, "not restored yet"))
+
+    assert "no runner has restored" in box.save_work()
+
+
+@pytest.mark.parametrize("stopping", [RunnerState.DRAINING, RunnerState.TERMINATING])
+def test_save_work_waits_for_an_older_runner_still_saving_as_it_stops(stopping):
+    box = make_box([make_runner("new"), make_runner("old", state=stopping, uptime=600)])
+    box.run = MagicMock(return_value=(config.SAVE_PENDING_EXIT, "not restored yet"))
+
+    with pytest.raises(DevError, match="still saving.*--no-save"):
+        box.save_work()
+
+
 def test_save_work_failure_says_the_save_may_still_run():
     box = make_box([make_runner("r1")])
     box.run = MagicMock(side_effect=DevError("timed out"))
