@@ -42,6 +42,8 @@ BOX_APP = REMOTE / "box_app.py"
 LIVE_STATES = {RunnerState.RUNNING, RunnerState.IDLE}
 # Runner states that will not come back; anything else may still bill.
 FINAL_STATES = {RunnerState.DEAD, RunnerState.TERMINATED, RunnerState.TERMINATING}
+# A runner in these may still be running its final save of /work.
+SAVING_STATES = {RunnerState.DRAINING, RunnerState.TERMINATING}
 STOPPING_STATES = {RunnerState.DRAINING}
 POLL_SECONDS = 10
 SSH_READY_MARKER = b"__devbox_sshd_ready__\n"
@@ -558,6 +560,8 @@ class Box:
         """Save /work on a running box; raise, leaving the box up, if that fails.
 
         Returns the save script's one-line report, None when no runner is up.
+        During a restart the newest runner may not have /work yet; the save then
+        runs on the older one that still has it.
         """
         live = newest_live(self.runners())
         if not live:
@@ -567,20 +571,34 @@ class Box:
             "the box is still running and the save may still be in progress. Retry, "
             "or to stop anyway and lose changes since the last save, add --no-save"
         )
-        try:
-            code, output = self.run(
-                live[0].runner_id, [config.SAVE_COMMAND], timeout=SAVE_TIMEOUT_SECONDS
-            )
-        except DevError as exc:
-            raise DevError(
-                f"could not save {config.LOCAL_WORK} ({exc}); {guidance}"
-            ) from exc
-        output = " ".join(output.split())
-        if code != 0:
-            raise DevError(
-                f"could not save {config.LOCAL_WORK} "
-                f"({output or f'exit {code}'}); {guidance}"
-            )
+        output = ""
+        for runner in live:
+            try:
+                code, output = self.run(
+                    runner.runner_id,
+                    [config.SAVE_COMMAND],
+                    timeout=SAVE_TIMEOUT_SECONDS,
+                )
+            except DevError as exc:
+                raise DevError(
+                    f"could not save {config.LOCAL_WORK} ({exc}); {guidance}"
+                ) from exc
+            output = " ".join(output.split())
+            if code == config.SAVE_PENDING_EXIT:
+                continue
+            if code != 0:
+                raise DevError(
+                    f"could not save {config.LOCAL_WORK} "
+                    f"({output or f'exit {code}'}); {guidance}"
+                )
+            break
+        else:
+            if any(r.state in SAVING_STATES for r in self.runners()):
+                raise DevError(
+                    f"an older runner is still saving {config.LOCAL_WORK} while it "
+                    "stops; rerun in a minute, or to stop anyway, add --no-save"
+                )
+            output = f"nothing to save: no runner has restored {config.LOCAL_WORK} yet"
         log(output)
         return output
 

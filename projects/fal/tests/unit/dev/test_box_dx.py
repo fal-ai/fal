@@ -225,6 +225,16 @@ def _down(monkeypatch, saved, **fields):
     return cli.cmd_down(args), out.getvalue()
 
 
+def test_down_never_calls_a_save_beside_the_snapshot_saved(monkeypatch):
+    code, text = _down(
+        monkeypatch,
+        "devbox-save: saved /work (4.0K) to /data/w.tar.zst.unrestored-me; "
+        "/data/w.tar.zst could not be restored, so it is kept",
+    )
+    assert "/work saved" not in text
+    assert "could not be restored" in text
+
+
 def test_down_names_the_box_and_what_was_saved(monkeypatch):
     code, text = _down(monkeypatch, "devbox-save: saved /work (4.0K) in 1s")
     assert code is None

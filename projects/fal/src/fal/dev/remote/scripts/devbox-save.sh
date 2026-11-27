@@ -1,14 +1,23 @@
 #!/bin/bash
 # Saves $WORK to $SNAPSHOT.
 # The box runs it every $INTERVAL min and before it stops; `fal dev down` runs it
-# too. --force saves even without changes.
+# too. --force saves even without changes. When the snapshot could not be
+# restored, saves go beside it; --overwrite replaces it instead.
 # box_app.py fills in the capitalized names when it installs this script.
 set -euo pipefail
 exec 9>/tmp/devbox-save.lock
 flock 9
 stamp=$STAMP
 me=$(hostname)
-if [ "${1:-}" != --force ] && [ -f "$stamp" ] \
+if [ -f $WORK_PENDING ]; then
+    echo "devbox-save: $WORK is not restored on this runner yet; nothing to save"
+    exit $PENDING_EXIT
+fi
+dest=$SNAPSHOT
+if [ -f $SAVES_BLOCKED ] && [ "${1:-}" != --overwrite ]; then
+    dest=$SNAPSHOT.unrestored-$me
+fi
+if [ "${1:-}" != --force ] && [ "${1:-}" != --overwrite ] && [ -f "$stamp" ] \
         && [ -z "$(find $WORK \( -newer "$stamp" -o -cnewer "$stamp" \) -print -quit)" ]; then
     echo "devbox-save: no changes since the last save"
     exit 0
@@ -28,7 +37,13 @@ if [ -n "$owner" ] && [ "$owner" != "$me" ]; then
         "this copy was kept at $kept" >&2
     exit 1
 fi
-mv -f "$tmp" $SNAPSHOT
+mv -f "$tmp" "$dest"
 mv -f "$stamp.next" "$stamp"
-size=$(du -h $SNAPSHOT | cut -f1)
+size=$(du -h "$dest" | cut -f1)
+if [ "$dest" != $SNAPSHOT ]; then
+    echo "devbox-save: saved $WORK ($size) to $dest; $SNAPSHOT could not be" \
+        "restored, so it is kept. Run devbox-save --overwrite to replace it"
+    exit 0
+fi
+rm -f $SAVES_BLOCKED
 echo "devbox-save: saved $WORK ($size) in $(( $(date +%s) - start ))s"
