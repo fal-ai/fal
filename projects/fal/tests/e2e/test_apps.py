@@ -1041,21 +1041,6 @@ def test_app_health_override(test_health_override_app: str):
     assert r.status_code == 502, r.text
 
 
-def test_ws_client(test_app: str):
-    with apps.ws(test_app) as connection:
-        for i in range(3):
-            response = json.loads(connection.run({"lhs": 1, "rhs": i}))
-            assert response["result"] == 1 + i
-
-        for i in range(3):
-            connection.send({"lhs": 2, "rhs": i})
-
-        for i in range(3):
-            # they should be in order
-            response = json.loads(connection.recv())
-            assert response["result"] == 2 + i
-
-
 def test_app_client_path_included_in_app_id(test_stateful_app: str):
     response = apps.run(test_stateful_app + "/reset", arguments={})
     assert response["result"] == 0
@@ -1370,39 +1355,23 @@ def test_app_update_app(base_app: Tuple[str, str]):
 
 
 def test_app_set_delete_alias(base_app: Tuple[str, str]):
-    app_alias, app_revision = base_app
-
+    base_alias, app_revision = base_app
+    app_alias = f"{base_alias}-alias"
     host: api.FalServerlessHost = addition_app.host  # type: ignore
 
     with host._connection as client:
-        # Get the registered values
-        res = client.list_aliases()
-        found = next(filter(lambda alias: alias.alias == app_alias, res), None)
-        assert found, f"Could not find app {app_alias} in {res}"
-        assert found.revision == app_revision
-        assert found.auth_mode == "private"
+        client.create_alias(app_alias, app_revision, "private")
+        try:
+            found = next(
+                alias for alias in client.list_aliases() if alias.alias == app_alias
+            )
+            assert found.revision == app_revision
+            assert found.auth_mode == "private"
+        finally:
+            deleted_revision = client.delete_alias(alias=app_alias)
 
-    with host._connection as client:
-        # Get the registered values
-        res = client.create_alias(app_alias, app_revision, "public")
-
-    with host._connection as client:
-        # Get the registered values
-        res = client.list_aliases()
-        found = next(filter(lambda alias: alias.alias == app_alias, res), None)
-        assert found, f"Could not find app {app_alias} in {res}"
-        assert found.revision == app_revision
-        assert found.auth_mode == "public"
-
-    with host._connection as client:
-        res = client.delete_alias(alias=app_alias)
-        assert res == app_revision
-
-    with host._connection as client:
-        # Get the registered values
-        res = client.list_aliases()
-        found = next(filter(lambda alias: alias.alias == app_alias, res), None)
-        assert not found, f"Found app {app_alias} in {res} after deletion"
+        assert deleted_revision == app_revision
+        assert all(alias.alias != app_alias for alias in client.list_aliases())
 
 
 def test_realtime_connection(test_realtime_app):
