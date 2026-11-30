@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from http import HTTPStatus
 from typing import TYPE_CHECKING, List, Optional
 
@@ -44,16 +44,15 @@ def create_volume(client: "SyncServerlessClient", name: str) -> str:
 
 
 def list_volumes(client: "SyncServerlessClient") -> List[VolumeInfo]:
+    # The files API lists the account's active volumes as directories under
+    # /volumes, sorted by name.
     with _http(client) as http:
-        response = http.get("/volumes/")
+        response = http.get("/files/list//volumes")
     if response.status_code == HTTPStatus.OK:
         return [
             VolumeInfo(
                 name=item["name"],
-                # fromisoformat only accepts a trailing "Z" from Python 3.11.
-                created_at=datetime.fromisoformat(
-                    item["created_at"].replace("Z", "+00:00")
-                ),
+                created_at=datetime.fromtimestamp(item["created_time"], timezone.utc),
             )
             for item in response.json()
         ]

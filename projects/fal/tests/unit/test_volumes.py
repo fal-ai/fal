@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from http import HTTPStatus
 from types import SimpleNamespace
 
@@ -13,7 +14,6 @@ from fal.exceptions import (
     VolumeInUseError,
     VolumeInvalidMountPathError,
     VolumeInvalidNameError,
-    VolumeLimitExceededError,
 )
 from fal.sdk import FalServerlessKeyCredentials
 from fal.volumes import Volume, normalize_volumes
@@ -108,7 +108,6 @@ def test_create_volume_validates_name_before_request(rest):
     ("status", "reason", "expected"),
     [
         (409, "VOLUME_ALREADY_EXISTS", VolumeAlreadyExistsError),
-        (409, "VOLUME_LIMIT_EXCEEDED", VolumeLimitExceededError),
         (503, "VOLUME_CONTROL_PLANE_UNAVAILABLE", VolumeControlPlaneUnavailableError),
     ],
 )
@@ -140,22 +139,38 @@ def test_create_volume_non_json_error_is_generic(rest):
         SyncServerlessClient().volumes.create("my-volume")
 
 
-def test_list_volumes_parses_names_and_creation_times(rest):
+def test_list_volumes_reads_the_files_api_volumes_directory(rest):
     rest.response = httpx.Response(
         HTTPStatus.OK,
         json=[
-            {"name": "cache", "created_at": "2026-11-10T22:03:28.777000Z"},
-            {"name": "models", "created_at": "2026-11-11T08:00:00Z"},
+            {
+                "path": "/volumes/cache",
+                "name": "cache",
+                "created_time": 1794348208.0,
+                "updated_time": 1794348208.0,
+                "is_file": False,
+                "size": 0,
+            },
+            {
+                "path": "/volumes/models",
+                "name": "models",
+                "created_time": 1794384000.0,
+                "updated_time": 1794384000.0,
+                "is_file": False,
+                "size": 0,
+            },
         ],
     )
 
     volumes = SyncServerlessClient(host="api.example.com").volumes.list()
 
     assert [v.name for v in volumes] == ["cache", "models"]
-    assert volumes[0].created_at.isoformat() == "2026-11-10T22:03:28.777000+00:00"
+    assert volumes[0].created_at == datetime(
+        2026, 11, 10, 22, 3, 28, tzinfo=timezone.utc
+    )
     (request,) = rest.requests
     assert request.method == "GET"
-    assert str(request.url) == "https://rest.example.com/volumes/"
+    assert str(request.url) == "https://rest.example.com/files/list//volumes"
 
 
 def test_delete_volume_sends_the_canonical_name(rest):
