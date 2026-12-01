@@ -344,15 +344,15 @@ def test_connection_run_allows_no_isolate_container_without_callable():
     assert stub.run_request.auth_mode == isolate_proto.ApplicationAuthMode.PRIVATE
 
 
-def test_connection_run_warns_for_legacy_public_auth():
+@pytest.mark.parametrize("mode", ["public", "shared"])
+def test_connection_run_rejects_non_private_auth(mode):
     connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
     stub = RecordingStub()
     connection._stub = stub  # type: ignore[assignment]
-    with pytest.warns(FutureWarning, match="Public app authentication is deprecated"):
-        list(connection.run(None, [], entrypoint="mod:app", auth_mode="public"))
+    with pytest.raises(ValueError, match="only support private authentication"):
+        list(connection.run(None, [], entrypoint="mod:app", auth_mode=mode))
 
-    assert stub.run_request is not None
-    assert stub.run_request.auth_mode == isolate_proto.ApplicationAuthMode.PUBLIC
+    assert stub.run_request is None
 
 
 def test_connection_run_forwards_health_check_config():

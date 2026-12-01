@@ -367,7 +367,10 @@ def add_parser(main_subparsers, parents):
     parser.add_argument(
         "--auth",
         type=valid_auth_option,
-        help="App authentication mode (private or shared; public is deprecated).",
+        help=(
+            "Application authentication mode. Only an existing public alias "
+            "can keep public."
+        ),
     )
     parser.add_argument(
         "--strategy",

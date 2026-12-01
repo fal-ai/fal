@@ -121,13 +121,6 @@ def _run(args):
 
 
 def add_parser(main_subparsers, parents):
-    from fal.sdk import ALIAS_AUTH_MODES
-
-    def valid_auth_option(option):
-        if option not in ALIAS_AUTH_MODES:
-            raise argparse.ArgumentTypeError(f"{option} is not a auth option")
-        return option
-
     def valid_port_option(option):
         try:
             port = int(option)
@@ -165,9 +158,9 @@ def add_parser(main_subparsers, parents):
     )
     parser.add_argument(
         "--auth",
-        type=valid_auth_option,
+        choices=("private",),
         default="private",
-        help="Auth mode: private (default), shared, or public (deprecated).",
+        help="Temporary apps use private authentication.",
     )
     parser.add_argument(
         "--force-env-build",

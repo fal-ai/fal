@@ -464,7 +464,8 @@ class SyncServerlessClient:
         Args:
             app_ref: Path to file, file::Class, or existing app name.
             app_name: Override the application name.
-            auth: Authentication mode ("private" or "shared"; "public" is deprecated).
+            auth: Application authentication mode. Only an existing public alias
+                can keep "public".
             strategy: Deployment strategy ("recreate" | "rolling").
             reset_scale: If False, use previous scaling settings.
             message: Freeform message to attach to this revision

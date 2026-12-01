@@ -88,6 +88,7 @@ from fal.sdk import (
     RegisterApplicationResult,
     get_agent_credentials,
     get_credentials,
+    validate_run_auth_mode,
 )
 from fal.volumes import normalize_volumes
 
@@ -1390,11 +1391,11 @@ class FalServerlessHost(Host):
         entrypoint: str | None = None,
         build_environment: bool | None = None,
     ) -> ReturnT:
-        effective_auth_mode = application_auth_mode or "private"
+        validate_run_auth_mode(application_auth_mode)
 
         if result_handler is None:
             result_handler = RunResultHandler(
-                auth_mode=effective_auth_mode,
+                auth_mode="private",
                 endpoints=getattr(func, "_routes", ["/"]),  # type: ignore[attr-defined]
             )
 
@@ -1487,6 +1488,7 @@ class FalServerlessHost(Host):
         result_handler: ResultHandler | None = None,
         entrypoint: str | None = None,
     ) -> SpawnInfo:
+        validate_run_auth_mode(application_auth_mode)
         ret = SpawnInfo(credentials=self.credentials)
         default_handler = SpawnResultHandler(ret)
 

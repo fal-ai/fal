@@ -7,6 +7,7 @@ import pytest
 from fal.api import Options
 from fal.cli._result_handlers import PrepareRequirementsCallback
 from fal.cli.main import parse_args
+from fal.cli.parser import FalParserExit
 from fal.cli.run import _run
 from fal.project import find_project_root
 
@@ -82,25 +83,17 @@ def test_run_with_exposed_port_options():
     assert args.exposed_metrics_port == 3001
 
 
-@patch("fal.api.client.SyncServerlessClient._create_host")
-@patch("fal.utils.load_function_from")
-def test_run_uses_cli_auth_when_provided(mock_load_function_from, mock_create_host):
-    host = mocked_fal_serverless_host("my-host")
-    mock_create_host.return_value = host
+@pytest.mark.parametrize("mode", ["public", "shared"])
+def test_run_rejects_non_private_auth(mode):
+    with pytest.raises(FalParserExit):
+        parse_args(["run", "/my/path.py::myfunc", "--auth", mode])
 
-    loaded = mocked_loaded_function(app_auth="private")
-    mock_load_function_from.return_value = loaded
 
-    args = mock_args(
-        func_ref=("/my/path.py", "myfunc"),
-        host="my-host",
-        auth="public",
+def test_run_accepts_explicit_private_auth():
+    assert (
+        parse_args(["run", "/my/path.py::myfunc", "--auth", "private"]).auth
+        == "private"
     )
-
-    _run(args)
-
-    _, call_kwargs = mock_load_function_from.call_args
-    assert call_kwargs["app_auth"] == "public"
 
 
 @pytest.fixture

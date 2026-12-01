@@ -11,12 +11,19 @@ from fal.api import (
     Options,
     UserFunctionException,
 )
-from fal.api.api import _check_python_version_match
+from fal.api.api import FalServerlessHost, _check_python_version_match
 from fal.api.run import run as run_api
 
 
 def _func():
     pass
+
+
+@pytest.mark.parametrize("mode", ["public", "shared"])
+def test_spawn_rejects_non_private_auth_before_starting_worker(mode):
+    host = FalServerlessHost(credentials=MagicMock())
+    with pytest.raises(ValueError, match="only support private authentication"):
+        host.spawn(_func, Options(), (), {}, application_auth_mode=mode)
 
 
 def test_check_python_version_match_exempts_entrypoint(monkeypatch):

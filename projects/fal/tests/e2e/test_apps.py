@@ -1369,11 +1369,8 @@ def test_app_set_delete_alias(base_app: Tuple[str, str]):
         assert found.auth_mode == "private"
 
     with host._connection as client:
-        with pytest.warns(
-            FutureWarning, match="Public app authentication is deprecated"
-        ):
-            with pytest.raises(grpc.RpcError) as exc:
-                client.create_alias(app_alias, app_revision, "public")
+        with pytest.raises(grpc.RpcError) as exc:
+            client.create_alias(app_alias, app_revision, "public")
         assert exc.value.code() == grpc.StatusCode.INVALID_ARGUMENT
         assert "Public authentication can no longer be enabled" in exc.value.details()
 
