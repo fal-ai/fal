@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from fal.files import FalFileSystem
@@ -42,3 +44,23 @@ def test_malformed_api_key_raises():
 
     with pytest.raises(ValueError, match="KEY_ID:KEY_SECRET"):
         fs._client
+
+
+def test_empty_api_key_does_not_fall_back_to_env(monkeypatch):
+    monkeypatch.setenv("FAL_KEY", "env-id:env-secret")
+
+    with pytest.raises(ValueError, match="KEY_ID:KEY_SECRET"):
+        FalFileSystem(api_key="", skip_instance_cache=True)
+
+
+def test_serialization_can_omit_api_key():
+    fs = FalFileSystem(
+        api_key="key-id:key-secret", host="api.example.com", skip_instance_cache=True
+    )
+
+    redacted = fs.to_dict(include_password=False)
+    assert "api_key" not in redacted
+    assert redacted["host"] == "api.example.com"
+    assert json.loads(fs.to_json(include_password=False)) == redacted
+    assert fs.to_dict()["api_key"] == "key-id:key-secret"
+    assert json.loads(fs.to_json())["api_key"] == "key-id:key-secret"

@@ -1,7 +1,7 @@
 import os
 import posixpath
 from functools import cached_property
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from fsspec import AbstractFileSystem
 
@@ -22,6 +22,16 @@ STORAGE_ROOTS = ("data", "volumes")
 
 
 class FalFileSystem(AbstractFileSystem):
+    """Access fal storage using a key or the SDK's default credentials.
+
+    An explicit ``api_key`` overrides environment and profile keys. Pass
+    ``None`` to use the default credential lookup.
+
+    By default, fsspec serialization and pickling include the explicit key.
+    Use ``to_dict(include_password=False)`` or ``to_json(include_password=False)``
+    to omit it. Treat pickles of key-authenticated instances as secrets.
+    """
+
     def __init__(
         self,
         *,
@@ -31,11 +41,20 @@ class FalFileSystem(AbstractFileSystem):
         api_key: Optional[str] = None,
         **kwargs,
     ):
+        if api_key == "":
+            raise ValueError("api_key must be in 'KEY_ID:KEY_SECRET' format")
+
         self.host = host
         self.team = team
         self.profile = profile
         self.api_key = api_key
         super().__init__(**kwargs)
+
+    def to_dict(self, *, include_password: bool = True) -> dict[str, Any]:
+        options = super().to_dict(include_password=include_password)
+        if not include_password:
+            options.pop("api_key", None)
+        return options
 
     @cached_property
     def _client(self) -> "httpx.Client":
