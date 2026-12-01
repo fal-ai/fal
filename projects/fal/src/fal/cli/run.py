@@ -30,14 +30,6 @@ def _run(args):
     func_ref = args.func_ref
 
     app_data = AppData(auth=args.auth, name=args.app_name)
-    args.console.print(
-        "[bold yellow]Warning:[/bold yellow] "
-        "`fal run` ignores fal.App auth and pyproject.toml auth and "
-        "defaults to public. "
-        "In the next major release, the default will be private and "
-        "fal.App auth and pyproject.toml auth will be respected. "
-        "Use --auth to set the authentication mode."
-    )
     if is_app_name(func_ref):
         app_name = func_ref[0]
         toml_data = get_app_data_from_toml(app_name)
@@ -120,7 +112,7 @@ def _run(args):
         exposed_metrics_port=exposed_metrics_port,
         result_handler=CliRunResultHandler(
             console=args.console,
-            auth_mode=loaded.app_auth or "public",
+            auth_mode=loaded.app_auth or "private",
             endpoints=isolated_function.endpoints,
         ),
         reraise=False,
@@ -129,13 +121,6 @@ def _run(args):
 
 
 def add_parser(main_subparsers, parents):
-    from fal.sdk import ALIAS_AUTH_MODES
-
-    def valid_auth_option(option):
-        if option not in ALIAS_AUTH_MODES:
-            raise argparse.ArgumentTypeError(f"{option} is not a auth option")
-        return option
-
     def valid_port_option(option):
         try:
             port = int(option)
@@ -173,12 +158,9 @@ def add_parser(main_subparsers, parents):
     )
     parser.add_argument(
         "--auth",
-        type=valid_auth_option,
-        default="public",
-        help=(
-            "Application authentication mode (private, public, shared), "
-            "defaults to public. "
-        ),
+        choices=("private", "shared"),
+        default="private",
+        help="Authentication mode for the temporary app (default: private).",
     )
     parser.add_argument(
         "--force-env-build",

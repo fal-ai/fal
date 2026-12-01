@@ -596,6 +596,11 @@ class DeploymentStrategy(enum.Enum):
             raise ValueError(f"Unknown DeploymentStrategy: {self}")
 
 
+def validate_run_auth_mode(auth_mode: Optional[AuthModeLiteral]) -> None:
+    if auth_mode not in (None, "private", "shared"):
+        raise ValueError("Temporary apps require private or shared authentication.")
+
+
 def _to_auth_mode_proto(
     auth_mode: Optional[AuthModeLiteral],
 ) -> isolate_proto.ApplicationAuthMode.ValueType | None:
@@ -1289,6 +1294,7 @@ class FalServerlessConnection:
         build_environment: bool | None = None,
         inject_fal_key: bool | None = None,
     ) -> Iterator[HostedRunResult[ResultT]]:
+        validate_run_auth_mode(auth_mode)
         if (
             function is None
             and entrypoint is None
@@ -1335,7 +1341,6 @@ class FalServerlessConnection:
                 isolate_proto.File(hash=file.hash, relative_path=file.relative_path)
                 for file in files
             ]
-        auth = _to_auth_mode_proto(auth_mode)
 
         full_application_name = (
             construct_alias(application_name, environment_name)
@@ -1352,7 +1357,7 @@ class FalServerlessConnection:
             machine_requirements=wrapped_requirements,
             files=files,
             application_name=full_application_name,
-            auth_mode=auth,
+            auth_mode=_to_auth_mode_proto(auth_mode or "private"),
             environment_name=environment_name,
             secrets=(
                 isolate_proto.SecretsConfig(names=secrets)
@@ -1445,14 +1450,7 @@ class FalServerlessConnection:
         environment_name: str | None = None,
         deployment_strategy: DeploymentStrategyLiteral | None = None,
     ) -> AliasInfo:
-        if auth_mode == "public":
-            auth = isolate_proto.ApplicationAuthMode.PUBLIC
-        elif auth_mode == "shared":
-            auth = isolate_proto.ApplicationAuthMode.SHARED
-        elif auth_mode == "private":
-            auth = isolate_proto.ApplicationAuthMode.PRIVATE
-        else:
-            auth = None
+        auth = _to_auth_mode_proto(auth_mode)
 
         full_alias = construct_alias(alias, environment_name)
 

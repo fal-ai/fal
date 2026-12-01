@@ -341,6 +341,25 @@ def test_connection_run_allows_no_isolate_container_without_callable():
     assert stub.run_request is not None
     assert stub.run_request.WhichOneof("callable") is None
     assert not stub.run_request.HasField("health_check_config")
+    assert stub.run_request.auth_mode == isolate_proto.ApplicationAuthMode.PRIVATE
+
+
+def test_connection_run_rejects_public_auth():
+    connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
+    stub = RecordingStub()
+    connection._stub = stub  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="require private or shared authentication"):
+        list(connection.run(None, [], entrypoint="mod:app", auth_mode="public"))
+
+    assert stub.run_request is None
+
+
+def test_connection_run_preserves_shared_auth():
+    connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
+    stub = RecordingStub()
+    connection._stub = stub  # type: ignore[assignment]
+    list(connection.run(None, [], entrypoint="mod:app", auth_mode="shared"))
+    assert stub.run_request.auth_mode == isolate_proto.ApplicationAuthMode.SHARED
 
 
 @pytest.mark.parametrize("inject_fal_key", [None, False])

@@ -11,12 +11,32 @@ from fal.api import (
     Options,
     UserFunctionException,
 )
-from fal.api.api import _check_python_version_match
+from fal.api.api import FalServerlessHost, _check_python_version_match
 from fal.api.run import run as run_api
 
 
 def _func():
     pass
+
+
+def test_spawn_rejects_public_auth_before_starting_worker():
+    host = FalServerlessHost(credentials=MagicMock())
+    with pytest.raises(ValueError, match="require private or shared authentication"):
+        host.spawn(_func, Options(), (), {}, application_auth_mode="public")
+
+
+def test_spawn_preserves_app_shared_auth():
+    class SharedApp(App):
+        app_auth = "shared"
+
+        @endpoint("/")
+        def echo(self):
+            return "ok"
+
+    with patch("concurrent.futures.ThreadPoolExecutor.submit") as submit:
+        SharedApp.spawn()
+
+    assert submit.call_args.kwargs["application_auth_mode"] == "shared"
 
 
 def test_check_python_version_match_exempts_entrypoint(monkeypatch):

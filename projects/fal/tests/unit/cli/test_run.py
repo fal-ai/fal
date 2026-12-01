@@ -7,6 +7,7 @@ import pytest
 from fal.api import Options
 from fal.cli._result_handlers import PrepareRequirementsCallback
 from fal.cli.main import parse_args
+from fal.cli.parser import FalParserExit
 from fal.cli.run import _run
 from fal.project import find_project_root
 
@@ -27,7 +28,7 @@ def test_run_with_env():
     assert args.func == _run
     assert args.func_ref == ("/my/path.py", "myfunc")
     assert args.env == "dev"
-    assert args.auth == "public"
+    assert args.auth == "private"
 
 
 @patch.dict("os.environ", {"FAL_ENV": "from-env-var"})
@@ -82,25 +83,14 @@ def test_run_with_exposed_port_options():
     assert args.exposed_metrics_port == 3001
 
 
-@patch("fal.api.client.SyncServerlessClient._create_host")
-@patch("fal.utils.load_function_from")
-def test_run_uses_cli_auth_when_provided(mock_load_function_from, mock_create_host):
-    host = mocked_fal_serverless_host("my-host")
-    mock_create_host.return_value = host
+def test_run_rejects_public_auth():
+    with pytest.raises(FalParserExit):
+        parse_args(["run", "/my/path.py::myfunc", "--auth", "public"])
 
-    loaded = mocked_loaded_function(app_auth="private")
-    mock_load_function_from.return_value = loaded
 
-    args = mock_args(
-        func_ref=("/my/path.py", "myfunc"),
-        host="my-host",
-        auth="public",
-    )
-
-    _run(args)
-
-    _, call_kwargs = mock_load_function_from.call_args
-    assert call_kwargs["app_auth"] == "public"
+@pytest.mark.parametrize("mode", ["private", "shared"])
+def test_run_accepts_explicit_auth(mode):
+    assert parse_args(["run", "/my/path.py::myfunc", "--auth", mode]).auth == mode
 
 
 @pytest.fixture
@@ -177,7 +167,7 @@ def mock_args(
     func_ref: Tuple[str, Optional[str]],
     team: Optional[str] = None,
     no_cache: bool = False,
-    auth: Optional[str] = "public",
+    auth: Optional[str] = "private",
     machine_type: Optional[str] = None,
     forward_compat: bool = False,
     limit_max_requests: Optional[int] = None,
@@ -534,7 +524,7 @@ def test_run_with_toml_success(
     assert call_kwargs["options"].environment == {}
     assert call_kwargs["options"].gateway == {}
 
-    assert call_kwargs["app_auth"] == "public"
+    assert call_kwargs["app_auth"] == "private"
     assert call_kwargs["app_name"] is None
 
 
@@ -574,7 +564,7 @@ def test_run_with_toml_cli_name_override(
 
     _, call_kwargs = mock_load_function_from.call_args
     assert call_kwargs["app_name"] == "cli-app"
-    assert call_kwargs["app_auth"] == "public"
+    assert call_kwargs["app_auth"] == "private"
     assert call_kwargs["options"].environment["requirements"] == ["numpy==1.26.4"]
     assert call_kwargs["options"].host["machine_type"] == "GPU-H100"
     assert call_kwargs["options"].host["num_gpus"] == 2
@@ -617,7 +607,7 @@ def test_run_with_toml_overrides_applied(
 
     _, call_kwargs = mock_load_function_from.call_args
     assert call_kwargs["app_name"] is None
-    assert call_kwargs["app_auth"] == "public"
+    assert call_kwargs["app_auth"] == "private"
     assert call_kwargs["options"].environment["requirements"] == ["numpy==1.26.4"]
     assert call_kwargs["options"].host["machine_type"] == "GPU-H100"
     assert call_kwargs["options"].host["num_gpus"] == 2
