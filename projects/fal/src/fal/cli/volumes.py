@@ -68,7 +68,11 @@ def _delete(args):
 
 
 def _add_delete_parser(subparsers, parents):
-    delete_help = "Delete a volume. Fails while a deployed app still mounts it."
+    delete_help = (
+        "Delete a volume. Fails while a deployed app still mounts it. "
+        "The files stay on disk and `fal files` can no longer reach them, "
+        "so empty the volume first to free the space."
+    )
     parser = subparsers.add_parser(
         "delete",
         description=delete_help,

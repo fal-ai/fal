@@ -394,7 +394,11 @@ class VolumesNamespace:
         return volumes_api.list_volumes(self.client)
 
     def delete(self, name: str) -> None:
-        """Delete a volume. Fails while a deployed app still mounts it."""
+        """Delete a volume. Fails while a deployed app still mounts it.
+
+        The files stay on disk and `fal files` can no longer reach them, so
+        empty the volume first to free the space.
+        """
         volumes_api.delete_volume(self.client, name)
 
 
