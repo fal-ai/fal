@@ -597,8 +597,8 @@ class DeploymentStrategy(enum.Enum):
 
 
 def validate_run_auth_mode(auth_mode: Optional[AuthModeLiteral]) -> None:
-    if auth_mode not in (None, "private"):
-        raise ValueError("Temporary apps only support private authentication.")
+    if auth_mode not in (None, "private", "shared"):
+        raise ValueError("Temporary apps require private or shared authentication.")
 
 
 def _to_auth_mode_proto(
@@ -1353,7 +1353,7 @@ class FalServerlessConnection:
             machine_requirements=wrapped_requirements,
             files=files,
             application_name=full_application_name,
-            auth_mode=isolate_proto.ApplicationAuthMode.PRIVATE,
+            auth_mode=_to_auth_mode_proto(auth_mode or "private"),
             environment_name=environment_name,
             secrets=(
                 isolate_proto.SecretsConfig(names=secrets)

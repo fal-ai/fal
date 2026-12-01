@@ -83,17 +83,14 @@ def test_run_with_exposed_port_options():
     assert args.exposed_metrics_port == 3001
 
 
-@pytest.mark.parametrize("mode", ["public", "shared"])
-def test_run_rejects_non_private_auth(mode):
+def test_run_rejects_public_auth():
     with pytest.raises(FalParserExit):
-        parse_args(["run", "/my/path.py::myfunc", "--auth", mode])
+        parse_args(["run", "/my/path.py::myfunc", "--auth", "public"])
 
 
-def test_run_accepts_explicit_private_auth():
-    assert (
-        parse_args(["run", "/my/path.py::myfunc", "--auth", "private"]).auth
-        == "private"
-    )
+@pytest.mark.parametrize("mode", ["private", "shared"])
+def test_run_accepts_explicit_auth(mode):
+    assert parse_args(["run", "/my/path.py::myfunc", "--auth", mode]).auth == mode
 
 
 @pytest.fixture

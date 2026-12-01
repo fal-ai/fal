@@ -158,9 +158,9 @@ def add_parser(main_subparsers, parents):
     )
     parser.add_argument(
         "--auth",
-        choices=("private",),
+        choices=("private", "shared"),
         default="private",
-        help="Temporary apps use private authentication.",
+        help="Authentication mode for the temporary app (default: private).",
     )
     parser.add_argument(
         "--force-env-build",

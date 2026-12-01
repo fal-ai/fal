@@ -1395,7 +1395,7 @@ class FalServerlessHost(Host):
 
         if result_handler is None:
             result_handler = RunResultHandler(
-                auth_mode="private",
+                auth_mode=application_auth_mode or "private",
                 endpoints=getattr(func, "_routes", ["/"]),  # type: ignore[attr-defined]
             )
 
