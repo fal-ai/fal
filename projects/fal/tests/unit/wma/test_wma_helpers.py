@@ -623,7 +623,7 @@ class TestAioiceOrderlyTeardown:
         return _close_already_cancels_check_tasks(ice.Connection.close)
 
     @staticmethod
-    async def _build_leaked_connection(loop, stun):
+    async def _build_leaked_connection(stun):
         """A real Connection with one StunProtocol and one in-flight check task
         whose transaction has a live retransmit timer — the exact state stock
         ``close()`` leaves untouched when a triggered check outlived connect()'s
@@ -632,11 +632,8 @@ class TestAioiceOrderlyTeardown:
         from aioice import ice
 
         conn = ice.Connection(ice_controlling=True)
-        # Host-candidate shape: local_addr only, NO remote_addr.
-        _transport, protocol = await loop.create_datagram_endpoint(
-            lambda: ice.StunProtocol(conn), local_addr=("127.0.0.1", 0)
-        )
-        conn._protocols.append(protocol)
+        await conn.get_component_candidates(component=1, addresses=["127.0.0.1"])
+        (protocol,) = conn._protocols
 
         msg = stun.Message(
             message_method=stun.Method.BINDING, message_class=stun.Class.REQUEST
@@ -686,7 +683,7 @@ class TestAioiceOrderlyTeardown:
 
                 installed = install_orderly_ice_teardown()
 
-            conn = await self._build_leaked_connection(loop, stun)
+            conn = await self._build_leaked_connection(stun)
             await conn.close()
             # Let any orphaned retry timer fire (well past the 0.05s RTO).
             await asyncio.sleep(0.1)
