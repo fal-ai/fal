@@ -28,11 +28,13 @@ class FalFileSystem(AbstractFileSystem):
         host: Optional[str] = None,
         team: Optional[str] = None,
         profile: Optional[str] = None,
+        api_key: Optional[str] = None,
         **kwargs,
     ):
         self.host = host
         self.team = team
         self.profile = profile
+        self.api_key = api_key
         super().__init__(**kwargs)
 
     @cached_property
@@ -45,6 +47,7 @@ class FalFileSystem(AbstractFileSystem):
             host=self.host,
             team=self.team,
             profile=self.profile,
+            api_key=self.api_key,
         )
 
         return Client(
