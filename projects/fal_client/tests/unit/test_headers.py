@@ -368,6 +368,34 @@ class TestAddFalAppContextHeaders:
             "x-app-fal-can-disable-filter": "true",
         }
 
+    @pytest.mark.parametrize(
+        ("queued", "incoming", "outgoing"),
+        [
+            (
+                False,
+                {"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "id"},
+                {},
+            ),
+            (True, {"x-fal-request-id": "id"}, {}),
+            (True, {"x-fal-signed-caller-metadata": "signed"}, {}),
+            (
+                True,
+                {"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "id"},
+                {
+                    "X-Fal-Signed-Caller-Metadata": "explicit",
+                    "X-Fal-Parent-Request-Id": "bound-id",
+                },
+            ),
+        ],
+    )
+    def test_preserves_headers_without_automatic_caller_metadata(
+        self, queued, incoming, outgoing
+    ) -> None:
+        self._set_request(incoming)
+        headers = outgoing.copy()
+        add_fal_app_context_headers(headers, queued=queued)
+        assert headers == outgoing
+
     def test_absent_headers_are_not_added(self) -> None:
         """Context headers missing from the request are not added."""
         self._set_request({})

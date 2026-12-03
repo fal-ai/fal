@@ -1938,7 +1938,7 @@ class AsyncClient:
         if tags is not None:
             add_tags_header(tags, _headers)
 
-        add_fal_app_context_headers(_headers)
+        add_fal_app_context_headers(_headers, queued=True)
 
         response = await _async_maybe_retry_request(
             client,
@@ -2492,7 +2492,7 @@ class SyncClient:
         if tags is not None:
             add_tags_header(tags, _headers)
 
-        add_fal_app_context_headers(_headers)
+        add_fal_app_context_headers(_headers, queued=True)
 
         response = _maybe_retry_request(
             self._client,

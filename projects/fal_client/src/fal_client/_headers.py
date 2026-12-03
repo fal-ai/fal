@@ -182,12 +182,26 @@ def add_tags_header(tags: Mapping[str, str], headers: dict[str, str]) -> None:
     headers[TAGS_HEADER] = ",".join(f"{key}={value}" for key, value in packed.items())
 
 
-def add_fal_app_context_headers(headers: dict[str, str]) -> None:
+def add_fal_app_context_headers(
+    headers: dict[str, str], *, queued: bool = False
+) -> None:
     if request := _current_fal_app_request():
         if cdn_token := request.headers.get("x-fal-cdn-token"):
             headers["x-fal-cdn-token"] = cdn_token
         if can_disable_filter := request.headers.get("x-app-fal-can-disable-filter"):
             headers["x-app-fal-can-disable-filter"] = can_disable_filter
+
+        if not queued:
+            return
+        # An explicit token and its parent request ID must stay together.
+        caller_headers = {"x-fal-signed-caller-metadata", "x-fal-parent-request-id"}
+        if not caller_headers.isdisjoint(name.lower() for name in headers):
+            return
+        metadata = request.headers.get("x-fal-signed-caller-metadata")
+        parent_id = request.headers.get("x-fal-request-id")
+        if metadata and parent_id:
+            headers["x-fal-signed-caller-metadata"] = metadata
+            headers["x-fal-parent-request-id"] = parent_id
 
 
 def handle_response_headers(response_headers: Headers) -> None:
