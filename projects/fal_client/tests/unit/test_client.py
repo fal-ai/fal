@@ -321,9 +321,7 @@ def test_sync_client_subscribe_with_tags():
 
 def test_sync_client_submit_with_headers(monkeypatch):
     """Test that custom headers are passed through in submit()"""
-    parent = Mock(
-        headers={"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "parent"}
-    )
+    parent = Mock(headers={"x-fal-signed-caller-metadata": "signed"})
     monkeypatch.setattr("fal_client._headers._current_fal_app_request", lambda: parent)
     with patch("fal_client.client._maybe_retry_request") as mock_request:
         mock_response = Mock()
@@ -350,7 +348,7 @@ def test_sync_client_submit_with_headers(monkeypatch):
         assert "headers" in call_kwargs
         assert call_kwargs["headers"]["X-Request-Id"] == "abc-123"
         assert call_kwargs["headers"]["x-fal-signed-caller-metadata"] == "signed"
-        assert call_kwargs["headers"]["x-fal-parent-request-id"] == "parent"
+        assert "x-fal-parent-request-id" not in call_kwargs["headers"]
 
 
 def test_sync_client_submit_with_headers_and_priority():
@@ -1432,9 +1430,7 @@ async def test_async_client_submit_with_tags():
 @pytest.mark.asyncio
 async def test_async_client_submit_with_headers(monkeypatch):
     """Test that custom headers are passed through in async submit()"""
-    parent = Mock(
-        headers={"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "parent"}
-    )
+    parent = Mock(headers={"x-fal-signed-caller-metadata": "signed"})
     monkeypatch.setattr("fal_client._headers._current_fal_app_request", lambda: parent)
     with patch(
         "fal_client.client._async_maybe_retry_request", new_callable=AsyncMock
@@ -1463,7 +1459,7 @@ async def test_async_client_submit_with_headers(monkeypatch):
         assert "headers" in call_kwargs
         assert call_kwargs["headers"]["X-Request-Id"] == "xyz-789"
         assert call_kwargs["headers"]["x-fal-signed-caller-metadata"] == "signed"
-        assert call_kwargs["headers"]["x-fal-parent-request-id"] == "parent"
+        assert "x-fal-parent-request-id" not in call_kwargs["headers"]
 
 
 @pytest.mark.asyncio

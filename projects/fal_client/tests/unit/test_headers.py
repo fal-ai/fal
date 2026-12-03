@@ -373,18 +373,14 @@ class TestAddFalAppContextHeaders:
         [
             (
                 False,
-                {"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "id"},
+                {"x-fal-signed-caller-metadata": "signed"},
                 {},
             ),
             (True, {"x-fal-request-id": "id"}, {}),
-            (True, {"x-fal-signed-caller-metadata": "signed"}, {}),
             (
                 True,
-                {"x-fal-signed-caller-metadata": "signed", "x-fal-request-id": "id"},
-                {
-                    "X-Fal-Signed-Caller-Metadata": "explicit",
-                    "X-Fal-Parent-Request-Id": "bound-id",
-                },
+                {"x-fal-signed-caller-metadata": "signed"},
+                {"X-Fal-Signed-Caller-Metadata": "explicit"},
             ),
         ],
     )

@@ -191,17 +191,9 @@ def add_fal_app_context_headers(
         if can_disable_filter := request.headers.get("x-app-fal-can-disable-filter"):
             headers["x-app-fal-can-disable-filter"] = can_disable_filter
 
-        if not queued:
-            return
-        # An explicit token and its parent request ID must stay together.
-        caller_headers = {"x-fal-signed-caller-metadata", "x-fal-parent-request-id"}
-        if not caller_headers.isdisjoint(name.lower() for name in headers):
-            return
-        metadata = request.headers.get("x-fal-signed-caller-metadata")
-        parent_id = request.headers.get("x-fal-request-id")
-        if metadata and parent_id:
-            headers["x-fal-signed-caller-metadata"] = metadata
-            headers["x-fal-parent-request-id"] = parent_id
+        if queued and (metadata := request.headers.get("x-fal-signed-caller-metadata")):
+            if "x-fal-signed-caller-metadata" not in (name.lower() for name in headers):
+                headers["x-fal-signed-caller-metadata"] = metadata
 
 
 def handle_response_headers(response_headers: Headers) -> None:
