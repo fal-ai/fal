@@ -182,12 +182,18 @@ def add_tags_header(tags: Mapping[str, str], headers: dict[str, str]) -> None:
     headers[TAGS_HEADER] = ",".join(f"{key}={value}" for key, value in packed.items())
 
 
-def add_fal_app_context_headers(headers: dict[str, str]) -> None:
+def add_fal_app_context_headers(
+    headers: dict[str, str], *, queued: bool = False
+) -> None:
     if request := _current_fal_app_request():
         if cdn_token := request.headers.get("x-fal-cdn-token"):
             headers["x-fal-cdn-token"] = cdn_token
         if can_disable_filter := request.headers.get("x-app-fal-can-disable-filter"):
             headers["x-app-fal-can-disable-filter"] = can_disable_filter
+
+        if queued and (metadata := request.headers.get("x-fal-caller-metadata")):
+            if "x-fal-caller-metadata" not in (name.lower() for name in headers):
+                headers["x-fal-caller-metadata"] = metadata
 
 
 def handle_response_headers(response_headers: Headers) -> None:
