@@ -629,7 +629,39 @@ def realtime(
     encode_message: Callable[[Any], bytes] | None = None,
     decode_message: Callable[[bytes], Any] | None = None,
 ) -> Callable[[EndpointT], EndpointT]:
-    """Designate the decorated function as a realtime application endpoint."""
+    """Designate the decorated function as a realtime application endpoint.
+
+    Args:
+        path: The WebSocket path the endpoint is served on.
+        buffering: For unary endpoints (one input, one output), the most
+            unprocessed inputs kept per connection. When a new input arrives
+            and the input buffer is full, the oldest input is dropped, so the
+            function always works on recent inputs. ``None`` keeps every
+            input. In all modes it also sizes the outgoing queue at twice
+            this value (2 when unset). When that queue is full, outputs are
+            sent directly and can arrive out of order.
+        session_timeout: Seconds to wait for the next client message. When it
+            expires, unary sessions finish the queued inputs and close, and
+            streaming endpoints see the end of the input stream. For unary
+            endpoints the timer also runs while the function is processing,
+            and the queued work then gets one more ``session_timeout`` to
+            finish before the session ends with an error. ``None`` waits
+            indefinitely.
+        input_modal: Model each decoded input is built from. Defaults to the
+            function's input annotation; ``None`` passes the decoded value
+            through unchanged.
+        output_modal: Model advertised as the output schema in the OpenAPI
+            spec. Defaults to the function's return annotation.
+        max_batch_size: For unary endpoints, the most inputs from the input
+            buffer passed to the function in one call. Each batched input is
+            a separate argument, so above 1 the function must accept extra
+            inputs, e.g. ``def handler(self, input: Input, *inputs: Input)``.
+            An input type with a ``can_batch`` method can stop a batch early.
+        content_type: Message content type advertised in the OpenAPI spec. It
+            does not change how messages are encoded.
+        encode_message: Serializes each output. Defaults to msgpack.
+        decode_message: Deserializes each input. Defaults to msgpack.
+    """
 
     def marker_fn(original_func: EndpointT) -> EndpointT:
         nonlocal input_modal, output_modal
