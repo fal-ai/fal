@@ -643,8 +643,10 @@ def realtime(
         session_timeout: Seconds to wait for the next client message before
             the session ends. ``None`` waits indefinitely.
         max_batch_size: For unary endpoints, the most inputs from the input
-            buffer passed to the function in one call. An input type with a
-            ``can_batch`` method can stop a batch early.
+            buffer passed to the function in one call. Each batched input is
+            a separate argument, so above 1 the function must accept extra
+            inputs, e.g. ``def handler(self, input: Input, *inputs: Input)``.
+            An input type with a ``can_batch`` method can stop a batch early.
     """
 
     def marker_fn(original_func: EndpointT) -> EndpointT:
