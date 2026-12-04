@@ -321,7 +321,7 @@ def test_sync_client_subscribe_with_tags():
 
 def test_sync_client_submit_with_headers(monkeypatch):
     """Test that custom headers are passed through in submit()"""
-    parent = Mock(headers={"x-fal-signed-caller-metadata": "signed"})
+    parent = Mock(headers={"x-fal-caller-metadata": "opaque"})
     monkeypatch.setattr("fal_client._headers._current_fal_app_request", lambda: parent)
     with patch("fal_client.client._maybe_retry_request") as mock_request:
         mock_response = Mock()
@@ -347,7 +347,7 @@ def test_sync_client_submit_with_headers(monkeypatch):
         call_kwargs = mock_request.call_args[1]
         assert "headers" in call_kwargs
         assert call_kwargs["headers"]["X-Request-Id"] == "abc-123"
-        assert call_kwargs["headers"]["x-fal-signed-caller-metadata"] == "signed"
+        assert call_kwargs["headers"]["x-fal-caller-metadata"] == "opaque"
         assert "x-fal-parent-request-id" not in call_kwargs["headers"]
 
 
@@ -1430,7 +1430,7 @@ async def test_async_client_submit_with_tags():
 @pytest.mark.asyncio
 async def test_async_client_submit_with_headers(monkeypatch):
     """Test that custom headers are passed through in async submit()"""
-    parent = Mock(headers={"x-fal-signed-caller-metadata": "signed"})
+    parent = Mock(headers={"x-fal-caller-metadata": "opaque"})
     monkeypatch.setattr("fal_client._headers._current_fal_app_request", lambda: parent)
     with patch(
         "fal_client.client._async_maybe_retry_request", new_callable=AsyncMock
@@ -1458,7 +1458,7 @@ async def test_async_client_submit_with_headers(monkeypatch):
         call_kwargs = mock_request.call_args[1]
         assert "headers" in call_kwargs
         assert call_kwargs["headers"]["X-Request-Id"] == "xyz-789"
-        assert call_kwargs["headers"]["x-fal-signed-caller-metadata"] == "signed"
+        assert call_kwargs["headers"]["x-fal-caller-metadata"] == "opaque"
         assert "x-fal-parent-request-id" not in call_kwargs["headers"]
 
 

@@ -191,9 +191,9 @@ def add_fal_app_context_headers(
         if can_disable_filter := request.headers.get("x-app-fal-can-disable-filter"):
             headers["x-app-fal-can-disable-filter"] = can_disable_filter
 
-        if queued and (metadata := request.headers.get("x-fal-signed-caller-metadata")):
-            if "x-fal-signed-caller-metadata" not in (name.lower() for name in headers):
-                headers["x-fal-signed-caller-metadata"] = metadata
+        if queued and (metadata := request.headers.get("x-fal-caller-metadata")):
+            if "x-fal-caller-metadata" not in (name.lower() for name in headers):
+                headers["x-fal-caller-metadata"] = metadata
 
 
 def handle_response_headers(response_headers: Headers) -> None:
