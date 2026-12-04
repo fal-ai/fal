@@ -20,6 +20,7 @@ from .volumes import (
     VolumeAlreadyExistsError,
     VolumeControlPlaneUnavailableError,
     VolumeException,
+    VolumeInUseError,
     VolumeInvalidMountPathError,
     VolumeInvalidNameError,
     VolumeNotFoundError,
@@ -44,6 +45,7 @@ __all__ = [
     "VolumeNotFoundError",
     "VolumeUnresolvableError",
     "VolumeAlreadyExistsError",
+    "VolumeInUseError",
     "VolumeAccountNotEligibleError",
     "VolumeControlPlaneUnavailableError",
 ]
