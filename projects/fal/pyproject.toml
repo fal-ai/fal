@@ -73,9 +73,9 @@ dependencies = [
 
 [project.optional-dependencies]
 wma = [
-    "aiortc>=1.9,<2",
-    # aiortc 1.15, the last release for Python 3.10, can't finish a DTLS handshake with cryptography 51.
-    "cryptography<51; python_version < '3.11'",
+    # aiortc before 1.17.1 can't finish a DTLS handshake with cryptography 51.
+    "aiortc>=1.9,<2; python_version < '3.11'",
+    "aiortc>=1.17.1,<2; python_version >= '3.11'",
     "pydantic>=2,<3",
     "numpy",
 ]
@@ -96,7 +96,9 @@ test = [
     "fal_client",
     # fal.wma real-negotiation tests (host-candidates only, no network);
     # the suite importorskips it where absent.
-    "aiortc>=1.9,<2",
+    "aiortc>=1.9,<2; python_version < '3.11'",
+    "aiortc>=1.17.1,<2; python_version >= '3.11'",
+    # Python 3.10 has no aiortc with the cryptography 51 fix.
     "cryptography<51; python_version < '3.11'",
 ]
 dev = [
