@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Optional
 
 import httpx
 
@@ -16,22 +16,38 @@ def create_volume(client: "SyncServerlessClient", name: str) -> str:
     # Hand-written like api/_metrics.py and cli/queue.py: the generated
     # openapi-fal-rest client predates the /volumes/ endpoint. Switch to
     # openapi_fal_rest.api.volumes.create_volume once the client is regenerated.
-    rest_client = client._create_rest_client()
     volume = Volume(name)
-    with httpx.Client(
+    with _http_client(client) as http:
+        response = http.post("/volumes/", json={"name": volume.name})
+    if response.status_code == HTTPStatus.CREATED:
+        return response.json()["name"]
+    raise _error_from_response(
+        response, f"create volume {volume.name!r}", volume_name=volume.name
+    )
+
+
+def list_volumes(client: "SyncServerlessClient") -> List[str]:
+    with _http_client(client) as http:
+        response = http.get("/volumes/")
+    if response.status_code == HTTPStatus.OK:
+        return [volume["name"] for volume in response.json()]
+    raise _error_from_response(response, "list volumes")
+
+
+def _http_client(client: "SyncServerlessClient") -> httpx.Client:
+    rest_client = client._create_rest_client()
+    return httpx.Client(
         base_url=rest_client.base_url,
         headers=rest_client.get_headers(),
         timeout=rest_client.get_timeout(),
         verify=rest_client.verify_ssl,
         follow_redirects=rest_client.follow_redirects,
-    ) as http:
-        response = http.post("/volumes/", json={"name": volume.name})
-    if response.status_code == HTTPStatus.CREATED:
-        return response.json()["name"]
-    raise _error_from_response(response, volume.name)
+    )
 
 
-def _error_from_response(response: httpx.Response, volume_name: str) -> Exception:
+def _error_from_response(
+    response: httpx.Response, operation: str, *, volume_name: Optional[str] = None
+) -> Exception:
     try:
         body = response.json()
     except ValueError:
@@ -51,5 +67,5 @@ def _error_from_response(response: httpx.Response, volume_name: str) -> Exceptio
         if error is not None:
             return error
     return FalServerlessError(
-        f"Failed to create volume {volume_name!r}: {response.status_code} {message}"
+        f"Failed to {operation}: {response.status_code} {message}"
     )
