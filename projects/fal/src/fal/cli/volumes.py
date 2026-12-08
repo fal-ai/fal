@@ -1,3 +1,5 @@
+from rich.table import Table
+
 from fal.api.client import SyncServerlessClient
 
 from .parser import FalClientParser
@@ -7,6 +9,15 @@ def _create(args):
     client = SyncServerlessClient(host=args.host, team=args.team)
     name = client.volumes.create(args.name)
     args.console.print(name)
+
+
+def _list(args):
+    client = SyncServerlessClient(host=args.host, team=args.team)
+    table = Table()
+    table.add_column("Name", no_wrap=True)
+    for name in client.volumes.list():
+        table.add_row(name)
+    args.console.print(table)
 
 
 def _add_create_parser(subparsers, parents):
@@ -42,3 +53,13 @@ def add_parser(main_subparsers, parents):
     )
 
     _add_create_parser(subparsers, parents)
+
+    list_help = "List volume names."
+    list_parser = subparsers.add_parser(
+        "list",
+        aliases=["ls"],
+        description=list_help,
+        help=list_help,
+        parents=parents,
+    )
+    list_parser.set_defaults(func=_list)
