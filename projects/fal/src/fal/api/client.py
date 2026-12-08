@@ -389,6 +389,10 @@ class VolumesNamespace:
         """Create a volume and return its canonical (lowercase) name."""
         return volumes_api.create_volume(self.client, name)
 
+    def list(self) -> List[str]:
+        """List the account's volume names in alphabetical order."""
+        return volumes_api.list_volumes(self.client)
+
 
 class _EnvironmentsNamespace:
     def __init__(self, client: SyncServerlessClient):

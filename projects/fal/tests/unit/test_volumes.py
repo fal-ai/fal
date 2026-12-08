@@ -1,13 +1,17 @@
 import json
 from http import HTTPStatus
+from io import BytesIO, TextIOWrapper
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from rich.console import Console
 
 from fal.api.api import FalServerlessError
 from fal.api.client import SyncServerlessClient
+from fal.cli.main import parse_args
 from fal.exceptions import (
+    VolumeAccountNotEligibleError,
     VolumeAlreadyExistsError,
     VolumeControlPlaneUnavailableError,
     VolumeInvalidMountPathError,
@@ -94,6 +98,65 @@ def test_create_volume_returns_canonical_name(rest):
     assert json.loads(request.content) == {"name": "my-volume"}
     assert request.headers["authorization"] == "Key k:s"
     assert rest.client_kwargs["follow_redirects"] is True
+
+
+@pytest.mark.parametrize("names", [[], ["cache", "models"]])
+def test_list_volumes(rest, names):
+    rest.response = httpx.Response(200, json=[{"name": name} for name in names])
+
+    result = SyncServerlessClient(host="api.example.com").volumes.list()
+
+    assert result == names
+    (request,) = rest.requests
+    assert request.method == "GET"
+    assert str(request.url) == "https://rest.example.com/volumes/"
+    assert request.headers["authorization"] == "Key k:s"
+
+
+@pytest.mark.parametrize("command", ["list", "ls"])
+@pytest.mark.parametrize("names", [[], ["cache", "models"]])
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+def test_list_volumes_cli(rest, command, names, encoding):
+    rest.response = httpx.Response(200, json=[{"name": name} for name in names])
+    args = parse_args(["volumes", command, "--host", "api.example.com"])
+    output = BytesIO()
+    stream = TextIOWrapper(output, encoding=encoding)
+    args.console = Console(file=stream)
+
+    args.func(args)
+
+    stream.flush()
+    lines = output.getvalue().decode(encoding).splitlines()
+    assert lines[1][1:-1].strip() == "Name"
+    assert [line[1:-1].strip() for line in lines[3:-1]] == names
+    (request,) = rest.requests
+    assert request.method == "GET"
+    assert str(request.url) == "https://rest.example.com/volumes/"
+
+
+def test_list_volumes_maps_known_reason(rest):
+    rest.response = httpx.Response(
+        409,
+        json={"detail": "not eligible", "reason": "VOLUME_ACCOUNT_NOT_ELIGIBLE"},
+    )
+    with pytest.raises(VolumeAccountNotEligibleError) as exc_info:
+        SyncServerlessClient().volumes.list()
+    assert exc_info.value.http_status == 409
+    assert exc_info.value.message == "not eligible"
+    assert exc_info.value.volume_name is None
+
+
+@pytest.mark.parametrize(
+    "response, message",
+    [
+        (httpx.Response(403, json={"detail": "Forbidden"}), "403 Forbidden"),
+        (httpx.Response(502, content=b"bad gateway"), "502 bad gateway"),
+    ],
+)
+def test_list_volumes_generic_error(rest, response, message):
+    rest.response = response
+    with pytest.raises(FalServerlessError, match=f"Failed to list volumes: {message}"):
+        SyncServerlessClient().volumes.list()
 
 
 def test_create_volume_validates_name_before_request(rest):
