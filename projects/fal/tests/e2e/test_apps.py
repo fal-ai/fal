@@ -19,6 +19,7 @@ from typing import (
     Union,
 )
 
+import grpc
 import httpx
 import pytest
 from fastapi import Request, WebSocket
@@ -1362,6 +1363,12 @@ def test_app_set_delete_alias(base_app: Tuple[str, str]):
     with host._connection as client:
         client.create_alias(app_alias, app_revision, "private")
         try:
+            with pytest.raises(grpc.RpcError) as exc:
+                client.create_alias(app_alias, app_revision, "public")
+            assert exc.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+            assert (
+                "Public authentication can no longer be enabled" in exc.value.details()
+            )
             found = next(
                 alias for alias in client.list_aliases() if alias.alias == app_alias
             )
