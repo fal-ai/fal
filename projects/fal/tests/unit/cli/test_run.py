@@ -240,6 +240,7 @@ def test_run_forwards_python_entry_point_to_loader(
     )
     mock_load_function_from.assert_called_once()
     _, call_kwargs = mock_load_function_from.call_args
+    assert call_kwargs["app_name"] == "entrypoint-app"
     assert call_kwargs["python_entry_point"] == "simple.app:SimpleApp"
     assert call_kwargs["options"].environment["python_version"] == "3.12"
     assert call_kwargs["options"].environment["requirements"] == ["fal"]
@@ -306,6 +307,7 @@ def test_run_image_only_forwards_no_ref_to_loader(
     call_args, call_kwargs = mock_load_function_from.call_args
     assert call_args[1] is None
     assert call_args[2] is None
+    assert call_kwargs["app_name"] == "container-app"
     assert call_kwargs["python_entry_point"] is None
     assert call_kwargs["options"].environment["kind"] == "container"
     assert call_kwargs["options"].environment["image"]["dockerfile_str"] == dockerfile
@@ -535,7 +537,7 @@ def test_run_with_toml_success(
     assert call_kwargs["options"].gateway == {}
 
     assert call_kwargs["app_auth"] == "public"
-    assert call_kwargs["app_name"] is None
+    assert call_kwargs["app_name"] == "my-app"
 
 
 @patch("fal.cli._utils.find_pyproject_toml", return_value="pyproject.toml")
@@ -616,7 +618,7 @@ def test_run_with_toml_overrides_applied(
     _run(args)
 
     _, call_kwargs = mock_load_function_from.call_args
-    assert call_kwargs["app_name"] is None
+    assert call_kwargs["app_name"] == "override-name"
     assert call_kwargs["app_auth"] == "public"
     assert call_kwargs["options"].environment["requirements"] == ["numpy==1.26.4"]
     assert call_kwargs["options"].host["machine_type"] == "GPU-H100"
