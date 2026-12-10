@@ -10,9 +10,9 @@ This repo uses a layered convention (typical for monorepos):
 2. Project-level `AGENTS.md` files under `projects/*` add local rules.
 3. If rules conflict, prefer the `AGENTS.md` closest to the files being changed.
 
-## Team preferences (non-negotiable)
+## Team preferences
 
-1. **Pre-commit is king.** Run `pre-commit` before opening/finishing work.
+1. **Pre-commit gates CI.** Run `pre-commit` before opening/finishing work; the lint workflow runs the same hooks.
 2. **No secrets, no integration/e2e.** If credentials are unavailable, run unit/local tests only.
 3. **Generated code is generated-only.**
    - Do not hand-edit protobuf outputs (`*_pb2.py`, `*_pb2.pyi`, `*_pb2_grpc.py`).
