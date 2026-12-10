@@ -44,7 +44,7 @@ def _run(args):
         app_data = replace(
             toml_data,
             auth=app_data.auth,
-            name=app_data.name,
+            name=app_data.name or toml_data.name,
         )
         team = team or app_data.team
         if app_data.ref is not None:
