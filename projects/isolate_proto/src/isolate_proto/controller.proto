@@ -528,6 +528,16 @@ message SetAliasRequest {
 
     // Optional since nullable means no-op on the server side
     optional DeploymentStrategy deployment_strategy = 5;
+
+    // Revisions the alias serves, weighted by runners. With more than one, the
+    // alias stays on its current revision, which `revision` must name.
+    repeated AliasRevision revisions = 6;
+}
+
+message AliasRevision {
+    string revision = 1;
+    // Either every revision has a weight or none do, which splits evenly
+    optional int32 weight = 2;
 }
 
 message SetAliasResult {

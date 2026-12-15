@@ -1446,12 +1446,18 @@ class SetAliasRequest(google.protobuf.message.Message):
     AUTH_MODE_FIELD_NUMBER: builtins.int
     ENVIRONMENT_NAME_FIELD_NUMBER: builtins.int
     DEPLOYMENT_STRATEGY_FIELD_NUMBER: builtins.int
+    REVISIONS_FIELD_NUMBER: builtins.int
     alias: builtins.str
     revision: builtins.str
     auth_mode: global___ApplicationAuthMode.ValueType
     environment_name: builtins.str
     deployment_strategy: global___DeploymentStrategy.ValueType
     """Optional since nullable means no-op on the server side"""
+    @property
+    def revisions(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___AliasRevision]:
+        """Revisions the alias serves, weighted by runners. With more than one, the
+        alias stays on its current revision, which `revision` must name.
+        """
     def __init__(
         self,
         *,
@@ -1460,9 +1466,10 @@ class SetAliasRequest(google.protobuf.message.Message):
         auth_mode: global___ApplicationAuthMode.ValueType | None = ...,
         environment_name: builtins.str | None = ...,
         deployment_strategy: global___DeploymentStrategy.ValueType | None = ...,
+        revisions: collections.abc.Iterable[global___AliasRevision] | None = ...,
     ) -> None: ...
     def HasField(self, field_name: typing_extensions.Literal["_auth_mode", b"_auth_mode", "_deployment_strategy", b"_deployment_strategy", "_environment_name", b"_environment_name", "auth_mode", b"auth_mode", "deployment_strategy", b"deployment_strategy", "environment_name", b"environment_name"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_auth_mode", b"_auth_mode", "_deployment_strategy", b"_deployment_strategy", "_environment_name", b"_environment_name", "alias", b"alias", "auth_mode", b"auth_mode", "deployment_strategy", b"deployment_strategy", "environment_name", b"environment_name", "revision", b"revision"]) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_auth_mode", b"_auth_mode", "_deployment_strategy", b"_deployment_strategy", "_environment_name", b"_environment_name", "alias", b"alias", "auth_mode", b"auth_mode", "deployment_strategy", b"deployment_strategy", "environment_name", b"environment_name", "revision", b"revision", "revisions", b"revisions"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_auth_mode", b"_auth_mode"]) -> typing_extensions.Literal["auth_mode"] | None: ...
     @typing.overload
@@ -1471,6 +1478,27 @@ class SetAliasRequest(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_environment_name", b"_environment_name"]) -> typing_extensions.Literal["environment_name"] | None: ...
 
 global___SetAliasRequest = SetAliasRequest
+
+@typing_extensions.final
+class AliasRevision(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    REVISION_FIELD_NUMBER: builtins.int
+    WEIGHT_FIELD_NUMBER: builtins.int
+    revision: builtins.str
+    weight: builtins.int
+    """Either every revision has a weight or none do, which splits evenly"""
+    def __init__(
+        self,
+        *,
+        revision: builtins.str = ...,
+        weight: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_weight", b"_weight", "weight", b"weight"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_weight", b"_weight", "revision", b"revision", "weight", b"weight"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_weight", b"_weight"]) -> typing_extensions.Literal["weight"] | None: ...
+
+global___AliasRevision = AliasRevision
 
 @typing_extensions.final
 class SetAliasResult(google.protobuf.message.Message):
