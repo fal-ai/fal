@@ -34,6 +34,7 @@ Other notable paths:
 - Root docs build entrypoint: `Makefile`
 - Shared hooks: `.pre-commit-config.yaml`
 - CI workflows: `.github/workflows`
+- SDK releases: follow [Releasing a Python package](.github/RELEASING.md) for the normal workflow or the manual fallback when release creation fails.
 - gRPC regeneration tool: `tools/regen_grpc.py`
 - OpenAPI client config: `projects/fal/openapi_rest.config.yaml`
 
