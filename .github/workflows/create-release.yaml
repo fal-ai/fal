@@ -1,3 +1,4 @@
+# Deprecated. To create an SDK release, follow .github/RELEASING.md (linked from AGENTS.md).
 name: Create Github release
 
 on:

@@ -1,8 +1,8 @@
 # Release a Python package
 
-Normally, run [Create Github release](https://github.com/fal-ai/fal/actions/workflows/create-release.yaml). Choose the project directory name (`fal`, `fal_client`, or `isolate_proto`) and a version bump (`patch` by default, `minor`, or `major`).
+Use the manual steps below to create an SDK release. Choose the project directory name (`fal`, `fal_client`, or `isolate_proto`) and a version bump (`patch` by default, `minor`, or `major`).
 
-## If the GitHub release creation job fails
+## Create the GitHub release
 
 Check the [releases](https://github.com/fal-ai/fal/releases) first. If the intended release already exists, follow its PyPI workflow run. If a release-creation run for the same package is still waiting, coordinate with its owner to avoid a second bump.
 
