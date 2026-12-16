@@ -98,6 +98,8 @@ pip install -e 'projects/fal_client[dev]'
 pip install -e 'projects/isolate_proto[dev]'
 ```
 
+For maintainers, see [Releasing a Python package](.github/RELEASING.md).
+
 ## More resources
 
 - [Documentation index](https://fal.ai/docs/documentation)
