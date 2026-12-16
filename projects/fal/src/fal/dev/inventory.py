@@ -33,12 +33,12 @@ class BoxRow:
         return asdict(self)
 
 
-def _row(app, runners: list | None) -> BoxRow:
+def _row(app, runners: list | None, live: str | None = None) -> BoxRow:
     name = app.alias[len(config.APP_PREFIX) :]
     if runners is None:
         state, runner = "UNKNOWN", None
     else:
-        code, runner = derive_state(app, runners)
+        code, runner = derive_state(app, runners, live)
         state = code.upper()
     machine = runner.machine_type if runner else None
     if machine is None and app.machine_types:
@@ -94,8 +94,18 @@ def list_boxes(
         (a for a in client.apps.list() if a.alias.startswith(config.APP_PREFIX)),
         key=lambda a: a.alias,
     )
-    rows = [_row(app, _runners(client, app)) for app in apps]
-    running = [i for i, row in enumerate(rows) if row.state == "RUNNING"]
+    rows: list[BoxRow] = []
+    running = []
+    for app in apps:
+        runners = _runners(client, app)
+        live = None
+        if runners and not app.min_concurrency:
+            name = app.alias[len(config.APP_PREFIX) :]
+            live = Box(name, host=host, account=account)._live_code(app)
+        row = _row(app, runners, live)
+        if row.state == "RUNNING" and app.min_concurrency:
+            running.append(len(rows))
+        rows.append(row)
     if holds and running:
         boxes = [Box(rows[i].name, host=host, account=account) for i in running]
         with ThreadPoolExecutor(max_workers=HOLD_WORKERS) as pool:

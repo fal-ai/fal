@@ -578,6 +578,42 @@ def _preview_parser(*, compare: bool = False) -> argparse.ArgumentParser:
     return parser
 
 
+def _project_flags(parser, *, up: bool = False) -> None:
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--app", help="Use a fal app name or file.py::Class.")
+    source.add_argument(
+        "--classic", action="store_true", help="Skip project discovery."
+    )
+    sandbox = ["--sandbox", "--dockerfile"] if up else ["--sandbox"]
+    source.add_argument(
+        *sandbox,
+        metavar="DOCKERFILE",
+        help="Start a standalone Dockerfile workspace (requires python3).",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--workspace",
+        action="store_false",
+        dest="serve",
+        default=None,
+        help="Keep the app stopped for interactive development.",
+    )
+    mode.add_argument(
+        "--serve",
+        action="store_true",
+        default=None,
+        help=(
+            "Run the project's service privately. A served project may set "
+            "idle_timeout in fal.devbox.toml for request-idle shutdown."
+        ),
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview source selection without login, app imports or deployment.",
+    )
+
+
 def _add_box_commands(subparsers, parents) -> None:
     box = _name_parser(NAME_HELP, box_name)
     # `up` has its own --verbose (the whole deploy log).
@@ -609,6 +645,8 @@ def _add_box_commands(subparsers, parents) -> None:
             ("fal dev deploy --secret HF_TOKEN", "give the box a secret"),
         ),
     )
+    _project_flags(p)
+    _add_json(p, "Print the --dry-run deployment preview as JSON.")
     p.add_argument(
         "--machine-type",
         type=config.machine_type_name,
@@ -622,19 +660,20 @@ def _add_box_commands(subparsers, parents) -> None:
     p.add_argument(
         "--num-gpus",
         type=positive_int,
-        default=config.DEFAULT_NUM_GPUS,
+        default=None,
         help=(
-            "GPUs per box (default: %(default)s). Capped by "
+            "GPUs per box (default: app setting or 1). Capped by "
             f"${config.ENV_MAX_GPUS}; a client-side guardrail, not enforcement."
         ),
     )
     p.add_argument(
         "--idle-minutes",
         type=positive_int,
-        default=config.DEFAULT_IDLE_MINUTES,
+        default=None,
         help=(
             "Minutes without input or GPU use before the box stops itself "
-            "(default: %(default)s); CPU machine types count input only. A GPU box "
+            f"(default: {config.DEFAULT_IDLE_MINUTES}); CPU boxes count input only. "
+            "A GPU box "
             "whose GPUs cannot be queried never stops itself: stop it with "
             "`fal dev down`."
         ),
@@ -678,6 +717,9 @@ def _add_box_commands(subparsers, parents) -> None:
         "Start the box (deploying it the first time) and wait until ready.",
         epilog=examples(
             ("fal dev up", "start this folder's box"),
+            ("fal dev up --dry-run", "preview fal.devbox.toml or a single fal app"),
+            ("fal dev up --app demo --serve", "start the app on a private box"),
+            ("fal dev up --sandbox Dockerfile", "start a Python container workspace"),
             ("fal dev up --name demo", "start (or create) a box named demo"),
             ("fal dev up --machine-type GPU-H100", "start it on another machine type"),
             ("fal dev up --json", "print the result as JSON (scripts)"),
@@ -688,6 +730,7 @@ def _add_box_commands(subparsers, parents) -> None:
             ),
         ),
     )
+    _project_flags(p, up=True)
     p.add_argument(
         "--machine-type",
         type=config.machine_type_name,

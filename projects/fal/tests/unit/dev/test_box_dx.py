@@ -634,6 +634,11 @@ def test_proxy_command_uses_bare_fal_only_for_the_same_install(monkeypatch, tmp_
     monkeypatch.setattr(cli, "_fal_command", lambda: str(real))
     monkeypatch.setattr(cli.shutil, "which", lambda name: str(link))
     assert cli._proxy_fal() == ("fal", None)
+    with monkeypatch.context() as active:
+        active.setenv("VIRTUAL_ENV", str(real.parent.parent))
+        active.setattr(cli.shutil, "which", lambda name: str(real))
+        command, note = cli._proxy_fal()
+        assert command == str(real) and "virtual environment" in note
     other = tmp_path / "other" / "fal"
     other.parent.mkdir()
     other.write_text("")

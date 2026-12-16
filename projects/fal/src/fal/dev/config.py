@@ -43,6 +43,14 @@ ENV_DEFAULT_NAME = "FAL_DEV_NAME"
 # metadata. FAL_DEV_OWNER overrides who you are (for CI, or to test the guard).
 OWNER_ANNOTATION = "devbox_owner"
 ENV_OWNER = "FAL_DEV_OWNER"
+
+
+def box_annotations(owner: str) -> dict[str, str]:
+    # Annotations are client-writable. Only the controller can grant a
+    # protected type and the associated scheduling policy.
+    return {OWNER_ANNOTATION: owner, "requested_app_type": "devbox"}
+
+
 # Client-side limits on deploy: a comma list of machine types, and a GPU count.
 ENV_ALLOWED_MACHINES = "FAL_DEV_ALLOWED_MACHINES"
 ENV_MAX_GPUS = "FAL_DEV_MAX_GPUS"
