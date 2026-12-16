@@ -584,6 +584,8 @@ message AliasInfo {
     // Queue-wait default in seconds, applied only to the app owner's requests.
     // Request headers override it; unset means no app default.
     optional int32 request_start_timeout = 18;
+    // Revisions the alias serves with their weights; empty outside a split
+    repeated AliasRevision revisions = 19;
 }
 
 message SetSecretRequest {
