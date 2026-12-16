@@ -9,12 +9,20 @@ Check the [releases](https://github.com/fal-ai/fal/releases) first. If the inten
 From a full clone of `fal-ai/fal`, use Bash and a `gh` login with permission to create releases. Set the two inputs below as you would in the workflow. These commands use the same package tag format, version arithmetic, and package-scoped release notes as [create-release.yaml](workflows/create-release.yaml). They target the fetched commit on `origin/main`.
 
 ```bash
-project=fal_client
-bump=patch
+project=isolate_proto  # Choose fal, fal_client, or isolate_proto.
+bump=patch             # Choose patch, minor, or major.
 
 (
   set -euo pipefail
-  case "$project" in fal|fal_client|isolate_proto) ;; *) exit 1 ;; esac
+  case "$project" in
+    fal|fal_client|isolate_proto) ;;
+    *) echo "Invalid project '$project'. Choose fal, fal_client, or isolate_proto." >&2; exit 1 ;;
+  esac
+  case "$bump" in
+    patch|minor|major) ;;
+    *) echo "Invalid bump '$bump'. Choose patch, minor, or major." >&2; exit 1 ;;
+  esac
+
   git fetch origin main --tags
   target=$(git rev-parse origin/main)
   previous=$(git describe --tags --abbrev=0 --match "${project}_v*" "$target")
@@ -24,7 +32,6 @@ bump=patch
     patch) version="$major.$minor.$((patch + 1))" ;;
     minor) version="$major.$((minor + 1)).0" ;;
     major) version="$((major + 1)).0.0" ;;
-    *) exit 1 ;;
   esac
 
   tag="${project}_v${version}"
