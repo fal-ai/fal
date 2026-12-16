@@ -22,7 +22,7 @@ from rich.text import Text
 from fal.api.client import SyncServerlessClient
 from fal.cli.runners import LogPrinter, _iter_logs, _stream_logs, shell_session
 from fal.cli.runners import _get_runner_info as get_runner_info
-from fal.dev import config, execute, inventory, state
+from fal.dev import config, execute, inventory, project_box, state
 from fal.dev import copy as file_copy
 from fal.dev.box import (
     FINAL_STATES,
@@ -30,6 +30,7 @@ from fal.dev.box import (
     newest_first,
     newest_live,
     ssh_config,
+    work_volume_name,
 )
 from fal.dev.cli.common import (
     emit_json,
@@ -71,15 +72,43 @@ def _confirm_deploy(box, args) -> None:
     )
 
 
+def _preview(args, project):
+    plan = project_box.preview(project, args, resolve_name(args))
+    if _json(args):
+        emit_json(args, plan)
+    else:
+        for key, value in plan.items():
+            args.console.print(f"{key}: {value}", markup=False, highlight=False)
+        args.console.print("Local preview only. No app imported or runner started.")
+
+
 def cmd_deploy(args):
+    if _json(args) and not getattr(args, "dry_run", False):
+        raise DevError("fal dev deploy --json requires --dry-run.")
+    project = project_box.selection(args)
+    if getattr(args, "dry_run", False):
+        return _preview(args, project)
     box = get_box(args, creates=True)
     if box.app_info() is None:
         note_new_box(args, box)
     _confirm_deploy(box, args)
+    if project:
+        project_box.deploy_project(box, project, args)
+        remember_name(args, box.name)
+        if project.idle_timeout is not None:
+            print(
+                f"Deployed {box.app} privately. It stops after "
+                f"{project.idle_timeout} min without requests."
+            )
+        else:
+            print(f"Deployed {box.app} privately. Stop manually with fal dev down.")
+        return
+    if project_box.saved_project(box):
+        raise DevError("Project box. Specify its --app or another --name.")
     message = box.deploy(
         machine_type=args.machine_type,
-        num_gpus=args.num_gpus,
-        idle_minutes=args.idle_minutes,
+        num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,
+        idle_minutes=args.idle_minutes or config.DEFAULT_IDLE_MINUTES,
         claude=args.claude,
         starship=args.starship,
         no_save=args.no_save,
@@ -170,7 +199,69 @@ def _up_result(box, snap, waited, total, already_running) -> dict:
     }
 
 
+def _start_project(args, box, project, saved, started):
+    from fal.dev.guard import check_limits
+
+    check_limits(args.machine_type)
+    if saved and getattr(args, "secret", None):
+        raise DevError("Use fal dev deploy --secret to change an existing box.")
+    if saved and args.machine_type:
+        live = newest_live(box.runners())
+        if live and live[0].machine_type != args.machine_type:
+            raise DevError("Run fal dev down before switching machine types.")
+    if not saved:
+        project_box.deploy_project(box, project, args)
+        remember_name(args, box.name)
+        saved = project_box.saved_project(box)
+    err = err_console(args)
+    if not saved.get("idle_shutdown"):
+        err.print(
+            "No automatic idle shutdown. Stop billing with "
+            f"fal dev down --name {box.name}."
+        )
+    before = time.monotonic()
+    runner = box.start(args.timeout, args.machine_type, lambda phase: err.print(phase))
+    # A served project can rely on the platform's request-aware keep_alive timer.
+    # Workspace activity is not visible to that timer, so selection rejects it.
+    idle_timeout = saved.get("idle_minutes")
+    if idle_timeout is not None:
+        project_box.restore_idle(box)
+    remember_name(args, box.name)
+    waited = time.monotonic() - before
+    _record_use(box, args, waited if box.was_live is False else None)
+    if _json(args):
+        card = _up_result(
+            box, None, waited, time.monotonic() - started, box.was_live is True
+        )
+        card.update(
+            mode=saved["mode"],
+            source=saved["source"],
+            runner_id=runner.runner_id,
+            machine_type=runner.machine_type,
+            persistent=saved["persistent"],
+            idle_shutdown=idle_timeout is not None,
+            idle_minutes=idle_timeout,
+        )
+        emit_json(args, card)
+    else:
+        args.console.print(
+            f"{box.name} ready · {runner.machine_type} · "
+            f"{saved['mode']} · {saved['source']}"
+            + (
+                f" · request-idle shutdown after {idle_timeout} min"
+                if idle_timeout is not None
+                else " · no automatic idle shutdown"
+            )
+            + "\n"
+            f"fal dev shell --name {box.name}    fal dev down --name {box.name}",
+            markup=False,
+        )
+
+
 def cmd_up(args):
+    project = project_box.selection(args)
+    if getattr(args, "dry_run", False):
+        return _preview(args, project)
     started = time.monotonic()
     _cleanup_on_hangup()
     if _json(args) and args.dash:
@@ -187,6 +278,11 @@ def cmd_up(args):
         _confirm_deploy(box, args)
     else:
         warn_if_foreign(box, args)
+    saved = project_box.check_selection(box, project, args) if info is not None else {}
+    if saved and getattr(args, "classic", False):
+        raise DevError("Project box. Choose another --name for a classic box.")
+    if project or saved:
+        return _start_project(args, box, project, saved, started)
     steps = _up_steps(box, args, info is None, info)
     box.progress = steps
     steps.open()
@@ -387,13 +483,32 @@ def cmd_down(args):
     err = err_console(args)
     _confirm_down(box, args)
     try:
-        saved = box.down(args.no_save)
+        project = project_box.saved_project(box)
+        saved = box.down(args.no_save or bool(project))
     except KeyboardInterrupt:
         err.print(
             "interrupted: the box may still be running; check with: fal dev status"
         )
         return 130
     _record_use(box, args)
+    if project:
+        kept = [config.VOLUME_MOUNT]
+        if project["persistent"]:
+            kept.append(config.LOCAL_WORK)
+        if _json(args):
+            emit_json(
+                args,
+                {
+                    "name": box.name,
+                    "app": box.app,
+                    "state": "stopped",
+                    "saved": False,
+                    "kept": kept,
+                },
+            )
+        else:
+            err.print(f"stopped {box.name} · {', '.join(kept)} kept")
+        return None
     if _json(args):
         emit_json(
             args,
@@ -453,6 +568,44 @@ def cmd_status(args):
     from fal.dev.cli import summary
 
     box = get_box(args)
+    project = project_box.saved_project(box)
+    granted = box.devbox_granted()
+    classification = {
+        True: "type:devbox granted for next launch",
+        False: "standard scheduling",
+        None: "scheduling protection unknown",
+    }[granted]
+    if project:
+        current = box.state()
+        if args.json:
+            emit_json(
+                args,
+                {
+                    "name": box.name,
+                    "app": box.app,
+                    "state": current.code,
+                    "machine_type": current.machine_type,
+                    "mode": project["mode"],
+                    "source": project["source"],
+                    "persistent": project["persistent"],
+                    "idle_shutdown": project.get("idle_shutdown", False),
+                    "idle_minutes": project.get("idle_minutes"),
+                    "devbox_granted": granted,
+                },
+            )
+        else:
+            machine = current.machine_type or "unknown machine"
+            args.console.print(
+                f"{box.name} · {current.code} · {machine} · "
+                f"{project['mode']} · {project['source']} · {classification} · "
+                + (
+                    f"request-idle shutdown after {project['idle_minutes']} min"
+                    if project.get("idle_shutdown")
+                    else "no automatic idle shutdown"
+                ),
+                markup=False,
+            )
+        return
     snap = summary.snapshot(box)
     if args.json:
         from fal.dev.cli.dash import payload
@@ -460,9 +613,11 @@ def cmd_status(args):
         # Exit 0 for a stopped box: only a state that could not be read fails; probe
         # and cost errors are in the JSON's "errors" (`dash --json` exits 1 on them).
         data = _null_sentinels(json.loads(payload(box, snap)))
+        data["devbox_granted"] = granted
         args.console.print_json(json.dumps(data))
         return
     args.console.print(summary.status_line(snap, box))
+    args.console.print(classification)
 
 
 def _hold_text(row, now: float | None = None) -> str:
@@ -562,6 +717,15 @@ def _destroy_summary(box, runners: int | None) -> list[str]:
     """The confirmation text: what goes, what stays, how to get a box back."""
     count = "its runners" if runners is None else f"{runners} runner(s)"
     volume = config.volume_name(box.name)
+    project = project_box.saved_project(box)
+    if project:
+        volumes = [volume]
+        if project["persistent"]:
+            volumes.append(work_volume_name(box.name))
+        return [
+            f"Delete {box.app} of {box.account.runs_as} and {count}?",
+            f"Unmounted files will be lost. Keeping {', '.join(volumes)}.",
+        ]
     return [
         f"Delete {box.app} of {box.account.runs_as}?",
         f"  will delete: the app {box.app} and {count} "
@@ -607,6 +771,8 @@ def cmd_destroy(args):
             code=EXIT_NO_BOX,
         )
     _confirm_destroy(box, args)
+    project = project_box.saved_project(box)
+    work_volume = work_volume_name(box.name) if project.get("persistent") else None
     killed, _ = box.destroy()
     with contextlib.suppress(OSError):
         state.forget_box(box.app, args.host)
@@ -621,11 +787,14 @@ def cmd_destroy(args):
                 "state": "deleted",
                 "runners_killed": len(killed),
                 "volume_kept": config.volume_name(box.name),
+                **({"work_volume_kept": work_volume} if work_volume else {}),
             },
         )
         return None
     err = err_console(args)
     err.print(f"deleted {box.app}, killed {len(killed)} runner(s).")
+    if work_volume:
+        err.print(f"/work volume {work_volume} is kept.")
     err.print(
         f"/data volume {config.volume_name(box.name)} is kept (no delete API yet); "
         f"`fal dev up --name {box.name}` reattaches it.",
@@ -646,7 +815,7 @@ def cmd_shell(args):
     return shell_session(
         box.client,
         runner_id,
-        None,
+        project_box.runtime_command(project_box.saved_project(box), None),
         interactive=True,
         remote_tty=True,
         console=args.console,
@@ -681,8 +850,10 @@ def cmd_exec(args):
         )
     box = get_box(args)
     warn_if_foreign(box, args)
+    wrapped = project_box.runtime_command(project_box.saved_project(box), command)
+    assert wrapped is not None
     code = execute.run(
-        box.client, box.require_runner(), command, args.console, stdin=stdin
+        box.client, box.require_runner(), wrapped, args.console, stdin=stdin
     )
     if code == execute.NOT_FOUND_EXIT:
         machine = _machine_type(box)
@@ -929,6 +1100,10 @@ def _proxy_fal() -> tuple[str, str | None]:
     """
     absolute = _fal_command()
     found = shutil.which("fal")
+    active = os.environ.get("VIRTUAL_ENV")
+    if active and found and Path(active) in Path(found).parents:
+        # Remote SSH usually runs outside the terminal that activated this CLI.
+        return absolute, "Use this virtual environment outside the terminal."
     if found and os.path.realpath(found) == os.path.realpath(absolute):
         return "fal", None
     reason = (

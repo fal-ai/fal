@@ -278,6 +278,10 @@ class BoxState:
         )
 
 
+def work_volume_name(name: str) -> str:
+    return config.volume_name(name).replace(config.APP_PREFIX, "devwrk-", 1)
+
+
 class Box:
     def __init__(self, name: str, *, host: str | None = None, account: Account) -> None:
         self.name = name
@@ -375,6 +379,30 @@ class Box:
             self._identity = identity()
         return self._identity
 
+    def devbox_granted(self) -> bool | None:
+        """Read eligibility for the next launch, independent of client annotations."""
+        from urllib.parse import quote
+
+        if not self.account.team:
+            return None
+        rest = self.client._create_rest_client()
+        owner = quote(self.account.team, safe="")
+        alias = quote(self.app, safe="")
+        try:
+            response = httpx.get(
+                f"{rest.base_url}/applications/{owner}/{alias}/app_data",
+                headers=rest.get_headers(),
+                timeout=5,
+                verify=rest.verify_ssl,
+            )
+            if response.status_code != 200:
+                return None
+            data = response.json()
+        except (ValueError, httpx.HTTPError):
+            return None
+        tags = data.get("system_tags") if isinstance(data, dict) else None
+        return "type:devbox" in tags if isinstance(tags, list) else None
+
     def stored_owner(self, attempts: int = 3) -> str | None:
         """The owner stamped on the box's current deployment; None if there is none.
 
@@ -443,6 +471,10 @@ class Box:
         return BoxState(code, app, runner)
 
     def _live_code(self, app: AliasInfo | None) -> str:
+        from fal.dev.project_box import saved_project
+
+        if app and not app.min_concurrency and saved_project(self).get("idle_shutdown"):
+            return "running"
         return live_code(app)
 
     def require_runner(self) -> str:
@@ -756,7 +788,7 @@ class Box:
                     (str(BOX_APP), "DevBox"),
                     app_name=self.app,
                     auth="private",
-                    annotations={config.OWNER_ANNOTATION: self.owner_identity()},
+                    annotations=config.box_annotations(self.owner_identity()),
                     # Without this the app's termination grace period, which gives
                     # teardown() time to save /work, is never set.
                     reset_scale=True,
@@ -811,7 +843,7 @@ class Box:
         )
         return f"{summary} {next_step}" if hint else summary
 
-    def ensure_volume(self) -> str:
+    def ensure_volume(self, *, workspace: bool = False) -> str:
         """Create the box's volume if needed; its name."""
         from fal.exceptions.volumes import (
             VolumeAccountNotEligibleError,
@@ -819,6 +851,10 @@ class Box:
         )
 
         volume = config.volume_name(self.name)
+        mount = config.VOLUME_MOUNT
+        if workspace:
+            volume = work_volume_name(self.name)
+            mount = config.LOCAL_WORK
         try:
             retry_connect(
                 lambda: self.client.volumes.create(
@@ -831,15 +867,11 @@ class Box:
             return volume
         except VolumeAccountNotEligibleError as exc:
             raise DevError(
-                f"this team cannot use volumes ({exc}); deploy with --team-data to "
-                "keep the box on the team-shared /data"
+                f"This account cannot use volumes ({exc}). Project boxes require "
+                "volumes. Classic boxes can opt into shared storage with --team-data."
             ) from exc
         self.volume_created = True
-        self._say(
-            f"created volume {volume} for the box's /data. It starts empty: to "
-            "keep an existing box's files on the team /data, deploy with "
-            "--team-data"
-        )
+        self._say(f"created volume {volume} for the box at {mount}. It starts empty.")
         return volume
 
     def wait_until_ready(
@@ -1123,6 +1155,12 @@ class Box:
         """
         from rich.console import Console
 
+        from fal.dev.project_box import prepare_ssh, restore_idle, saved_project
+
+        project = saved_project(self)
+        if project and not project.get("ssh"):
+            raise DevError("Enable ssh = true in [features] and run fal dev deploy.")
+
         # Editors give up on a failed connect, so ride out brief fal API errors.
         for attempt in range(3):
             try:
@@ -1132,11 +1170,18 @@ class Box:
                 if attempt == 2:
                     raise
                 time.sleep(5)
+        request_idle = bool(project and project.get("idle_shutdown"))
         if state.runner and state.runner.state in LIVE_STATES:
-            runner_id = state.runner.runner_id
-            if state.code == "stopping":
-                # Re-arm a box that is shutting down; its runner is still there.
+            if state.code == "stopping" and not request_idle:
                 self.scale(1)
+                runner_id = state.runner.runner_id
+            elif request_idle:
+                # A served project runs with min_concurrency=0 between requests.
+                # Re-arm and wait: the runner observed above may be reaped before
+                # sshd receives the connection.
+                runner_id = self.start(timeout).runner_id
+            else:
+                runner_id = state.runner.runner_id
         else:
             log(f"fal dev: starting box {self.app} (about {COLD_START_MINUTES} min)")
             runner_id = self.start(timeout).runner_id
@@ -1150,16 +1195,22 @@ class Box:
             f"&& exec /usr/sbin/sshd -i -f {config.SSHD_CONFIG} -E {sshd_log}"
         )
         out = _HoldUntilMarker(sys.stdout.buffer)
-        code = shell_session(
-            self.client,
-            runner_id,
-            ["sh", "-c", remote, "sh", *local_public_keys()],
-            interactive=True,
-            remote_tty=False,
-            # Errors go to stderr: stdout is the SSH connection.
-            console=Console(stderr=True),
-            stdout=out,
-        )
+        try:
+            if project:
+                prepare_ssh(self, runner_id, project)
+            code = shell_session(
+                self.client,
+                runner_id,
+                ["sh", "-c", remote, "sh", *local_public_keys()],
+                interactive=True,
+                remote_tty=False,
+                # Errors go to stderr: stdout is the SSH connection.
+                console=Console(stderr=True),
+                stdout=out,
+            )
+        finally:
+            if request_idle:
+                restore_idle(self)
         if not out.ready:
             sys.stderr.write(out.seen.decode(errors="replace"))
             raise DevError(

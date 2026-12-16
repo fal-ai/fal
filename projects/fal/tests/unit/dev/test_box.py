@@ -267,7 +267,7 @@ def test_deploy_stops_a_running_box_first_and_restarts_it(monkeypatch):
     assert kwargs == {
         "app_name": "devbox-demo",
         "auth": "private",
-        "annotations": {config.OWNER_ANNOTATION: "me"},
+        "annotations": config.box_annotations("me"),
         "reset_scale": True,
     }
     box.client.apps.scale.assert_called_once_with(
@@ -493,6 +493,43 @@ def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys):
     make_box([make_runner("r1")]).ssh_proxy(timeout=1)
 
     assert capsys.readouterr().err == ""
+
+
+def test_failed_ssh_setup_restores_idle_shutdown(monkeypatch):
+    box = make_box([make_runner("r1")], min_concurrency=0)
+    box.start = MagicMock(return_value=make_runner("r1"))
+    monkeypatch.setattr(
+        "fal.dev.project_box.saved_project",
+        lambda _: {"ssh": True, "idle_shutdown": True},
+    )
+    monkeypatch.setattr(
+        "fal.dev.project_box.prepare_ssh", MagicMock(side_effect=DevError("no sshd"))
+    )
+    with pytest.raises(DevError, match="no sshd"):
+        box.ssh_proxy(timeout=1)
+    box.client.apps.scale.assert_called_once_with(
+        box.app, min_concurrency=0, machine_types=None
+    )
+
+
+def test_ssh_proxy_rearms_and_restores_request_idle_project(monkeypatch):
+    monkeypatch.setattr(
+        box_module,
+        "shell_session",
+        lambda *a, **k: k["stdout"].write(box_module.SSH_READY_MARKER) or 0,
+    )
+    monkeypatch.setattr(box_module.sys, "stdout", MagicMock())
+    box = make_box([make_runner("r1")], min_concurrency=0)
+    box.start = MagicMock(return_value=make_runner("r1"))
+    monkeypatch.setattr(
+        "fal.dev.project_box.saved_project",
+        lambda _box: {"ssh": True, "idle_shutdown": True},
+    )
+    monkeypatch.setattr("fal.dev.project_box.prepare_ssh", lambda *args: None)
+
+    assert box.ssh_proxy(timeout=1) == 0
+    box.start.assert_called_once_with(1)
+    assert box.client.apps.scale.call_args_list[-1].kwargs["min_concurrency"] == 0
 
 
 def test_save_work_runs_on_the_older_runner_while_the_newer_one_restores():

@@ -16,7 +16,6 @@ import contextlib
 import hmac
 import json
 import os
-import re
 import secrets as token_secrets
 import shlex
 import shutil
@@ -36,7 +35,7 @@ import fal
 from fal.api.client import SyncServerlessClient
 from fal.container import ContainerImage
 from fal.dev import config
-from fal.dev.remote import signals
+from fal.dev.remote import signals, ssh_setup
 
 # Evaluated on your laptop during `fal dev deploy` (see config.py) and shipped
 # with the app (fal itself ships by value). Always deploy through `fal dev deploy`,
@@ -766,43 +765,13 @@ def _setup_starship(home: Path, toml: str) -> None:
 
 
 def _sshd_config(host_key: Path) -> str:
-    """sshd settings for the `sshd -i` sessions of `fal dev ssh-proxy`."""
-    # SSH sessions start with a clean environment; carry over the image's
-    # (PATH, CUDA, ...) so they match `fal dev shell`. Never the watchdog's key.
-    skip = {config.ADMIN_KEY_SECRET, "HOME", "PWD", "OLDPWD", "SHLVL", "_", "TERM"}
-    env = [
-        f'"{k}={v}"'
-        for k, v in sorted(os.environ.items())
-        if k not in skip
-        and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
-        and not re.search(r'["\\\n]', v)
-    ]
-    return _fill(SSHD_TEMPLATE, HOST_KEY=host_key, ENV=" ".join(env))
+    return ssh_setup.config_text(SSHD_TEMPLATE, host_key, config.ADMIN_KEY_SECRET)
 
 
 def _prepare_ssh() -> None:
-    """Write the sshd config that `fal dev ssh-proxy` starts sshd with.
-
-    The host key is kept with the persisted ~/.ssh so it stays the same across
-    restarts, outside the workspace folder people open and commit from.
-    """
     try:
-        # sshd's privilege separation dir
-        Path("/run/sshd").mkdir(parents=True, exist_ok=True)
         host_key = WORKSPACE / ".home" / ".ssh" / "devbox_host_ed25519"
-        # Also redoes a key cut off mid-write.
-        if not host_key.with_suffix(".pub").exists():
-            host_key.unlink(missing_ok=True)
-            subprocess.run(
-                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)],
-                check=True,
-            )
-        host_key.chmod(0o600)
-        sshd_config = Path(config.SSHD_CONFIG)
-        sshd_config.parent.mkdir(parents=True, exist_ok=True)
-        sshd_config.touch(mode=0o600)
-        sshd_config.chmod(0o600)  # it holds the box's environment
-        sshd_config.write_text(_sshd_config(host_key))
+        ssh_setup.prepare(host_key, Path(config.SSHD_CONFIG), _sshd_config(host_key))
     except Exception as exc:
         _warn(f"SSH access is unavailable ({exc})")
 
