@@ -383,29 +383,34 @@ class Box:
             self._identity = identity()
         return self._identity
 
-    def devbox_granted(self) -> bool | None:
-        """Read eligibility for the next launch, independent of client annotations."""
-        from urllib.parse import quote
+    def is_sandbox(self) -> bool | None:
+        """Whether the server tagged the app a sandbox; None if it cannot tell.
 
+        The server assigns the tag to private apps that request the sandbox type;
+        it marks the app, not whether scheduling protection is on right now.
+        """
         if not self.account.team:
             return None
         rest = self.client._create_rest_client()
-        owner = quote(self.account.team, safe="")
-        alias = quote(self.app, safe="")
         try:
             response = httpx.get(
-                f"{rest.base_url}/applications/{owner}/{alias}/app_data",
+                f"{rest.base_url}/tags/assignments/",
+                params={"entity_type": "app", "entity_id": self.app},
                 headers=rest.get_headers(),
                 timeout=5,
                 verify=rest.verify_ssl,
             )
             if response.status_code != 200:
                 return None
-            data = response.json()
+            tags = response.json()
         except (ValueError, httpx.HTTPError):
             return None
-        tags = data.get("system_tags") if isinstance(data, dict) else None
-        return "type:devbox" in tags if isinstance(tags, list) else None
+        if not isinstance(tags, list):
+            return None
+        return any(
+            isinstance(tag, dict) and tag.get("name") == config.SANDBOX_TAG
+            for tag in tags
+        )
 
     def stored_owner(self, attempts: int = 3) -> str | None:
         """The owner stamped on the box's current deployment; None if there is none.

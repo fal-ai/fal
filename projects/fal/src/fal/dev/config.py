@@ -51,8 +51,9 @@ SECRETS_ANNOTATION = "devbox_secrets"
 
 
 # Asks the server to treat the box as a sandbox: it assigns the reserved
-# `_fal-type:sandbox` tag (the dashboard's Sandboxes list) to such private apps.
+# SANDBOX_TAG (the dashboard's Sandboxes list) to such private apps.
 REQUESTED_APP_TYPE = "sandbox"
+SANDBOX_TAG = "_fal-type:sandbox"
 
 
 def box_annotations(owner: str, secrets: list[str] | None = None) -> dict[str, str]:

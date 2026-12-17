@@ -627,7 +627,7 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
     from fal.dev.cli import summary
 
     box = MagicMock()
-    box.devbox_granted.return_value = None
+    box.is_sandbox.return_value = None
     monkeypatch.setattr(box_commands, "get_box", lambda args: box)
     snap = MagicMock()
     monkeypatch.setattr(summary, "snapshot", lambda b: snap)
@@ -639,7 +639,7 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
 
     assert box_commands.cmd_status(args) is None
     args.console.print_json.assert_called_once_with(
-        '{"info": {"state": "stopped"}, "devbox_granted": null}'
+        '{"info": {"state": "stopped"}, "sandbox": null}'
     )
 
 

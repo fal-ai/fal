@@ -590,7 +590,7 @@ def test_up_json_with_dash_is_a_usage_error(capsys):
 
 
 def test_status_json_prints_only_json_on_stdout(monkeypatch, capsys):
-    box = SimpleNamespace(name="demo", devbox_granted=lambda: True)
+    box = SimpleNamespace(name="demo", is_sandbox=lambda: True)
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(summary, "snapshot", lambda box: object())
     import fal.dev.cli.dash as dash
@@ -600,7 +600,7 @@ def test_status_json_prints_only_json_on_stdout(monkeypatch, capsys):
 
     box_cli.cmd_status(args)
     out, err = capsys.readouterr()
-    assert json.loads(out) == {"a": 1, "devbox_granted": True}
+    assert json.loads(out) == {"a": 1, "sandbox": True}
     assert err == ""
 
 

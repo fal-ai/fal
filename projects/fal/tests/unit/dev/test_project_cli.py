@@ -29,13 +29,13 @@ def isolated(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "fields, expected",
     [
-        ({"system_tags": ["type:devbox"]}, True),
-        ({"system_tags": []}, False),
-        ({"metadata": {"system_tags": ["type:devbox"]}}, None),
-        ({"system_tags": "type:devbox"}, None),
+        ([{"id": "t", "name": "_fal-type:sandbox"}], True),
+        ([{"id": "t", "name": "type:sandbox"}], False),
+        ([], False),
+        ({"detail": "nope"}, None),
     ],
 )
-def test_status_only_trusts_server_tags(monkeypatch, fields, expected):
+def test_status_reads_the_server_sandbox_tag(monkeypatch, fields, expected):
     import httpx
 
     box = make_box()
@@ -45,10 +45,12 @@ def test_status_only_trusts_server_tags(monkeypatch, fields, expected):
     response = httpx.Response(200, json=fields)
     request = MagicMock(return_value=response)
     monkeypatch.setattr(httpx, "get", request)
-    assert box.devbox_granted() is expected
-    assert request.call_args.args[0].endswith(
-        "/applications/my-team/devbox-demo/app_data"
-    )
+    assert box.is_sandbox() is expected
+    assert request.call_args.kwargs["params"] == {
+        "entity_type": "app",
+        "entity_id": "devbox-demo",
+    }
+    assert request.call_args.args[0].endswith("/tags/assignments/")
 
 
 def test_preview_does_not_authenticate(monkeypatch, capsys):

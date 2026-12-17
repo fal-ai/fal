@@ -569,12 +569,12 @@ def cmd_status(args):
 
     box = get_box(args)
     project = project_box.saved_project(box)
-    granted = box.devbox_granted()
+    sandbox = box.is_sandbox()
     classification = {
-        True: "type:devbox granted for next launch",
-        False: "standard scheduling",
-        None: "scheduling protection unknown",
-    }[granted]
+        True: "sandbox",
+        False: "not tagged a sandbox",
+        None: "sandbox tag unknown",
+    }[sandbox]
     if project:
         current = box.state()
         if args.json:
@@ -590,7 +590,7 @@ def cmd_status(args):
                     "persistent": project["persistent"],
                     "idle_shutdown": project.get("idle_shutdown", False),
                     "idle_minutes": project.get("idle_minutes"),
-                    "devbox_granted": granted,
+                    "sandbox": sandbox,
                 },
             )
         else:
@@ -613,7 +613,7 @@ def cmd_status(args):
         # Exit 0 for a stopped box: only a state that could not be read fails; probe
         # and cost errors are in the JSON's "errors" (`dash --json` exits 1 on them).
         data = _null_sentinels(json.loads(payload(box, snap)))
-        data["devbox_granted"] = granted
+        data["sandbox"] = sandbox
         args.console.print_json(json.dumps(data))
         return
     args.console.print(summary.status_line(snap, box))
