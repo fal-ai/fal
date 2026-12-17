@@ -72,6 +72,13 @@ def test_explicit_grpc_proxy_wins(monkeypatch):
 def test_redact_hides_credentials():
     assert _proxy.redact("http://u:pw@corp:3128") == "http://***@corp:3128"
     assert _proxy.redact("http://corp:3128") == "http://corp:3128"
+    assert _proxy.redact("u:pw@corp:3128") == "***@corp:3128"
+    assert _proxy.redact("corp:3128") == "corp:3128"
+    assert _proxy.redact("u:p#w@corp:3128") == "***@corp:3128"
+    assert _proxy.redact("http://u:p/w@corp:3128") == "http://***@corp:3128"
+    assert _proxy.redact("http://u:pw@corp:abc") == "http://***@corp:abc"
+    assert _proxy.redact("http://u:pw@[::1]:3128") == "http://***@[::1]:3128"
+    assert _proxy.redact("u:s3cr://x@corp:80") == "***@corp:80"
 
 
 def test_connect_failed_names_host_and_proxy(monkeypatch):

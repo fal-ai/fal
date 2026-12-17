@@ -39,8 +39,9 @@ def test_dev_deploy_defaults(monkeypatch):
 
     assert args.name is None
     assert args.machine_type is None
-    assert args.num_gpus == config.DEFAULT_NUM_GPUS
-    assert args.idle_minutes == config.DEFAULT_IDLE_MINUTES
+    # Unset here; the classic deploy handler falls back to the config defaults.
+    assert args.num_gpus is None
+    assert args.idle_minutes is None
     assert not args.claude
     assert not args.starship
     assert not args.no_save
@@ -626,6 +627,7 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
     from fal.dev.cli import summary
 
     box = MagicMock()
+    box.devbox_granted.return_value = None
     monkeypatch.setattr(box_commands, "get_box", lambda args: box)
     snap = MagicMock()
     monkeypatch.setattr(summary, "snapshot", lambda b: snap)
@@ -636,7 +638,9 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
     args.console = MagicMock()
 
     assert box_commands.cmd_status(args) is None
-    args.console.print_json.assert_called_once_with('{"info": {"state": "stopped"}}')
+    args.console.print_json.assert_called_once_with(
+        '{"info": {"state": "stopped"}, "devbox_granted": null}'
+    )
 
 
 def test_list_prints_json_with_the_remembered_box(monkeypatch):

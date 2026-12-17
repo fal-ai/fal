@@ -129,6 +129,10 @@ def _environ(values: dict[str, str]) -> Iterator[None]:
                 os.environ[key] = value
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def merge_user_env(
     remembered: dict,
     secrets: list[str] | None = None,
@@ -470,10 +474,14 @@ class Box:
         code, runner = derive_state(app, self.runners(), self._live_code(app))
         return BoxState(code, app, runner)
 
-    def _live_code(self, app: AliasInfo | None) -> str:
+    def _request_idle(self) -> bool:
+        """A served project box: it runs at min_concurrency 0 between requests."""
         from fal.dev.project_box import saved_project
 
-        if app and not app.min_concurrency and saved_project(self).get("idle_shutdown"):
+        return bool(saved_project(self).get("idle_shutdown"))
+
+    def _live_code(self, app: AliasInfo | None) -> str:
+        if app and not app.min_concurrency and self._request_idle():
             return "running"
         return live_code(app)
 
@@ -496,7 +504,7 @@ class Box:
                 fixes=[(f"fal dev up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
-        if armed and not self.armed():
+        if armed and not self.armed() and not self._request_idle():
             raise DevError(
                 f"box {self.name} is shutting down",
                 title="the box is shutting down",
@@ -610,7 +618,7 @@ class Box:
             try:
                 code, output = self.run(
                     runner.runner_id,
-                    [config.SAVE_COMMAND],
+                    [config.SAVE_COMMAND, "--final"],
                     timeout=SAVE_TIMEOUT_SECONDS,
                 )
             except DevError as exc:
@@ -695,6 +703,11 @@ class Box:
         from fal.dev.guard import check_limits, check_owner
 
         remembered = state.load_box(self.app, self.host)
+        team = self.account.team
+        if not team or remembered.get("account", team) != team:
+            # Same box name on another account, or an API key with no name to tell
+            # accounts apart: env values and secrets saved earlier are not passed on.
+            remembered = {}
         if dockerfile == DEFAULT_IMAGE:
             dockerfile = None
         elif dockerfile is None and remembered.get("dockerfile"):
@@ -828,6 +841,9 @@ class Box:
                 secrets=secret_names,
                 env=user_env,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
+                # "" for an unnamed key: None would drop the key, which reads as
+                # state from before settings were tied to an account.
+                account=self.account.team or "",
             )
         next_step = (
             "Start it with: fal dev up"
@@ -1067,6 +1083,14 @@ class Box:
                 f"({config.MAX_HOLD_HOURS // 24} days); got {hours:g}",
                 code=EXIT_USAGE,
             )
+        if self._request_idle():
+            # No watchdog reads the hold file on a project runner, so nothing would
+            # ever scale the box back down.
+            raise DevError(
+                "hold is not supported on project boxes; they stop when idle. "
+                "Remove idle_timeout from the project config and redeploy instead",
+                code=EXIT_USAGE,
+            )
         live = newest_live(self.runners())
         if not live:
             raise DevError(
@@ -1163,6 +1187,9 @@ class Box:
 
         from fal.dev.project_box import prepare_ssh, restore_idle, saved_project
 
+        if _is_windows():
+            # Checked before anything starts: a box woken here would bill unused.
+            raise DevError("ssh needs an interactive shell, which Windows lacks")
         project = saved_project(self)
         if project and not project.get("ssh"):
             raise DevError("Enable ssh = true in [features] and run fal dev deploy.")

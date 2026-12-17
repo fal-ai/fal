@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import urllib.parse
 
 
 def https_proxy_for(url_or_host: str) -> str | None:
@@ -13,6 +12,7 @@ def https_proxy_for(url_or_host: str) -> str | None:
     way httpx and urllib do.
     """
     # Loaded on first use: importing fal.sdk should not pull in urllib.request.
+    import urllib.parse  # noqa: PLC0415
     import urllib.request  # noqa: PLC0415
 
     host = urllib.parse.urlsplit(url_or_host).hostname or url_or_host.partition(":")[0]
@@ -29,6 +29,7 @@ def grpc_proxy_options(target: str) -> list[tuple[str, str | int]]:
     proxy is passed as the `grpc.http_proxy` option, which also covers an
     uppercase HTTPS_PROXY. An explicit grpc_proxy variable keeps precedence.
     """
+    import urllib.parse  # noqa: PLC0415
     import urllib.request  # noqa: PLC0415
 
     host = urllib.parse.urlsplit(target).hostname or target.partition(":")[0]
@@ -45,13 +46,16 @@ def grpc_proxy_options(target: str) -> list[tuple[str, str | int]]:
 
 def redact(proxy: str) -> str:
     """The proxy URL without credentials, safe to show."""
-    parts = urllib.parse.urlsplit(proxy)
-    if parts.username is None and parts.password is None:
+    # Split at the last "@" rather than parse: urlsplit misses credentials with
+    # an unencoded "#", "/" or "?" and raises on a bad port, and this runs while
+    # reporting a connection error.
+    scheme, sep, rest = proxy.partition("://")
+    # A real scheme has no ":" or "@"; otherwise the "://" is in the credentials.
+    if not sep or ":" in scheme or "@" in scheme:
+        scheme, sep, rest = "", "", proxy
+    if "@" not in rest:
         return proxy
-    host = parts.hostname or ""
-    if parts.port:
-        host = f"{host}:{parts.port}"
-    return urllib.parse.urlunsplit(parts._replace(netloc=f"***@{host}"))
+    return f"{scheme}{sep}***@{rest.rpartition('@')[2]}"
 
 
 PROXY_HINT = (
