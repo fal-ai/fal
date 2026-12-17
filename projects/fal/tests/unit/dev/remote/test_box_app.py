@@ -752,9 +752,14 @@ def _save_script(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
     (work / "notes").write_text("new")
+    (tmp_path / "w.lease").write_text("me active 1\n")
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name, body in (("flock", "exit 0"), ("hostname", "echo me")):
+    for name, body in (
+        ("flock", "exit 0"),
+        ("hostname", "echo me"),
+        ("sleep", "exit 0"),
+    ):
         (tools / name).write_text(f"#!/bin/sh\n{body}\n")
         (tools / name).chmod(0o755)
     script = tmp_path / "devbox-save"
@@ -813,6 +818,46 @@ def test_saves_after_a_failed_restore_go_beside_the_snapshot_until_overwrite(
     assert result.returncode == 0, result.stderr
     assert snapshot.read_bytes() != b"unreadable but precious"
     assert not (tmp_path / "blocked").exists()
+
+
+@pytest.mark.parametrize("lease", ["new-runner active 1\n", None])
+def test_a_save_without_a_positive_lease_match_is_kept_aside(tmp_path, lease):
+    save = _save_script(tmp_path)
+    snapshot = tmp_path / "w.tar.zst"
+    snapshot.write_bytes(b"canonical")
+    if lease is None:
+        (tmp_path / "w.lease").unlink()
+    else:
+        (tmp_path / "w.lease").write_text(lease)
+
+    result = save()
+
+    assert result.returncode == 1, result.stderr
+    assert snapshot.read_bytes() == b"canonical"
+    if lease is None:
+        # One fixed name, so an unreadable lease does not pile up copies.
+        assert (tmp_path / "w.tar.zst.unverified-me").exists()
+        assert save().returncode == 1
+        assert list(tmp_path.glob("w.tar.zst.unverified-*")) == [
+            tmp_path / "w.tar.zst.unverified-me"
+        ]
+    else:
+        assert (tmp_path / "w.tar.zst.orphan-me").exists()
+
+
+def test_a_final_save_fails_when_files_keep_changing(tmp_path):
+    save = _save_script(tmp_path)
+    tar = tmp_path / "bin" / "tar"
+    tar.write_text("#!/bin/sh\necho x\nexit 1\n")
+    tar.chmod(0o755)
+    snapshot = tmp_path / "w.tar.zst"
+    snapshot.write_bytes(b"canonical")
+
+    assert save("--final").returncode == 1
+    assert snapshot.read_bytes() == b"canonical"
+    # A periodic save accepts it; the next one picks the changes up.
+    assert save().returncode == 0
+    assert snapshot.read_bytes() != b"canonical"
 
 
 def test_teardown_saves_only_a_restored_work_and_always_releases(tmp_path):
@@ -880,3 +925,24 @@ def test_the_heartbeat_keeps_going_through_an_unreadable_lease(monkeypatch, tmp_
 
     assert len(beats) == 4
     assert not g["WARNING_FILE"].exists()
+
+
+def test_the_heartbeat_claims_a_deleted_lease_again(monkeypatch, tmp_path):
+    import time
+
+    module, g = _lease_module(monkeypatch, tmp_path)
+    g["LEASE_LOCK"] = tmp_path / "lease.lock"
+    lease = g["LEASE"]
+    lease.unlink(missing_ok=True)
+    owners = []
+
+    def fake_sleep(seconds):
+        if lease.exists():
+            owners.append(lease.read_text().split()[:2])
+            lease.write_text(f"other released {time.time():.0f}\n")
+
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+
+    module["_lease_heartbeat"]()
+
+    assert owners == [[g["_lease_owner"](), "active"]]

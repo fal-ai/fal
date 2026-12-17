@@ -347,7 +347,7 @@ def test_an_rpc_error_from_the_app_list_is_left_to_the_cli(monkeypatch):
         _confirm(MagicMock())
 
 
-def test_an_unnamed_key_account_is_confirmed_once(monkeypatch):
+def test_an_unnamed_key_account_is_asked_every_time(monkeypatch):
     asked = _production(monkeypatch, ["flux"])
     _stdin(monkeypatch, True)
     monkeypatch.setattr(team.Confirm, "ask", lambda *a, **k: True)
@@ -357,7 +357,8 @@ def test_an_unnamed_key_account_is_confirmed_once(monkeypatch):
 
     _confirm(MagicMock(), account=unnamed)
 
-    assert not asked
+    assert asked
+    assert "confirmed_team" not in state.load_box("devbox-demo", "api.example")
 
 
 def test_an_api_key_account_is_checked_too(monkeypatch):

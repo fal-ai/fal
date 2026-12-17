@@ -149,6 +149,34 @@ def test_require_runner():
     assert box.require_runner(armed=False) == "r1"
 
 
+def test_require_runner_accepts_a_served_project_box_between_requests(monkeypatch):
+    monkeypatch.setattr(
+        "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
+    )
+    box = make_box([make_runner("r1")], min_concurrency=0)
+    assert box.require_runner() == "r1"
+
+
+def test_hold_is_refused_on_a_project_box(monkeypatch):
+    monkeypatch.setattr(
+        "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
+    )
+    box = make_box([make_runner("r1")], min_concurrency=0)
+    with pytest.raises(DevError, match="hold is not supported"):
+        box.hold(1)
+    box.client.apps.scale.assert_not_called()
+
+
+def test_ssh_proxy_on_windows_does_not_start_the_box(monkeypatch):
+    monkeypatch.setattr(box_module, "_is_windows", lambda: True)
+    box = make_box([], min_concurrency=0)
+    box.start = MagicMock()
+    with pytest.raises(DevError, match="Windows"):
+        box.ssh_proxy(timeout=1)
+    box.start.assert_not_called()
+    box.client.apps.scale.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "runners, min_concurrency, deployed, expected",
     [
@@ -248,7 +276,7 @@ def test_save_work_raises_and_keeps_box_up_on_failure():
     with pytest.raises(DevError, match="disk full"):
         box.save_work()
     box.run.assert_called_once_with(
-        "r1", [config.SAVE_COMMAND], timeout=box_module.SAVE_TIMEOUT_SECONDS
+        "r1", [config.SAVE_COMMAND, "--final"], timeout=box_module.SAVE_TIMEOUT_SECONDS
     )
 
 
@@ -805,6 +833,41 @@ def test_deploy_can_remove_a_remembered_secret_and_variable():
         "secrets": "",
         "env": "",
     }
+
+
+def test_deploy_does_not_carry_settings_over_to_another_account():
+    box = make_box(min_concurrency=0)
+    _secrets_in_team(box, "HF_TOKEN")
+    _deploy_seen(box, secrets=["HF_TOKEN"], set_env={"TOKEN": "s3cret"})
+    other = make_box(min_concurrency=0)
+    other.account = Account("other-team", False)
+
+    seen = _deploy_seen(other)
+
+    assert seen == {"secrets": "", "env": ""}
+
+
+def test_settings_from_an_unnamed_key_do_not_carry_over_to_a_team():
+    box = make_box(min_concurrency=0)
+    box.account = Account(None, False, via_key=True)
+    _deploy_seen(box, set_env={"TOKEN": "s3cret"})
+    other = make_box(min_concurrency=0)
+
+    seen = _deploy_seen(other)
+
+    assert seen["env"] == ""
+
+
+def test_an_unnamed_key_does_not_reuse_settings_saved_under_any_key():
+    box = make_box(min_concurrency=0)
+    box.account = Account(None, False, via_key=True)
+    _deploy_seen(box, set_env={"TOKEN": "s3cret"})
+    other = make_box(min_concurrency=0)
+    other.account = Account(None, False, via_key=True)
+
+    seen = _deploy_seen(other)
+
+    assert seen["env"] == ""
 
 
 def _dockerfile_seen(box, **kwargs):

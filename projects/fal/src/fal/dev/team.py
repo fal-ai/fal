@@ -152,9 +152,10 @@ def confirm_deploy(
     """
     if yes or account.personal:
         return
-    # An API key whose account could not be named is remembered as "key".
-    confirmed = account.team or "key"
-    if state.load_box(app, host).get("confirmed_team") == confirmed:
+    # An API key whose account could not be named has no identity to remember
+    # a confirmation under: it is asked again each time.
+    confirmed = account.team
+    if confirmed and state.load_box(app, host).get("confirmed_team") == confirmed:
         return
     import grpc
 
@@ -183,5 +184,6 @@ def confirm_deploy(
     warn(f"{owner}. {box} would be deployed next to them.", err)
     if not Confirm.ask("Continue?", default=False, console=err):
         raise DevError("cancelled")
-    with contextlib.suppress(OSError):
-        state.update_box(app, host, confirmed_team=confirmed)
+    if confirmed:
+        with contextlib.suppress(OSError):
+            state.update_box(app, host, confirmed_team=confirmed)

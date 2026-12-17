@@ -465,8 +465,9 @@ def _idle_watchdog() -> None:
                 flush=True,
             )
             # Never stop with unsaved work: a failed save is retried like a failed
-            # shutdown.
-            if _save_work() and _scale_to_zero():
+            # shutdown. An idle box whose files keep changing (logs, caches) would
+            # never pass a final save, so it falls back to a plain one and stops.
+            if (_save_work(final=True) or _save_work()) and _scale_to_zero():
                 last_active = now
             else:
                 retry_min = SHUTDOWN_RETRY_SECONDS // 60
@@ -557,6 +558,11 @@ def _lease_heartbeat() -> None:
         try:
             with _lease_lock():
                 lease = signals.read_lease(LEASE)
+                if lease is None and not LEASE.exists():
+                    # Deleted while this runner held it: saves only publish under a
+                    # lease naming this runner, so claim it again.
+                    _write_lease("active")
+                    continue
                 if lease is None:  # a read that failed on the shared volume
                     print(f"[devbox] could not read {LEASE}; retrying", flush=True)
                     continue
@@ -696,11 +702,14 @@ def _bring_up_work() -> None:
         threading.Thread(target=_save_loop, daemon=True).start()
 
 
-def _save_work() -> bool:
-    """Run `devbox-save`; True once /work is saved, unchanged, or not ours yet."""
+def _save_work(final: bool = False) -> bool:
+    """Run `devbox-save`; True once /work is saved, unchanged, or not ours yet.
+
+    `final` is for a save the runner stops after: it must not pass over files
+    that changed while being read."""
     try:
         result = subprocess.run(
-            [config.SAVE_COMMAND],
+            [config.SAVE_COMMAND, *(["--final"] if final else [])],
             capture_output=True,
             text=True,
             timeout=1800,
@@ -880,6 +889,8 @@ class DevBox(fal.App):
         # Last chance on a graceful stop; `fal dev down` and the watchdog save first.
         # A runner stopped before it restored /work has nothing to save; it still
         # releases a lease it took, so the next runner need not wait for it to go stale.
+        # Not a final save: teardown cannot keep the runner up, so a copy taken
+        # while files changed beats none.
         if WORK_READY.is_set():
             _save_work()
         _release_lease()
