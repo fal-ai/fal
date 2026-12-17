@@ -34,6 +34,8 @@ URL_PATTERN = re.compile(r"https://\S+/oauth/authorize\S*")
 LINK_PATTERN = re.compile(r"https://claude\.ai/code\S*")
 # The question `claude remote-control` asks on its first run.
 CONSENT_PROMPT = "Enable Remote Control? (y/n)"
+# `claude auth login` asks again, rather than exiting, when a code is malformed.
+CODE_PROMPT = "Paste code here if prompted"
 # Printable, no spaces: what the sign-in page shows.
 CODE_PATTERN = re.compile(r"[\x21-\x7e]{1,2048}")
 DEFAULT_LINK = "https://claude.ai/code"
@@ -128,6 +130,7 @@ class ClaudeLogin:
         # Keeps the runner's secrets out of a tmux server this login starts.
         self.env = env
         self.submitted_at: float | None = None
+        self.prompts_at_submit = 0
         self.lock = threading.Lock()
         self.submitted = False
         # A failed sign-in's message, kept until the next start or cancel: the
@@ -239,6 +242,8 @@ class ClaudeLogin:
                 return self._error("that code is empty or has spaces; copy it again")
             if not self.has_session(LOGIN_SESSION):
                 return self._error("no sign-in is waiting; start again")
+            # Counted before typing: Claude can ask again before the next look.
+            self.prompts_at_submit = self.pane(LOGIN_SESSION).count(CODE_PROMPT)
             if not (
                 self.keys(LOGIN_SESSION, code, literal=True)
                 and self.keys(LOGIN_SESSION, "Enter")
@@ -287,6 +292,21 @@ class ClaudeLogin:
                             "Claude did not accept the code. Start again and "
                             "paste a fresh code."
                         )
+                    if pane.count(CODE_PROMPT) > self.prompts_at_submit:
+                        # Claude rejected the code and is waiting for another one.
+                        self.submitted = False
+                        # Prompt lines echo the code typed, so they are not a message.
+                        said = [
+                            line.strip()
+                            for line in pane[: pane.rfind(CODE_PROMPT)].splitlines()
+                            if line.strip() and CODE_PROMPT not in line
+                        ]
+                        return {
+                            **info,
+                            "state": "waiting_for_code",
+                            "url": url.group(0) if url else None,
+                            "message": said[-1] if said else None,
+                        }
                     return {**info, "state": "verifying"}
                 if url:
                     return {**info, "state": "waiting_for_code", "url": url.group(0)}

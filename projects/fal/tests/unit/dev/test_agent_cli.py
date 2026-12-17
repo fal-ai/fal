@@ -64,3 +64,18 @@ def test_interrupting_the_code_prompt_cancels_the_sign_in(monkeypatch):
         cli_agent.cmd_login(Args())
 
     assert agent.calls[-1] == "cancel"
+
+
+def test_a_malformed_code_is_asked_for_again():
+    agent = FakeAgent(["waiting_for_code", "verifying"])
+    said = []
+    err = type("E", (), {"print": lambda self, m: said.append(m)})()
+    codes = iter(["half-a-code", "full#code"])
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda prompt: next(codes))
+        info = cli_agent._ask_for_code(agent, err)
+
+    assert info["state"] == "verifying"
+    assert agent.calls == ["code", "code"]
+    assert len(said) == 1
