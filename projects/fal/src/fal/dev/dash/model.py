@@ -526,4 +526,7 @@ def open_shell(box: Box, runner_id: str) -> None:
         command += ["--team", box.account.fal_team]
     if box.host:
         command += ["--host", box.host]
-    subprocess.run(command, check=False)
+    # close_fds=False lets subprocess use posix_spawn, which skips gRPC's fork
+    # handlers. With the poller's channel live, those stall fork() for about
+    # 60 s, so the shell would take a minute to appear.
+    subprocess.run(command, check=False, close_fds=False)
