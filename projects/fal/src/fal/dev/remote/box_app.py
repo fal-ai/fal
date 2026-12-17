@@ -35,7 +35,7 @@ import fal
 from fal.api.client import SyncServerlessClient
 from fal.container import ContainerImage
 from fal.dev import config
-from fal.dev.remote import signals, ssh_setup
+from fal.dev.remote import agent_login, signals, ssh_setup
 
 # Evaluated on your laptop during `fal dev deploy` (see config.py) and shipped
 # with the app (fal itself ships by value). Always deploy through `fal dev deploy`,
@@ -43,6 +43,8 @@ from fal.dev.remote import signals, ssh_setup
 BOX_NAME = os.environ.get(config.ENV_NAME, "default")
 IDLE_MINUTES = int(os.environ.get(config.ENV_IDLE_MINUTES, config.DEFAULT_IDLE_MINUTES))
 CLAUDE_ENABLED = os.environ.get(config.ENV_CLAUDE) == "1"
+# On a team, only the box token (admins) may sign the agent in.
+TEAM_BOX = os.environ.get(config.ENV_TEAM_BOX) == "1"
 # The box's volume, mounted at /data; None for the team-shared /data.
 VOLUME = os.environ.get(config.ENV_VOLUME) or None
 # Your starship.toml, when deployed with --starship.
@@ -87,6 +89,21 @@ CLAUDE_EXIT_LOG = Path("/tmp/devbox-claude-exit.log")
 # retried slowly.
 CLAUDE_QUICK_EXIT_SECONDS = 60
 CLAUDE_RETRY_SECONDS = 300
+# Set by a new login: restart Remote Control now instead of after the retry wait.
+CLAUDE_RESTART = threading.Event()
+CLAUDE_LOGIN = agent_login.ClaudeLogin(
+    CLAUDE_CONFIG_DIR,
+    config.CLAUDE_WORKDIR,
+    config.CLAUDE_TMUX_SESSION,
+    on_signed_in=CLAUDE_RESTART.set,
+    env=lambda: _user_env(),  # noqa: PLW0108 (defined further down)
+)
+AGENT_ACTIONS = {
+    "state": lambda body: CLAUDE_LOGIN.state(),
+    "start": lambda body: CLAUDE_LOGIN.start(),
+    "code": lambda body: CLAUDE_LOGIN.submit(str(body.get("code", ""))),
+    "cancel": lambda body: CLAUDE_LOGIN.cancel(),
+}
 JSON_TYPE = "application/json"
 
 DOCKERFILE = Path(
@@ -211,9 +228,10 @@ def _gpu_activity() -> str | None:
 def _claude_server() -> None:
     """Keep `claude remote-control` running in tmux, listing the box in the Claude app.
 
-    It runs in server mode, so new sessions can be started from the app. It exits
-    on its own after a long network outage, and right away until Claude Code is
-    logged in, so it is restarted, slowly after a quick exit.
+    It runs in server mode, so new sessions can be started from the app. It needs
+    a full Claude login (the token secret is refused), so it waits for one, from
+    the dashboard or `fal dev login claude`; a new login restarts it at once. It
+    exits on its own after a long network outage, so it is restarted.
     """
     # Its folder is under /work: anything written there before the restore would
     # be moved aside and never saved.
@@ -223,6 +241,7 @@ def _claude_server() -> None:
     # runner's session, which the server side has already dropped, and fails.
     # Sessions are started from the Claude app instead.
     server = (
+        f"{CLAUDE_LOGIN.env_prefix()} "
         f"claude remote-control --name {shlex.quote(f'devbox {BOX_NAME}')} "
         "--spawn same-dir --no-create-session-in-dir"
     )
@@ -234,9 +253,46 @@ def _claude_server() -> None:
         f"echo exit $code >> {CLAUDE_EXIT_LOG}"
     )
     started = None
+    restart_sent = None  # when Ctrl-C was sent for a restart that is still pending
+    restarted = False  # the last exit was our own restart, not a crash
     while True:
         try:
-            if not signals.tmux_session(session):
+            # Finishes a login a client stopped polling (fires on_signed_in).
+            if CLAUDE_LOGIN.has_session(agent_login.LOGIN_SESSION):
+                CLAUDE_LOGIN.state()
+            if CLAUDE_RESTART.is_set():
+                CLAUDE_RESTART.clear()
+                if signals.tmux_session(session):
+                    # Ctrl-C stops claude; the pane then exits and is restarted.
+                    CLAUDE_LOGIN.keys(session, "C-c")
+                    restart_sent = time.time()
+                restarted = True
+            elif restart_sent is not None and signals.tmux_session(session):
+                # claude can ignore Ctrl-C; escalate rather than stay on a stale login.
+                waited = time.time() - restart_sent
+                if waited > 20:
+                    _kill_tmux(session)
+                elif waited > 5:
+                    CLAUDE_LOGIN.keys(session, "C-c")
+            if restart_sent is not None and not signals.tmux_session(session):
+                restart_sent = None
+            if signals.tmux_session(session):
+                CLAUDE_LOGIN.answer_prompts()
+                if (
+                    started is not None
+                    and time.time() - started > CLAUDE_QUICK_EXIT_SECONDS
+                ):
+                    # Up for a while: drop a stale "exits right away" warning.
+                    _clear_warning("claude remote-control exits right away")
+            elif not CLAUDE_LOGIN.signed_in():
+                _warn(
+                    "Claude Code is not signed in: sign in from the dashboard or "
+                    "with `fal dev login claude`"
+                )
+                CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
+                continue
+            else:
+                _clear_warning("Claude Code is not signed in")
                 if started is not None:
                     log = (
                         CLAUDE_EXIT_LOG.read_text().strip()
@@ -248,23 +304,25 @@ def _claude_server() -> None:
                         flush=True,
                     )
                     # Only the server's own exit writes the log; a killed tmux
-                    # session restarts at once.
+                    # session or a restart for a new login starts again at once.
                     exited_itself = (
                         CLAUDE_EXIT_LOG.exists()
                         and CLAUDE_EXIT_LOG.stat().st_mtime >= started
                     )
                     if (
                         exited_itself
+                        and not restarted
                         and time.time() - started < CLAUDE_QUICK_EXIT_SECONDS
+                        and not CLAUDE_RESTART.is_set()
                     ):
                         _warn(
-                            "claude remote-control exits right away. Log in with "
-                            "`claude auth login`, then "
-                            f"`tmux attach -t {session}` to answer its first-run "
-                            "questions"
+                            "claude remote-control exits right away; see "
+                            "`fal dev logs`, or sign in again"
                         )
-                        time.sleep(CLAUDE_RETRY_SECONDS)
+                        CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
+                        CLAUDE_RESTART.clear()
                 Path(config.CLAUDE_WORKDIR).mkdir(parents=True, exist_ok=True)
+                agent_login.trust_folder(CLAUDE_CONFIG_DIR, config.CLAUDE_WORKDIR)
                 subprocess.run(
                     [
                         "tmux",
@@ -280,15 +338,11 @@ def _claude_server() -> None:
                     check=True,
                 )
                 started = time.time()
-            elif (
-                started is not None
-                and time.time() - started > CLAUDE_QUICK_EXIT_SECONDS
-            ):
-                # Up for a while: drop a stale "exits right away" warning.
-                _clear_warning("claude remote-control exits right away")
+                restarted = False
+                CLAUDE_LOGIN.server_started = started
         except Exception as exc:  # never let the supervisor die silently
             print(f"[devbox] claude supervisor error: {exc!r}", flush=True)
-        time.sleep(10)
+        time.sleep(5)
 
 
 def _admin_client() -> SyncServerlessClient | None:
@@ -963,6 +1017,49 @@ class DevBox(fal.App):
         if error:
             return {"awake": False, "error": error}
         return {"awake": True, "name": BOX_NAME}
+
+    @fal.endpoint("/agent/{agent}/{action}")
+    async def agent(self, agent: str, action: str, request: Request) -> Response:
+        """Sign the box's coding agent in: the dashboard and `fal dev login`."""
+        try:
+            token = Path(config.HOT_TOKEN_FILE).read_text().strip()
+        except OSError:
+            token = ""
+        if not agent_login.caller_allowed(
+            request.headers.get("X-Fal-Authorization-Method", ""),
+            request.headers.get(config.HOT_TOKEN_HEADER, ""),
+            token,
+            sessions=not TEAM_BOX,
+        ):
+            detail = {
+                "error": (
+                    "on a team, sign the agent in with `fal dev login claude` "
+                    "(team admins)"
+                    if TEAM_BOX
+                    else "sign in to fal (dashboard or `fal auth login`); "
+                    "an API key cannot sign the box's agent in"
+                )
+            }
+            return Response(json.dumps(detail).encode(), 403, media_type=JSON_TYPE)
+        handler = AGENT_ACTIONS.get(action)
+        if agent != "claude" or handler is None:
+            return Response(
+                b'{"error": "unknown agent or action"}', 404, media_type=JSON_TYPE
+            )
+        if not CLAUDE_ENABLED:
+            return Response(
+                b'{"error": "this box has no agent host; redeploy with --claude"}',
+                409,
+                media_type=JSON_TYPE,
+            )
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            body = {}
+        result = await asyncio.to_thread(
+            handler, body if isinstance(body, dict) else {}
+        )
+        return Response(json.dumps(result).encode(), media_type=JSON_TYPE)
 
     @fal.endpoint("/hot/{action}")
     async def hot(self, action: str, request: Request) -> Response:

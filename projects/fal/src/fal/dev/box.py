@@ -770,6 +770,8 @@ class Box:
             config.ENV_NUM_GPUS: str(num_gpus),
             config.ENV_IDLE_MINUTES: str(idle_minutes),
             config.ENV_CLAUDE: "1" if claude else "",
+            # Account.team is also set for a personal account; unknown stays team-safe.
+            config.ENV_TEAM_BOX: "" if self.account.personal else "1",
             config.ENV_DOCKERFILE: str(Path(dockerfile).resolve())
             if dockerfile
             else "",
