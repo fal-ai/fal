@@ -34,6 +34,17 @@ ENV DISABLE_AUTOUPDATER=1
 RUN curl -fsSL https://claude.ai/install.sh | bash \
     && ln -sf /root/.local/bin/claude /usr/local/bin/claude
 
+# Node 22 LTS + npm, so agents on the box can build JS projects (and install Codex).
+# Only /work and /data survive a restart, so global npm installs go under /work.
+# The profile.d file repeats the env for login shells (ssh), which reset PATH.
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && printf 'export NPM_CONFIG_PREFIX=/work/.npm-global\nexport PATH="$NPM_CONFIG_PREFIX/bin:$PATH"\n' \
+        > /etc/profile.d/npm-global.sh
+ENV NPM_CONFIG_PREFIX=/work/.npm-global
+ENV PATH=/work/.npm-global/bin:${PATH}
+
 # fal goes last so its pinned pydantic/protobuf versions win. The box's own fal
 # code ships with the app; this install provides its dependencies and the CLI.
 RUN $PIP "${FAL_SPEC}" \

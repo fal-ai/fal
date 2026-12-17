@@ -853,6 +853,33 @@ def _add_box_commands(subparsers, parents) -> None:
         ),
     )
 
+    p = add(
+        subparsers,
+        "agent",
+        [*parents, box],
+        "login",
+        "Sign the box's coding agent in, so the box shows in the Claude app.",
+        description=(
+            "Starts the agent's sign-in on the box, prints its link, and types "
+            "the code you paste back into it, as the dashboard's Sign in card "
+            "does. Claude Code's Remote Control needs this full sign-in: a "
+            "CLAUDE_CODE_OAUTH_TOKEN secret is limited to inference. The box "
+            "must be deployed with --claude."
+        ),
+        epilog=examples(
+            ("fal dev login claude", "sign in and list the box in the Claude app"),
+            ("fal dev login claude --status", "show the sign-in state"),
+        ),
+    )
+    p.add_argument("agent", choices=["claude"], help="The agent to sign in.")
+    p.add_argument(
+        "--status", action="store_true", help="Show the state; start nothing."
+    )
+    p.add_argument(
+        "--force", action="store_true", help="Sign in again, even if signed in."
+    )
+    _add_json(p)
+
     p = add_box(
         "exec",
         "Run one command on the box: fal dev exec -- nvidia-smi",
@@ -1151,6 +1178,7 @@ def _add_view_command(subparsers, parents) -> None:
 COMMAND_ORDER = (
     "up",
     "shell",
+    "login",
     "exec",
     "cp",
     "status",

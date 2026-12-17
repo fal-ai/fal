@@ -8,6 +8,7 @@ import pytest
 from dev.fakes import make_box, make_runner
 from fal.dev import box as box_module
 from fal.dev import config, state
+from fal.dev.account import Account
 from fal.dev.box import BOX_APP, _HoldUntilMarker, fal_spec, newest_live, ssh_config
 from fal.dev.errors import DevError
 from fal.sdk import RunnerState
@@ -935,3 +936,26 @@ def test_deploy_summary_says_which_secrets_and_variables_it_applied():
     assert "secrets: HF_TOKEN, env vars: FOO." in with_env
     assert "secrets: none, env vars: none." in without
     assert "bar" not in with_env
+
+
+@pytest.mark.parametrize(
+    ("account", "expected"),
+    [
+        # A personal account also carries its name in `team`.
+        (Account("me", True), ""),
+        (Account("acme", False), "1"),
+        (Account(None, False, via_key=True), "1"),
+    ],
+)
+def test_deploy_marks_only_team_boxes_as_team_boxes(account, expected):
+    box = make_box(min_concurrency=0)
+    box.account = account
+    seen = {}
+    box.client.deploy.side_effect = lambda *a, **k: seen.update(
+        team=box_module.os.environ[config.ENV_TEAM_BOX]
+    )
+    box.stop = MagicMock(return_value=True)
+
+    box.deploy()
+
+    assert seen == {"team": expected}

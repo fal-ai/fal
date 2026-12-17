@@ -377,7 +377,7 @@ def test_box_deploy_walks_the_steps_in_order(monkeypatch, tmp_path):
 
     box.client = Client()
     box.app_info = lambda: None
-    box.account = SimpleNamespace(team="t")
+    box.account = SimpleNamespace(team="t", personal=True)
     box.stored_owner = lambda: None
     box.owner_identity = lambda: "me"
     box.ensure_volume = lambda: "devbox-voice"
