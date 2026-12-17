@@ -181,12 +181,6 @@ def _write_private(path: Path, text: str) -> None:
         f.write(text)
 
 
-def _kill_tmux(session: str) -> None:
-    subprocess.run(
-        ["tmux", "kill-session", "-t", session], capture_output=True, check=False
-    )
-
-
 def _held() -> bool:
     """True while a `fal dev hold` is in effect."""
     return (signals.hold_until(config.HOLD_FILE) or 0) > time.time()
@@ -264,7 +258,7 @@ def _claude_server() -> None:
                 # claude can ignore Ctrl-C; escalate rather than stay on a stale login.
                 waited = time.time() - restart_sent
                 if waited > 20:
-                    _kill_tmux(session)
+                    CLAUDE_LOGIN.kill_tree(session)
                 elif waited > 5:
                     CLAUDE_LOGIN.keys(session, "C-c")
             if restart_sent is not None and not signals.tmux_session(session):
@@ -928,8 +922,8 @@ class DevBox(fal.App):
         ):
             detail = {
                 "error": (
-                    "on a team, sign the agent in with `fal dev login claude` "
-                    "(team admins)"
+                    "on a team, or on a box deployed with an API key, sign the "
+                    "agent in with `fal dev login claude` (team admins)"
                     if TEAM_BOX
                     else "sign in to fal (dashboard or `fal auth login`); "
                     "an API key cannot sign the box's agent in"

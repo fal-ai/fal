@@ -38,14 +38,20 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
 def cmd_login(args):
     err = err_console(args)
     box = get_box(args)
-    # A request to a stopped box would wake it and time out before it is up,
-    # so say it is stopped instead. A box up at min_concurrency 0 answers, though
-    # keep_alive may stop it if the sign-in sits idle for minutes.
-    box.require_runner(armed=False)
+    # A sign-in needs an armed box: one scaled to 0 is reaped keep_alive seconds
+    # after the last request, and the browser sign-in sends none, so a late code
+    # would cold-start a new runner. --status only reads.
+    box.require_runner(armed=not args.status)
     agent = AgentBox(box, args.agent)
-    info = _check(*agent.call("state"))
+    status, info = agent.call("state")
+    # The last sign-in's failure is kept until the next start; show it, don't stop.
+    failed = status == 200 and info.get("state") == "error"
+    if not failed:
+        info = _check(status, info)
     if args.status:
         return emit_json(args, info) if args.json else err.print(_line(info))
+    if failed:
+        err.print(escape(info.get("message") or "The last sign-in failed."))
     if info["state"] not in ("connected", "signed_in") or args.force:
         info = _check(*agent.call("start"))
         if info.get("state") != "waiting_for_code":
@@ -64,10 +70,14 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
     """Claude asks again when a code is malformed, so ask again too."""
     for _ in range(CODE_ATTEMPTS):
         try:
-            code = input("Paste the code it shows: ").strip()
+            # Codes have no spaces; a pasted one can pick up wrapping.
+            code = "".join(input("Paste the code it shows: ").split())
         except (KeyboardInterrupt, EOFError):
             agent.call("cancel")
             raise
+        if not code:
+            err.print("No code entered.")
+            continue
         info = _check(*agent.call("code", {"code": code}))
         if info.get("state") != "waiting_for_code":
             return info
