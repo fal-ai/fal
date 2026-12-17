@@ -1,3 +1,4 @@
+import argparse
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -5,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fal.cli.apps import (
+    _canary,
     _delete,
     _delete_rev,
     _gpus,
@@ -14,6 +16,7 @@ from fal.cli.apps import (
     _runners,
     _scale,
     _set_rev,
+    _weight,
 )
 from fal.cli.main import parse_args
 
@@ -102,6 +105,60 @@ def test_set_rev_with_env():
     assert args.app_rev == "myrev"
     assert args.auth == "public"
     assert args.env == "prod"
+
+
+def _mock_alias_client(mock_get_client, *aliases):
+    connection = MagicMock()
+    connection.list_aliases.return_value = list(aliases)
+    mock_get_client.return_value.connect.return_value.__enter__.return_value = (
+        connection
+    )
+    return connection
+
+
+@patch("fal.cli.apps._apps_table")
+@patch("fal.cli.apps.get_client")
+def test_canary_splits_traffic_with_the_current_revision(mock_get_client, _table):
+    connection = _mock_alias_client(
+        mock_get_client,
+        SimpleNamespace(alias="myapp--prod", environment_name="prod", revision="main"),
+    )
+
+    args = parse_args(
+        ["apps", "canary", "myapp", "new", "--weight", "10", "--env", "prod"]
+    )
+    assert args.func == _canary
+    args.console = MagicMock()
+    _canary(args)
+
+    connection.list_aliases.assert_called_once_with(environment_name="prod")
+    connection.create_alias.assert_called_once_with(
+        "myapp",
+        "main",
+        None,
+        environment_name="prod",
+        revisions={"main": 90, "new": 10},
+    )
+
+
+@patch("fal.cli.apps.get_client")
+def test_canary_rejects_the_current_revision(mock_get_client):
+    connection = _mock_alias_client(
+        mock_get_client,
+        SimpleNamespace(alias="myapp", environment_name="main", revision="main"),
+    )
+
+    args = parse_args(["apps", "canary", "myapp", "main", "--weight", "10"])
+    with pytest.raises(ValueError, match="already the current revision"):
+        _canary(args)
+    connection.create_alias.assert_not_called()
+
+
+def test_canary_weight_must_be_a_percent():
+    assert _weight("0") == 0
+    assert _weight("100") == 100
+    with pytest.raises(argparse.ArgumentTypeError):
+        _weight("101")
 
 
 def test_scale():
