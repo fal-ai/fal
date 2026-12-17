@@ -37,7 +37,12 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
 
 def cmd_login(args):
     err = err_console(args)
-    agent = AgentBox(get_box(args), args.agent)
+    box = get_box(args)
+    # A request to a stopped box would wake it and time out before it is up,
+    # so say it is stopped instead. A box up at min_concurrency 0 answers, though
+    # keep_alive may stop it if the sign-in sits idle for minutes.
+    box.require_runner(armed=False)
+    agent = AgentBox(box, args.agent)
     info = _check(*agent.call("state"))
     if args.status:
         return emit_json(args, info) if args.json else err.print(_line(info))

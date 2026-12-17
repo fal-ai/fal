@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock
+
 import pytest
 
 from fal.dev.cli import agent as cli_agent
@@ -44,7 +46,8 @@ def test_interrupting_the_code_prompt_cancels_the_sign_in(monkeypatch):
         agent = "claude"
 
     class Box:
-        pass
+        def require_runner(self, armed=True):
+            return "runner-1"
 
     agent = FakeAgent(["signed_out", "waiting_for_code"])
     agent_cls = lambda box, name: agent  # noqa: E731
@@ -79,3 +82,51 @@ def test_a_malformed_code_is_asked_for_again():
     assert info["state"] == "verifying"
     assert agent.calls == ["code", "code"]
     assert len(said) == 1
+
+
+def test_a_stopped_box_is_reported_without_waking_it(monkeypatch):
+    class Args:
+        status = True
+        force = False
+        json = True
+        agent = "claude"
+
+    seen = []
+
+    class Box:
+        def require_runner(self, armed=True):
+            seen.append(armed)
+            raise DevError("box demo is stopped")
+
+    agent = FakeAgent([])
+    monkeypatch.setattr(cli_agent, "AgentBox", lambda box, name: agent)
+    monkeypatch.setattr(cli_agent, "get_box", lambda args: Box())
+    monkeypatch.setattr(cli_agent, "err_console", lambda args: None)
+
+    with pytest.raises(DevError, match="stopped"):
+        cli_agent.cmd_login(Args())
+
+    assert agent.calls == []
+    # A box that requests woke at min_concurrency 0 answers, so it is not refused.
+    assert seen == [False]
+
+
+def test_a_team_box_woken_at_min_concurrency_0_gets_its_token(monkeypatch):
+    from fal.dev import agent as agent_module
+
+    class Response:
+        def __init__(self, status):
+            self.status_code = status
+            self.content = b'{"state": "signed_out"}'
+
+    statuses = [403, 200]
+    monkeypatch.setattr(agent_module, "post_json", lambda *a: Response(statuses.pop(0)))
+    monkeypatch.setattr(agent_module, "read_token", lambda box, runner: "tok")
+    monkeypatch.setattr(agent_module, "_owner", lambda box: "me")
+    box = MagicMock(app="devbox-demo")
+    box.auth_headers.return_value = {}
+
+    status, info = agent_module.AgentBox(box, "claude").call("state")
+
+    assert (status, info["state"]) == (200, "signed_out")
+    box.require_runner.assert_called_once_with(armed=False)

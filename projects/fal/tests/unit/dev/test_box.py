@@ -144,6 +144,9 @@ def test_require_runner():
         make_box([make_runner("r1", state=RunnerState.PENDING)]).require_runner()
     with pytest.raises(DevError, match="shutting down"):
         make_box([make_runner("r1")], min_concurrency=0).require_runner()
+    # A runner that requests woke still answers requests.
+    box = make_box([make_runner("r1")], min_concurrency=0)
+    assert box.require_runner(armed=False) == "r1"
 
 
 @pytest.mark.parametrize(
@@ -765,6 +768,9 @@ def test_deploy_passes_secret_names_and_variables_to_the_box_app():
     )
 
     assert seen == {"secrets": "HF_TOKEN,REGISTRY_TOKEN", "env": '{"FOO": "bar"}'}
+    # Names only, for the dashboard: never the values.
+    annotations = box.client.deploy.call_args.kwargs["annotations"]
+    assert annotations[config.SECRETS_ANNOTATION] == "HF_TOKEN,REGISTRY_TOKEN"
 
 
 def test_deploy_without_secrets_sends_empty_settings():

@@ -477,7 +477,9 @@ class Box:
             return "running"
         return live_code(app)
 
-    def require_runner(self) -> str:
+    def require_runner(self, armed: bool = True) -> str:
+        """The live runner's id. `armed=False` also takes one that requests woke
+        at min_concurrency 0, which keep_alive stops once idle."""
         runners = self.runners()
         live = newest_live(runners)
         if not live:
@@ -494,7 +496,7 @@ class Box:
                 fixes=[(f"fal dev up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
-        if not self.armed():
+        if armed and not self.armed():
             raise DevError(
                 f"box {self.name} is shutting down",
                 title="the box is shutting down",
@@ -790,7 +792,9 @@ class Box:
                     (str(BOX_APP), "DevBox"),
                     app_name=self.app,
                     auth="private",
-                    annotations=config.box_annotations(self.owner_identity()),
+                    annotations=config.box_annotations(
+                        self.owner_identity(), secret_names
+                    ),
                     # Without this the app's termination grace period, which gives
                     # teardown() time to save /work, is never set.
                     reset_scale=True,

@@ -45,10 +45,18 @@ OWNER_ANNOTATION = "devbox_owner"
 ENV_OWNER = "FAL_DEV_OWNER"
 
 
-def box_annotations(owner: str) -> dict[str, str]:
+# The names (never values) of the secrets a box lists, so the dashboard can tell
+# whether it has the Claude token without asking the box, which may be stopped.
+SECRETS_ANNOTATION = "devbox_secrets"
+
+
+def box_annotations(owner: str, secrets: list[str] | None = None) -> dict[str, str]:
     # Annotations are client-writable. Only the controller can grant a
     # protected type and the associated scheduling policy.
-    return {OWNER_ANNOTATION: owner, "requested_app_type": "devbox"}
+    annotations = {OWNER_ANNOTATION: owner, "requested_app_type": "devbox"}
+    if secrets:
+        annotations[SECRETS_ANNOTATION] = ",".join(secrets)
+    return annotations
 
 
 # Client-side limits on deploy: a comma list of machine types, and a GPU count.
