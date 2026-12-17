@@ -5,8 +5,7 @@ installs it in, next to config.py and signals.py. It prints one JSON document,
 then config.PROBE_END, and never writes anything.
 
 Nothing here may count as activity for the idle watchdog: it runs without a
-terminal (no /dev/pts input), starts no sshd, and talks to the hot server on
-127.0.0.1 directly, not through the app's /hot route.
+terminal (no /dev/pts input), and starts no sshd.
 
 Usage: probe.py '{"workspace": "<the box's workspace>", "check_dirty": true}'
 """
@@ -18,7 +17,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 
 import config
 import signals
@@ -38,41 +36,6 @@ def _stat(path):
     except OSError:
         return None
     return {"mtime": st.st_mtime, "size": st.st_size}
-
-
-def _hot():
-    hot = {"running": signals.tmux_session(config.HOT_TMUX_SESSION)}
-    if not hot["running"]:
-        return hot
-    request = urllib.request.Request(
-        "http://127.0.0.1:%d/status" % config.HOT_PORT,
-        data=b"{}",
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=2) as response:
-            status = json.loads(response.read())
-    except (OSError, ValueError):
-        hot["reachable"] = False
-        return hot
-    hot["reachable"] = True
-    for key in (
-        "ready",
-        "code_version",
-        "load_seconds",
-        "last_reload",
-        "last_infer",
-        "restarting",
-        "pid",
-    ):
-        if key in status:
-            hot[key] = status[key]
-    if status.get("error"):
-        # The last line of a traceback says what went wrong.
-        lines = status["error"].strip().splitlines()
-        hot["error"] = lines[-1][:300] if lines else ""
-    return hot
 
 
 def _gpu_memory():
@@ -214,7 +177,6 @@ def probe(workspace, check_dirty):
         "user_env": _user_env_names(),
         "warnings": warnings,
         "claude_running": signals.tmux_session(config.CLAUDE_TMUX_SESSION),
-        "hot": _hot(),
         "work": _work(workspace, check_dirty),
     }
 

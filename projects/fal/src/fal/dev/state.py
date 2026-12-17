@@ -1,9 +1,8 @@
 """Local state for `fal dev`.
 
-A folder remembers the box it was last used with (and its hot reload project),
-so commands run there later reattach to the same box without flags. A box
-remembers the team it runs as, and the team whose production apps you have
-already accepted a deploy next to.
+A folder remembers the box it was last used with, so commands run there later
+reattach to the same box without flags. A box remembers the team it runs as, and
+the team whose production apps you have already accepted a deploy next to.
 """
 
 from __future__ import annotations

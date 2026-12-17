@@ -6,8 +6,8 @@ duration under it. More clusters burn as the progress (a time-based guess
 unless the caller knows better) moves on; now and then a cluster's row jumps
 sideways. The status text itself is never scrambled.
 
-`Loading` runs a wait in a terminal (`fal dev up`, `hot start`, `hot restart`);
-the dash calls `dust_panel_body` from its own render loop. Without a TTY, with
+`Loading` runs a wait in a terminal (`fal dev up`); the dash calls
+`dust_panel_body` from its own render loop. Without a TTY, with
 ``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or ``FAL_DEV_NO_ANIMATION=1``,
 `Loading` prints plain status lines instead.
 
@@ -41,7 +41,6 @@ DUST_ROWS = 4
 STATES: dict[str, tuple[str, int]] = {
     "gpu-runner": ("waiting for a runner", 100),
     "weights": ("loading the model", 35),
-    "hot-restart": ("restarting the hot server: loading weights", 35),
 }
 
 # Runner states, as the platform names them, in words.

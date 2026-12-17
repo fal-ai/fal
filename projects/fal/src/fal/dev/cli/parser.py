@@ -1,8 +1,8 @@
 """Every `fal dev` argument definition.
 
 `fal` builds all parsers on each run, so this module imports nothing heavy. A
-command's handler (`cmd_<name>` in box.py, hot.py, dash.py or view.py)
-is only imported once that command runs.
+command's handler (`cmd_<name>` in box.py, dash.py or view.py) is only imported
+once that command runs.
 """
 
 from __future__ import annotations
@@ -55,36 +55,6 @@ JSON_HELP = "Print the result as one JSON object on stdout (errors too)."
 # Each dashboard refresh is a runner exec; faster only loads the box and the API.
 MIN_INTERVAL = 1.0
 
-HOT_PROJECT = """\
-A project is a folder with:
-
-  load.py          def load() -> state
-                   Runs once per server process; load weights here. Whatever it
-                   returns is passed to infer(). Saving it restarts the server
-                   and reloads the weights.
-  infer.py         def infer(state, **params)
-                   Runs per request with the keys of --prompt / -p key=value
-                   (JSON values). Reloaded on every save, weights stay loaded.
-                   Return a PIL image (sent as a PNG and saved), bytes, or any
-                   JSON-serializable value. An error comes back with its
-                   traceback and the server keeps running.
-  requirements.txt (optional) extra packages, see below.
-
-The stock box image has torch, torchvision, transformers, diffusers, accelerate,
-safetensors, huggingface_hub and uv preinstalled (`fal dev exec -- pip list`
-shows the versions). A custom image (`fal dev deploy --dockerfile`) has what its
-Dockerfile installs.
-
-requirements.txt is installed with uv into <project>/.venv, which sees the
-preinstalled packages and only adds what is missing or newer. The torch stack
-(torch, torchvision, torchaudio, triton, nvidia-*) is pinned to the base image's
-versions, so listing diffusers never swaps torch and breaks torchvision; a
-requirement that needs a different torch fails with the resolver's message.
-Anything already preinstalled at a compatible version is not downloaded again.
-Saving requirements.txt reinstalls and restarts the server; the .venv is rebuilt
-whenever the file changes, and removed when the file is emptied or deleted.
-"""
-
 EXEC_DESCRIPTION = """\
 Run one command on the box: fal dev exec -- nvidia-smi
 
@@ -92,27 +62,9 @@ The words after -- run as one program, not through a shell, so pipes, && and ;
 need bash -c. Output streams as it arrives (use python -u for python).
 """
 
-HOT_DESCRIPTION = """\
-Keep a model loaded on the box and reload your inference code on save.
-
-A project folder has load.py (def load() -> state: loads the weights, runs once)
-and infer.py (def infer(state, **params): runs per request, reloaded on save).
-Saving load.py or requirements.txt reloads the weights; any other .py file
-reloads code only. Layout and requirements: fal dev hot start --help
-
-examples:
-  fal dev hot start ./my-model                          push and load the model
-  fal dev hot sync --watch --run --prompt 'a red fox'   reload and run on save
-"""
-
-HOT_START_DESCRIPTION = (
-    "Push the project folder, start the hot server and wait for load() to finish. "
-    "If load() fails, the log ends with the innermost exception.\n\n" + HOT_PROJECT
-)
-
 DASH_DESCRIPTION = (
     "Live dashboard for a running box: GPU, idle shutdown, connections, /work and "
-    "recent logs. Keys: s shell, h hold, d down, r hot restart, q quit. Watching "
+    "recent logs. Keys: s shell, h hold, d down, q quit. Watching "
     "does not keep the box awake."
 )
 
@@ -152,7 +104,6 @@ QUICK_START = (
     "Quick start\n"
     "  fal dev up           start your box (creates it the first time)\n"
     "  fal dev shell        open a shell on it\n"
-    "  fal dev hot start    keep a model loaded and reload code on save\n"
     "  fal dev down         save /work and stop it (stops billing)"
 )
 
@@ -544,7 +495,7 @@ def _name_parser(
     return parser
 
 
-def _preview_parser(*, compare: bool = False) -> argparse.ArgumentParser:
+def _preview_parser() -> argparse.ArgumentParser:
     """Flags for showing image and video results inline (fal.dev.media.preview)."""
     parser = argparse.ArgumentParser(add_help=False)
     group = parser.add_argument_group("Preview")
@@ -569,12 +520,6 @@ def _preview_parser(*, compare: bool = False) -> argparse.ArgumentParser:
         action="store_true",
         help="Loop a small preview of video results (kitty, iTerm2, WezTerm).",
     )
-    if compare:
-        group.add_argument(
-            "--compare",
-            action="store_true",
-            help="Show each new image next to the previous one.",
-        )
     return parser
 
 
@@ -625,8 +570,7 @@ def _add_box_commands(subparsers, parents) -> None:
     # What keeps a box from idle shutdown; stated once, in the hold help.
     activity = (
         "Idle shutdown counts terminal input, a connected SSH client or editor, "
-        "GPU use of 10% or more, Claude sessions, /hot requests and holds as "
-        "activity."
+        "GPU use of 10% or more, Claude sessions and holds as activity."
     )
 
     p = add_box(
@@ -1035,99 +979,6 @@ def _add_box_commands(subparsers, parents) -> None:
         ),
     )
 
-    hot = _group(
-        subparsers,
-        "hot",
-        "Hot reload: keep a model loaded on the box and reload your inference code "
-        "on save.",
-        parents,
-        description=HOT_DESCRIPTION,
-    )
-    add_hot = functools.partial(add, hot, "hot", [*parents, box])
-    project = argparse.ArgumentParser(add_help=False)
-    project.add_argument(
-        "local",
-        nargs="?",
-        help=(
-            "A local project folder to push to the box first "
-            "(default: the one last used from this folder)."
-        ),
-    )
-    project.add_argument(
-        "--dir",
-        help=(
-            "Project folder on the box "
-            f"(default: {config.LOCAL_WORK}/<local folder name>)."
-        ),
-    )
-    request = argparse.ArgumentParser(add_help=False)
-    request.add_argument("--prompt", help="Set the prompt parameter.")
-    request.add_argument(
-        "-p",
-        "--param",
-        action="append",
-        help="A parameter for infer(), key=value (JSON values).",
-    )
-    request.add_argument(
-        "-o",
-        "--output",
-        help="Where to save an image result (default: hot-out/<time>.png).",
-    )
-    hot_preview = _preview_parser(compare=True)
-    add_hot(
-        "start",
-        "Start the hot server and wait for the model to load.",
-        extra_parents=(project,),
-        description=HOT_START_DESCRIPTION,
-        epilog=examples(
-            ("fal dev hot start ./my-model", "push and load the model"),
-        ),
-    )
-    p = add_hot(
-        "sync",
-        "Push a project folder to the box; reloads the server.",
-        extra_parents=(project, request, hot_preview),
-        epilog=examples(
-            ("fal dev hot sync", "push the last used folder once"),
-            ("fal dev hot sync --watch --run -p steps=20", "push on save, then run"),
-        ),
-    )
-    p.add_argument("--watch", action="store_true", help="Keep pushing as you save.")
-    p.add_argument(
-        "--run",
-        action="store_true",
-        help=(
-            "Send a request after each push (with --watch), or once after "
-            "the push (without)."
-        ),
-    )
-    add_hot(
-        "run",
-        "Send one request to the hot server.",
-        extra_parents=(request, hot_preview),
-        epilog=examples(
-            ("fal dev hot run --prompt 'a red fox'", "one request, image saved"),
-            ("fal dev hot run -p steps=20 -o fox.png", "set a parameter and the file"),
-        ),
-    )
-    p = add_hot("status", "Show the hot server's state and last reload and request.")
-    p.add_argument("--log", action="store_true", help="Also show the log tail.")
-    p.add_argument("--json", action="store_true", help="Print the raw status as JSON.")
-    add_hot("logs", "Show the hot server's log.")
-    add_hot(
-        "restart",
-        "Restart the hot server; the weights reload.",
-        description=(
-            "Restart the hot server and reload the weights, without changing any "
-            "file. Use it after changing something outside the project folder, "
-            "or when the model is stuck in a bad state (such as out of GPU memory)."
-        ),
-    )
-    add_hot(
-        "stop",
-        "Stop the hot server and unload the weights (the box keeps running).",
-    )
-
 
 def _add_dash_command(subparsers, parents) -> None:
     box = _name_parser(NAME_HELP, box_name)
@@ -1167,7 +1018,7 @@ def _add_view_command(subparsers, parents) -> None:
         extra_parents=(_preview_parser(),),
         team_help=argparse.SUPPRESS,
         epilog=examples(
-            ("fal dev view hot-out/fox.png", "a file from a hot run"),
+            ("fal dev view fox.png", "a local file"),
             ("fal dev view https://example.com/clip.mp4", "a URL"),
         ),
     )
@@ -1187,7 +1038,6 @@ COMMAND_ORDER = (
     "dash",
     "hold",
     "view",
-    "hot",
     "down",
     "destroy",
     "deploy",
@@ -1225,7 +1075,7 @@ def _epilog() -> str:
 def add_parser(main_subparsers, parents) -> None:
     dev_help = (
         f"{EXPERIMENTAL}Personal dev boxes (CPU or GPU): a persistent box you shell "
-        "or SSH into, with hot reload of inference code."
+        "or SSH into."
     )
     parser = main_subparsers.add_parser(
         "dev",

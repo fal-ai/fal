@@ -144,15 +144,6 @@ def test_workspace_project_rejects_idle_timeout_before_lookup(monkeypatch, tmp_p
         cli.cmd_up(parse_args(["dev", "up"]))
 
 
-def test_refuse_features_before_lookup(monkeypatch, tmp_path):
-    (tmp_path / "fal.devbox.toml").write_text(
-        '[devbox]\napp = "api"\n[features]\nhot_reload = true\n'
-    )
-    monkeypatch.setattr(cli, "get_box", lambda *a, **kw: pytest.fail("authenticated"))
-    with pytest.raises(DevError, match="hot_reload"):
-        cli.cmd_up(parse_args(["dev", "up"]))
-
-
 def test_no_project_no_implicit_gpu_preview(tmp_path, monkeypatch, capsys):
     (tmp_path / "fal.devbox.toml").unlink()
     (tmp_path / "pyproject.toml").unlink()

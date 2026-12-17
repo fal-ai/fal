@@ -118,7 +118,7 @@ class FakeDashBox:
             {
                 "timestamp": "2026-11-05T21:59:00.000Z",
                 "level": "ERROR",
-                "message": "[hot] boom",
+                "message": "[devbox] boom",
             },
         ]
 
@@ -170,10 +170,10 @@ def test_parse_probe_raises_on_probe_error():
 def test_idle_view_reads_the_watchdogs_published_state():
     view = idle_view(_probe(), NOW)
     assert view.watchdog == "on"
-    # The watchdog last saw a hot request 2 minutes ago.
+    # The watchdog last saw terminal input 2 minutes ago.
     assert view.last_active == NOW - 120
     assert view.remaining_seconds == 58 * 60
-    assert view.reasons == ["hot request"]
+    assert view.reasons == ["terminal input"]
     assert view.active_now == []
 
 
@@ -216,11 +216,8 @@ def test_render_running_box():
         "41°C",
         "in 58m 00s",
         "· 60 min timeout",
-        "hot request, 2m 00s ago",
+        "terminal input, 2m 00s ago",
         "hold",
-        "code v3",
-        "infer.py in 9.4 ms",
-        "571 ms, 2m 00s ago",
         "60.0 MB",
         "this runner",
         "no recent logs",
@@ -252,13 +249,9 @@ def test_render_warns_loudly_when_watchdog_is_off():
     assert re.search(r"auto-stop\s+off", text)
 
 
-def test_render_hot_error_and_hold():
-    probe = _probe(
-        hot={"error": "NameError: name 'pipe' is not defined", "ready": True},
-        activity={"held": True, "hold_until": NOW + 1800},
-    )
+def test_render_hold():
+    probe = _probe(activity={"held": True, "hold_until": NOW + 1800})
     text = _frame(_snapshot(probe), FakeDashBox(probe))
-    assert "NameError: name 'pipe' is not defined" in text
     assert "30m 00s left" in text
 
 
@@ -271,7 +264,7 @@ def test_render_stopped_box():
 
 
 def test_render_hides_box_text_control_characters():
-    out = json.dumps(_probe(hot={"error": "bad\x1b]0;title\x07 thing"}))
+    out = json.dumps(_probe(user_env={"secrets": ["bad\x1b]0;title\x07 thing"]}))
     snapshot = _snapshot(parse_probe(out))
     snapshot.logs = model.clean(
         [{"timestamp": "x", "level": "INFO", "message": "a\x1b[2Jb"}]
@@ -285,13 +278,7 @@ def test_render_hides_box_text_control_characters():
 def test_probe_text_cannot_inject_markup_or_escapes():
     out = json.dumps(
         _probe(
-            hot={
-                "last_reload": {
-                    "files": ["[/x]", "[link=https://e.x]y[/link]"],
-                    "ms": 1,
-                    "ok": True,
-                }
-            },
+            user_env={"secrets": ["[/x]", "[link=https://e.x]y[/link]"]},
             gpus=[
                 {
                     "index": 0,
@@ -358,8 +345,8 @@ def test_poller_runs_one_exec_per_refresh():
     # Logs are polled less often than the probe.
     assert box.log_calls == 1
     snapshot = poller.snapshot
-    assert snapshot.probe["hot"]["code_version"] == 3
-    assert snapshot.logs[-1]["message"] == "[hot] boom"
+    assert snapshot.probe["admin_key_set"] is True
+    assert snapshot.logs[-1]["message"] == "[devbox] boom"
     assert snapshot.errors == {}
 
 
@@ -431,7 +418,6 @@ def test_probe_script_reads_box_state(tmp_path):
         "IDLE_STATE_FILE": tmp_path / "missing.json",
         "ADMIN_KEY_SECRET": "FAL_DEV_DASH_TEST_UNSET_KEY",
         "CLAUDE_TMUX_SESSION": "fal-dev-dash-test-no-such-session",
-        "HOT_TMUX_SESSION": "fal-dev-dash-test-no-such-session",
     }
     install = tmp_path / "probe"
     install.mkdir()
@@ -455,7 +441,6 @@ def test_probe_script_reads_box_state(tmp_path):
     assert probe["admin_key_set"] is False
     assert probe["warnings"] == ["DEVBOX_ADMIN_KEY is not set, idle shutdown is off."]
     assert probe["claude_running"] is False
-    assert probe["hot"] == {"running": False}
     assert probe["idle_state"] is None
     assert probe["work"]["snapshot"]["size"] == 2048
     assert probe["work"]["lease"]["owner"] == "someone-else"
@@ -472,10 +457,10 @@ def test_published_idle_state_is_what_the_dash_reads(monkeypatch, tmp_path):
     module = runpy.run_path(str(BOX_APP))
     path = tmp_path / "idle.json"
     monkeypatch.setattr(config, "IDLE_STATE_FILE", str(path))
-    module["_publish_idle_state"](NOW - 600, ["hot request"])
+    module["_publish_idle_state"](NOW - 600, ["terminal input"])
 
     view = idle_view(_probe(idle_state=json.loads(path.read_text())), NOW)
-    assert view.reasons == ["hot request"]
+    assert view.reasons == ["terminal input"]
     assert view.remaining_seconds == 60 * 60 - 600
 
 
@@ -563,20 +548,6 @@ def test_hold_reports_whether_a_longer_hold_was_kept():
     assert model.hold(box) == "idle shutdown held for 1h"
     box.hold.return_value = False
     assert "longer hold" in model.hold(box)
-
-
-def test_hot_restart_runs_on_the_box_not_through_the_app():
-    box = MagicMock()
-    box.run.return_value = (0, "")
-
-    model.hot_restart(box, "runner-abc")
-
-    command = box.run.call_args.args[1]
-    assert command[0] == "curl"
-    assert command[-1] == f"http://127.0.0.1:{config.HOT_PORT}/restart"
-    box.run.return_value = (7, "")
-    with pytest.raises(model.DevError, match="hot server running"):
-        model.hot_restart(box, "runner-abc")
 
 
 def test_a_failed_cost_lookup_on_another_host_names_the_platform_url(monkeypatch):
@@ -702,34 +673,6 @@ def test_booting_box_shows_the_dust_panel_with_the_runner_state():
     text = _frame(Snapshot(state=state, state_at=NOW))
     assert "GPU" in text
     assert "waiting for a runner: queued  42s  typically ~1m40s" in text
-
-
-def test_hot_restart_shows_the_hot_server_panel():
-    probe = _probe(hot={"running": True, "restarting": "load.py changed"})
-    snapshot = _snapshot(probe, since={"hot-restart": NOW - 12})
-    text = _frame(snapshot)
-    assert "Hot server" in text
-    assert "restarting the hot server: loading weights" in text
-    assert "model load  12s  typically ~35s" in text
-    assert "Hot server" not in _frame(_snapshot())
-
-
-def test_poller_times_waits_from_when_they_began():
-    box = FakeDashBox(_probe(hot={"running": True, "restarting": "manual"}))
-    poller = Poller(box)
-    poller.poll_once(cost=False)
-    began = poller.snapshot.since["hot-restart"]
-    poller.poll_once(cost=False)
-    assert poller.snapshot.since["hot-restart"] == began
-    box.probe = _probe()
-    poller.poll_once(cost=False)
-    assert "hot-restart" not in poller.snapshot.since
-
-
-def test_a_stale_probe_does_not_keep_animating():
-    probe = _probe(hot={"running": True, "restarting": "manual"})
-    assert model.waits(_snapshot(probe)) == {"hot-restart"}
-    assert model.waits(_snapshot(probe, errors={"probe": "timed out"})) == set()
 
 
 def test_dash_waits_draw_dust_only_when_animating():
@@ -989,166 +932,6 @@ def test_estimate_cost_is_uptime_at_the_list_price(monkeypatch):
     assert model.estimate_cost(None, 60) is None
 
 
-def test_hot_panel_shows_state_reload_infer_and_error():
-    hot = {
-        "last_reload": {"files": ["infer.py"], "ms": 9.4, "ok": False, "at": NOW - 30},
-        "last_infer": {"at": NOW - 90, "ms": 571},
-        "error": "NameError: pipe",
-    }
-    text = _frame(_snapshot(_probe(hot=hot)))
-    assert "Hot reload" in text
-    assert "infer.py in 9.4 ms, 30s ago  (import failed)" in text
-    assert "571 ms, 1m 30s ago" in text
-    assert "NameError: pipe" in text
-    assert re.search(r"state +ready · code v3", text)
-    # Said once, in its own panel, not again under Connections.
-    assert text.count("code v3") == 1
-
-
-def test_hot_panel_copes_with_a_reload_that_has_no_time():
-    text = _frame(_snapshot())
-    assert "infer.py in 9.4 ms" in text
-    assert "ms," not in text.split("last reload")[1].splitlines()[0]
-
-
-def test_no_hot_panel_while_the_hot_server_is_not_running():
-    text = _frame(_snapshot(_probe(hot={"running": False})))
-    assert "Hot reload" not in text
-    assert re.search(r"hot reload +not running", text)
-
-
-def test_footer_lists_the_open_key_even_without_a_runner():
-    text = _frame(_snapshot(code="stopped"))
-    assert "o open output" in text
-
-
-def test_latest_output_is_the_newest_image_in_hot_out(monkeypatch, tmp_path):
-    import os
-
-    from fal.dev import state
-
-    monkeypatch.setattr(state, "STATE_DIR", tmp_path / "state")
-    out = tmp_path / "proj" / "hot-out"
-    out.mkdir(parents=True)
-    for name, age in [("old.png", 300), ("new.jpg", 10), ("notes.txt", 0)]:
-        (out / name).write_text("x")
-        os.utime(out / name, (NOW - age, NOW - age))
-    assert model.latest_output(FakeDashBox(), tmp_path / "proj") == out / "new.jpg"
-    assert model.latest_output(FakeDashBox(), tmp_path) is None
-
-
-def test_latest_output_also_looks_in_the_remembered_hot_project(monkeypatch, tmp_path):
-    from fal.dev import state
-
-    monkeypatch.setattr(state, "STATE_DIR", tmp_path / "state")
-    project = tmp_path / "project"
-    (project / "hot-out").mkdir(parents=True)
-    (project / "hot-out" / "a.png").write_text("x")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    state.update(elsewhere, None, hot_local=str(project))
-    assert model.latest_output(FakeDashBox(), elsewhere) == project / "hot-out/a.png"
-
-
-@pytest.mark.parametrize(
-    "platform,command",
-    [("darwin", "open"), ("linux", "xdg-open")],
-)
-def test_open_externally_uses_the_systems_viewer(monkeypatch, platform, command):
-    started = []
-    monkeypatch.setattr(model.sys, "platform", platform)
-    monkeypatch.setattr(
-        model.subprocess, "Popen", lambda args, **kwargs: started.append(args)
-    )
-    model.open_externally(Path("/tmp/a.png"))
-    assert started == [[command, "/tmp/a.png"]]
-
-
-def _drive_dashboard(monkeypatch, keys, **patches):
-    """Run the dash loop with scripted keys; returns what the footer was told."""
-    import contextlib
-
-    from fal.dev.dash import tui
-
-    said = []
-
-    class _Live:
-        def __init__(self, renderable, **kwargs):
-            self.stops = 0
-
-        def start(self):
-            pass
-
-        def stop(self):
-            self.stops += 1
-
-        def update(self, frame, refresh=False):
-            pass
-
-    script = iter(keys)
-    monkeypatch.setattr(tui.os, "name", "posix")
-    monkeypatch.setattr(tui.sys.stdin, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr(tui.sys.stdout, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr(tui.sys.stdin, "fileno", lambda: 0, raising=False)
-    monkeypatch.setattr(tui, "_cbreak", lambda fd: contextlib.nullcontext())
-    monkeypatch.setattr(tui, "_restored", lambda fd: contextlib.nullcontext())
-    monkeypatch.setattr(tui, "Live", _Live)
-    monkeypatch.setattr(tui, "_read_key", lambda fd, timeout: next(script))
-    monkeypatch.setattr(tui, "render", lambda *a, **k: "frame")
-    monkeypatch.setattr(tui.model.Poller, "start", lambda self: None)
-    monkeypatch.setattr(
-        tui.model.Poller, "say", lambda self, m, seconds=10: said.append(m)
-    )
-    for name, value in patches.items():
-        monkeypatch.setattr(tui, name, value)
-    tui.run_dashboard(FakeDashBox())
-    return said
-
-
-def test_o_opens_the_latest_output_in_the_system_viewer(monkeypatch):
-    opened = []
-    monkeypatch.setattr(model, "latest_output", lambda box: Path("hot-out/a.png"))
-    monkeypatch.setattr(model, "open_externally", opened.append)
-    said = _drive_dashboard(
-        monkeypatch, ["o", "q"], _show_output=lambda path, console: False
-    )
-    assert opened == [Path("hot-out/a.png")]
-    assert said == ["opened a.png"]
-
-
-def test_o_previews_inline_when_the_terminal_can_draw_images(monkeypatch):
-    shown, opened = [], []
-    monkeypatch.setattr(model, "latest_output", lambda box: Path("hot-out/a.png"))
-    monkeypatch.setattr(model, "open_externally", opened.append)
-    monkeypatch.setattr(Console, "input", lambda self, prompt="": "")
-
-    def show(path, console):
-        shown.append(path)
-        return True
-
-    _drive_dashboard(monkeypatch, ["o", "q"], _show_output=show)
-    assert shown == [Path("hot-out/a.png")] and opened == []
-
-
-def test_o_says_where_images_come_from_when_there_are_none(monkeypatch):
-    monkeypatch.setattr(model, "latest_output", lambda box: None)
-    said = _drive_dashboard(monkeypatch, ["o", "q"])
-    assert said and "hot-out/" in said[0] and "fal dev hot run" in said[0]
-
-
-def test_o_reports_a_viewer_that_fails(monkeypatch):
-    monkeypatch.setattr(model, "latest_output", lambda box: Path("hot-out/a.png"))
-
-    def fail(path):
-        raise model.DevError("no viewer")
-
-    monkeypatch.setattr(model, "open_externally", fail)
-    said = _drive_dashboard(
-        monkeypatch, ["o", "q"], _show_output=lambda path, console: False
-    )
-    assert said == ["open failed: no viewer"]
-
-
 def test_gpu_panel_puts_util_vram_and_temp_on_their_own_rows():
     from fal.dev.dash import view
 
@@ -1220,8 +1003,8 @@ def test_once_output_has_no_key_hints():
     snapshot = _snapshot()
     keys = _text(render(snapshot, FakeDashBox(), now=NOW))
     once = _text(render(snapshot, FakeDashBox(), now=NOW, hints=False))
-    assert "hot restart" in keys
-    assert "hot restart" not in once and "q quit" not in once
+    assert "q quit" in keys
+    assert "q quit" not in once
     assert "updated" in once  # the status line stays
 
 
@@ -1231,7 +1014,7 @@ def test_print_once_hides_the_keys(capsys):
     box = FakeDashBox()
     tui.print_once(box, Console(width=150, force_terminal=False, color_system=None))
     out = capsys.readouterr().out
-    assert "fal dev" in out and "hot restart" not in out
+    assert "fal dev" in out and "q quit" not in out
 
 
 def test_header_carries_the_countdown_and_unsaved_state():

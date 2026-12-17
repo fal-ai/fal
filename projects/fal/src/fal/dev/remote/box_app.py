@@ -1,7 +1,7 @@
 """A persistent GPU dev box running as a fal serverless app.
 
 One app per developer (`devbox-<name>`), deployed and driven by `fal dev`. Its
-endpoints are only a wake-up call and the routes of `fal dev hot`; the app
+endpoints are only a wake-up call and the agent sign-in routes; the app
 exists so that `min_concurrency=1` keeps one GPU runner alive that you shell into.
 
 Everything under /data survives a restart: the box's own volume, or with
@@ -13,7 +13,6 @@ workspace as one snapshot file.
 
 import asyncio
 import contextlib
-import hmac
 import json
 import os
 import secrets as token_secrets
@@ -23,8 +22,6 @@ import socket
 import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from string import Template
 from typing import Iterator
@@ -114,7 +111,6 @@ PYTHON_VERSION = os.environ.get(config.ENV_PYTHON_VERSION, "3.11")
 FAL_SPEC = os.environ.get(config.ENV_FAL_SPEC, "fal")
 
 # Read on your laptop at deploy time and written to the box by setup().
-HOT_SERVER_SOURCE = Path(__file__).with_name("hot_server.py").read_text()
 PROBE_FILES = {
     "probe.py": Path(__file__).with_name("probe.py").read_text(),
     "signals.py": Path(signals.__file__).read_text(),
@@ -122,12 +118,9 @@ PROBE_FILES = {
 }
 SCRIPTS = Path(__file__).with_name("scripts")
 SAVE_SCRIPT = (SCRIPTS / "devbox-save.sh").read_text()
-HOT_SCRIPT = (SCRIPTS / "devbox-hot.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
 BASHRC_ENV_BLOCK = (SCRIPTS / "bashrc_env.sh").read_text()
 SSHD_TEMPLATE = (SCRIPTS / "sshd_config").read_text()
-# Last request to a /hot route; counts as activity for idle shutdown.
-_last_hot_request = 0.0
 
 
 def _fill(template: str, **values: object) -> str:
@@ -160,7 +153,7 @@ def _user_env() -> dict[str, str]:
 def _prepare_user_env() -> None:
     """Make your secrets and variables part of the box's environment.
 
-    They go into this process's environment (for `hot` and Claude sessions, via
+    They go into this process's environment (for Claude sessions, via
     `_user_env`) and into a root-only file that shells, `fal dev exec` and ssh
     sessions source, since those do not all inherit this process's environment.
     A second file lists the names alone, for `fal dev status`.
@@ -450,7 +443,6 @@ def _idle_watchdog() -> None:
                 active.insert(0, gpu)
             seen = {
                 "terminal input": signals.last_tty_input(),
-                "hot request": _last_hot_request,
             }
             if CLAUDE_ENABLED:
                 # A message from the Claude app or a running turn: Remote Control
@@ -831,122 +823,14 @@ def _prepare_ssh() -> None:
 
 
 def _prepare_tools() -> None:
-    """Install the hot server and the dashboard probe; write the runner's /hot token."""
-    server = Path(config.HOT_SERVER)
-    server.parent.mkdir(parents=True, exist_ok=True)
-    server.write_text(HOT_SERVER_SOURCE)
+    """Install the dashboard probe; write the runner's box token."""
     probe_dir = Path(config.PROBE_DIR)
     probe_dir.mkdir(parents=True, exist_ok=True)
     for name, source in PROBE_FILES.items():
         (probe_dir / name).write_text(source)
-    _install_script(
-        config.HOT_COMMAND,
-        _fill(
-            HOT_SCRIPT,
-            SERVER=config.HOT_SERVER,
-            PORT=config.HOT_PORT,
-            RESTART_CODE=config.HOT_RESTART_EXIT_CODE,
-        ),
-    )
-    token = Path(config.HOT_TOKEN_FILE)
+    token = Path(config.BOX_TOKEN_FILE)
     token.touch(mode=0o600)
     token.write_text(token_secrets.token_urlsafe(32))
-
-
-def _hot_dir(value) -> Path:
-    """A project folder under /work; anything else is refused."""
-    if WORK_PENDING.exists():
-        raise ValueError(f"{LOCAL_WORK} is still being restored; try again shortly")
-    path = Path(str(value or "")).resolve()
-    if path != LOCAL_WORK and LOCAL_WORK not in path.parents:
-        raise ValueError(f"the project folder must be under {LOCAL_WORK}")
-    return path
-
-
-def _hot_log(lines: int = 60) -> list[str]:
-    try:
-        return Path(config.HOT_LOG).read_text(errors="replace").splitlines()[-lines:]
-    except OSError:
-        return []
-
-
-def _hot_start(body: dict) -> dict:
-    project = _hot_dir(body.get("dir"))
-    if not (project / "load.py").exists() or not (project / "infer.py").exists():
-        raise ValueError(
-            f"{project} needs a load.py and an infer.py (see `fal dev hot --help`)"
-        )
-    session = config.HOT_TMUX_SESSION
-    _kill_tmux(session)
-    Path(config.HOT_LOG).write_text("")
-    project_arg = shlex.quote(str(project))
-    command = f"{config.HOT_COMMAND} {project_arg} 2>&1 | tee -a {config.HOT_LOG}"
-    subprocess.run(
-        ["tmux", "new-session", "-d", "-s", session, "-c", str(project), command],
-        env=_user_env(),
-        check=True,
-    )
-    return {"started": str(project), "tmux_session": session}
-
-
-def _hot_stop(body: dict) -> dict:
-    _kill_tmux(config.HOT_TMUX_SESSION)
-    return {"stopped": True}
-
-
-def _hot_write_files(body: dict) -> dict:
-    """Write text files sent from your laptop into a project folder.
-
-    Unchanged files are left alone: rewriting load.py would restart the server.
-    """
-    project = _hot_dir(body.get("dir"))
-    written = []
-    for rel, content in (body.get("files") or {}).items():
-        target = (project / rel).resolve()
-        if project not in target.parents:
-            raise ValueError(f"{rel} is outside {project}")
-        try:
-            if target.read_text() == content:
-                continue
-        except (OSError, UnicodeDecodeError):
-            pass
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _write_atomic(target, content)  # the server never sees a half-written file
-        written.append(rel)
-    return {"written": written}
-
-
-# The /hot actions that run on the box itself; any other goes to the hot server.
-HOT_ACTIONS = {
-    "start": _hot_start,
-    "stop": _hot_stop,
-    "files": _hot_write_files,
-    "log": lambda body: {"log": _hot_log(200)},
-}
-
-
-def _hot_forward(action: str, body: bytes) -> tuple[int, dict, bytes]:
-    """Send a request to the hot server on this box."""
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{config.HOT_PORT}/{action}",
-        data=body or b"{}",
-        headers={"Content-Type": JSON_TYPE},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=900) as resp:
-            return resp.status, dict(resp.headers), resp.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, dict(exc.headers), exc.read()
-    except OSError:
-        detail = {
-            "error": (
-                "the hot server is not running (fal dev hot start), or is restarting"
-            ),
-            "log": _hot_log(200),
-        }
-        # Not 503: fal takes a runner that answers 503 out of service and replaces it.
-        return 409, {"Content-Type": JSON_TYPE}, json.dumps(detail).encode()
 
 
 class DevBox(fal.App):
@@ -1022,12 +906,12 @@ class DevBox(fal.App):
     async def agent(self, agent: str, action: str, request: Request) -> Response:
         """Sign the box's coding agent in: the dashboard and `fal dev login`."""
         try:
-            token = Path(config.HOT_TOKEN_FILE).read_text().strip()
+            token = Path(config.BOX_TOKEN_FILE).read_text().strip()
         except OSError:
             token = ""
         if not agent_login.caller_allowed(
             request.headers.get("X-Fal-Authorization-Method", ""),
-            request.headers.get(config.HOT_TOKEN_HEADER, ""),
+            request.headers.get(config.BOX_TOKEN_HEADER, ""),
             token,
             sessions=not TEAM_BOX,
         ):
@@ -1059,45 +943,4 @@ class DevBox(fal.App):
         result = await asyncio.to_thread(
             handler, body if isinstance(body, dict) else {}
         )
-        return Response(json.dumps(result).encode(), media_type=JSON_TYPE)
-
-    @fal.endpoint("/hot/{action}")
-    async def hot(self, action: str, request: Request) -> Response:
-        """`fal dev hot`: start the hot server, sync files to it, send it requests."""
-        global _last_hot_request  # noqa: PLW0603
-        try:
-            token = Path(config.HOT_TOKEN_FILE).read_text().strip()
-        except OSError:
-            token = ""
-        given = request.headers.get(config.HOT_TOKEN_HEADER, "").encode()
-        if not token or not hmac.compare_digest(given, token.encode()):
-            return Response(
-                b'{"error": "bad or missing hot token"}', 403, media_type=JSON_TYPE
-            )
-        _last_hot_request = time.time()
-        body = await request.body()
-        handler = HOT_ACTIONS.get(action)
-        if handler is None:
-            status, headers, content = await asyncio.to_thread(
-                _hot_forward, action, body
-            )
-            keep = {k: v for k, v in headers.items() if k.lower().startswith("x-hot-")}
-            return Response(
-                content,
-                status,
-                headers=keep,
-                media_type=headers.get("Content-Type", JSON_TYPE),
-            )
-        try:
-            result = await asyncio.to_thread(handler, json.loads(body or b"{}"))
-        except (
-            ValueError,
-            TypeError,
-            AttributeError,
-            OSError,
-            subprocess.CalledProcessError,
-        ) as exc:
-            return Response(
-                json.dumps({"error": str(exc)}).encode(), 400, media_type=JSON_TYPE
-            )
         return Response(json.dumps(result).encode(), media_type=JSON_TYPE)

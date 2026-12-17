@@ -153,19 +153,11 @@ RESTORE_RETRY_SECONDS = 10
 # termination grace period, so it can finish its save.
 LEASE_WAIT_SECONDS = 360
 
-# `fal dev hot`: a server on the box keeps a model loaded and reloads the code
-# around it. The box's /hot routes need a per-runner token, read over runner
-# exec (an admin-only path), so a plain API key that can call the app cannot
-# run code on the box.
-HOT_PORT = 7860
-HOT_TOKEN_FILE = "/tmp/devbox-hot-token"
-HOT_TOKEN_HEADER = "X-Devbox-Hot-Token"
-HOT_TMUX_SESSION = "hot"
-HOT_LOG = "/tmp/devbox-hot.log"
-HOT_COMMAND = "/usr/local/bin/devbox-hot"
-# The hot server's exit status when it must restart, e.g. to reload the weights.
-HOT_RESTART_EXIT_CODE = 3
-HOT_SERVER = "/usr/local/lib/devbox-hot/hot_server.py"
+# The box's /agent routes need a per-runner token, read over runner exec (an
+# admin-only path), so a plain API key that can call the app cannot run code on
+# the box. The values are what boxes already deployed use; keep them.
+BOX_TOKEN_FILE = "/tmp/devbox-hot-token"
+BOX_TOKEN_HEADER = "X-Devbox-Hot-Token"
 
 # What `fal dev dash` runs on the box: probe.py, with the files it imports.
 PROBE_DIR = "/usr/local/lib/devbox-probe"

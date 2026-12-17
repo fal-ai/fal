@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,6 @@ class Project:
     idle_timeout: int | None
     persistent: bool
     ssh: bool
-    hot_reload: bool
 
     def fingerprint(self) -> str:
         """Return a stable identifier for the resolved, non-secret plan."""
@@ -40,7 +40,9 @@ class Project:
             "idle_timeout": self.idle_timeout,
             "persistent": self.persistent,
             "ssh": self.ssh,
-            "hot_reload": self.hot_reload,
+            # Hot reload is gone, but fingerprints saved by earlier CLIs include
+            # this key (False by default); keep it so those boxes still match.
+            "hot_reload": False,
         }
         encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(encoded).hexdigest()
@@ -117,7 +119,6 @@ def resolve_project(
         idle_timeout=devbox.get("idle_timeout"),
         persistent=devbox.get("persistent", False),
         ssh=features.get("ssh", False),
-        hot_reload=features.get("hot_reload", False),
     )
 
 
@@ -171,7 +172,14 @@ def _read_config(path: Path) -> dict[str, dict[str, Any]]:
     _validate_int(devbox, "idle_timeout", minimum=1)
     _validate_bool(devbox, "persistent", "devbox")
     _validate_bool(features, "ssh", "features")
-    _validate_bool(features, "hot_reload", "features")
+    if "hot_reload" in features:
+        # Files written for the old hot reload feature keep loading.
+        print(
+            f"warning: {path.name}: features.hot_reload is no longer supported "
+            "and is ignored",
+            file=sys.stderr,
+        )
+        features = {k: v for k, v in features.items() if k != "hot_reload"}
     return {"devbox": devbox, "features": features}
 
 

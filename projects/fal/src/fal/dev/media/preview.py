@@ -1,6 +1,5 @@
 """Glue between `fal dev` results and the terminal previews in term_media.
 
-`hot run` (and `hot sync --watch --run`) saves an image and calls HotPreview.
 `app request` returns JSON with media URLs (fal File objects, data URIs) or raw
 bytes; show_app_result finds the media, downloads it with a size cap, and shows
 it. `fal dev view` shows local files or URLs. term_media draws images and
@@ -270,47 +269,6 @@ def _show_app_result(result: dict, out) -> None:
         except Exception as exc:
             out.write(clean(f"{media.label}: could not download ({exc})") + "\n")
     show_paths(paths, term, play=_settings.play, out=out)
-
-
-# ---------------------------------------------------------------- hot run
-
-
-class HotPreview:
-    """Called by HotBox.request with each saved image."""
-
-    def __init__(self, args) -> None:
-        self.args = args
-        # A copy of the last image, not its path: -o reuses the file name.
-        self.previous: tuple[Any, str] | None = None
-
-    def __call__(self, path: Path, headers: dict) -> None:
-        try:
-            self._show(path, headers)
-        except Exception as exc:
-            print(f"(preview failed: {clean(str(exc))})", file=sys.stderr)
-
-    def _show(self, path: Path, headers: dict) -> None:
-        from fal.console.icons import get_inline_separator_icon
-        from fal.dev.media import term_media
-
-        term = term_media.terminal_for(self.args)
-        if term.protocol == OFF:
-            return  # HotBox printed the path
-        sep = f" {get_inline_separator_icon()} "
-        parts = []
-        if headers.get("x-hot-infer-ms"):
-            parts.append(f"infer {headers['x-hot-infer-ms']} ms")
-        if headers.get("x-hot-code-version"):
-            parts.append(f"code v{headers['x-hot-code-version']}")
-        if not getattr(self.args, "compare", False):
-            show_paths([(str(path), sep.join(parts))], term, play=self.args.play)
-            return
-        # Advance first, so one unreadable result cannot stall the comparison.
-        previous, self.previous = self.previous, None
-        image = term_media.load(path)  # fully read: survives the file being rewritten
-        current = (image, sep.join([*parts, term_media.short_path(str(path))]))
-        self.previous = current
-        term_media.show_images([previous, current] if previous else [current], term)
 
 
 # ------------------------------------------------------------ fal dev view

@@ -82,64 +82,10 @@ def test_dev_accepts_team():
 
 
 @pytest.mark.parametrize("name", ["Bad", "-x", "a" * 41, "has_underscore"])
-@pytest.mark.parametrize("command", ["status", "dash", "hot status"])
+@pytest.mark.parametrize("command", ["status", "dash"])
 def test_dev_rejects_invalid_box_names(command, name):
     with pytest.raises(FalParserExit):
         parse_args(["dev", *command.split(), "--name", name])
-
-
-def test_dev_hot_subcommands_take_only_their_flags(monkeypatch):
-    args = _run(
-        monkeypatch,
-        "hot",
-        "sync",
-        ["dev", "hot", "sync", "./proj", "--watch", "--run", "-p", "steps=4"],
-    )
-    assert args.local == "./proj"
-    assert args.watch and args.run
-    assert args.param == ["steps=4"]
-
-    args = _run(monkeypatch, "hot", "run", ["dev", "hot", "run", "--prompt", "a fox"])
-    assert args.prompt == "a fox"
-
-    for argv in (
-        ["dev", "hot", "run", "--watch"],
-        ["dev", "hot", "status", "./proj"],
-        ["dev", "hot", "logs", "-p", "a=1"],
-        ["dev", "hot", "reload"],
-    ):
-        with pytest.raises(FalParserExit):
-            parse_args(argv)
-
-
-@pytest.mark.parametrize(
-    "flags",
-    [["--prompt", "a fox"], ["-p", "a=1"], ["-o", "x.png"], ["--watch", "-p", "a=1"]],
-)
-def test_dev_hot_sync_rejects_request_flags_without_run(flags):
-    from fal.dev.cli import hot as hot_commands
-    from fal.dev.errors import DevError
-
-    args = parse_args(["dev", "hot", "sync", "./proj", *flags])
-    with pytest.raises(DevError, match="only works with --run") as caught:
-        hot_commands.cmd_sync(args)
-    assert caught.value.code == 2
-
-
-def test_dev_hot_sync_run_without_watch_is_allowed(monkeypatch):
-    from fal.dev.cli import hot as hot_commands
-
-    class Reached(Exception):
-        pass
-
-    def stop(args):
-        raise Reached
-
-    # Past the flag check, the command goes on to find its box.
-    monkeypatch.setattr(hot_commands, "get_box", stop)
-    args = parse_args(["dev", "hot", "sync", "./proj", "--run"])
-    with pytest.raises(Reached):
-        hot_commands.cmd_sync(args)
 
 
 def test_dev_exec_help_explains_shell_syntax(capsys):
@@ -149,13 +95,6 @@ def test_dev_exec_help_explains_shell_syntax(capsys):
     assert "need bash -c" in out
     assert "exec -- bash -c 'df -h && ls /work'" in out
     assert "python -u" in out
-
-
-@pytest.mark.parametrize(
-    "action", ["start", "sync", "run", "status", "logs", "restart", "stop"]
-)
-def test_dev_hot_actions_run_their_handlers(monkeypatch, action):
-    _run(monkeypatch, "hot", action, ["dev", "hot", action])
 
 
 def test_dev_group_includes_dash(monkeypatch):
@@ -210,8 +149,7 @@ def test_building_the_parsers_imports_no_handler_module():
         "from fal.cli.main import parse_args\n"
         "commands = [\n"
         "    'deploy', 'up', 'down', 'status', 'shell', 'exec', 'logs', 'hold',\n"
-        "    'ssh-config', 'ssh-proxy', 'hot start', 'hot sync', 'hot run',\n"
-        "    'hot status', 'hot logs', 'hot restart', 'hot stop', 'dash',\n"
+        "    'ssh-config', 'ssh-proxy', 'dash',\n"
         "]\n"
         "for command in commands:\n"
         "    try:\n"
