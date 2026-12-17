@@ -32,7 +32,8 @@ class AgentBox:
     ) -> tuple[int, dict]:
         status, info = self._post(action, payload, timeout)
         if status == 403 and self.token is None:
-            self.token = read_token(self.box, self.box.require_runner())
+            # A box that requests woke at min_concurrency 0 still answers.
+            self.token = read_token(self.box, self.box.require_runner(armed=False))
             status, info = self._post(action, payload, timeout)
         return status, info
 
