@@ -154,18 +154,6 @@ def _cost(snap: Snapshot, *, short: bool = False) -> Text | None:
     return text
 
 
-def _hot(snap: Snapshot) -> Text | None:
-    hot = snap.probe["hot"] if snap.probe else None
-    if not hot or not hot["running"]:
-        return None
-    version = f"hot v{hot.get('code_version', '-')}"
-    if hot.get("restarting"):
-        return Text(f"{version} restarting", style="yellow")
-    if hot.get("ready"):
-        return Text(f"{version} ready", style="green")
-    return Text(f"{version} loading", style="yellow")
-
-
 def _secrets(snap: Snapshot) -> Text | None:
     """The fal secrets the box was given, by name only."""
     names = ((snap.probe or {}).get("user_env") or {}).get("secrets")
@@ -208,7 +196,6 @@ def status_line(snap: Snapshot, box: Box, now: float | None = None) -> Text:
             _cost(snap, short=True),
             _idle(snap, now, short=True),
             _hold(snap, now, short=True),
-            _hot(snap),
             _secrets(snap),
         ):
             if extra is not None:
@@ -250,8 +237,6 @@ def ready_card(
     facts.add_row("idle", _idle(snap, now))
     if hold := _hold(snap, now):
         facts.add_row("hold", hold)
-    if hot := _hot(snap):
-        facts.add_row("hot", hot)
     if secrets := _secrets(snap):
         facts.add_row("secrets", Text(secrets.plain.removeprefix("secrets: ")))
 
@@ -262,7 +247,6 @@ def ready_card(
     commands.add_row("shell", "fal dev shell", "")
     commands.add_row("watch", "fal dev dash", "usage, idle shutdown, logs")
     commands.add_row("editor", f"ssh {box.app}", "after: fal dev ssh-config --install")
-    commands.add_row("hot", "fal dev hot start ./project", "keep a model loaded")
     commands.add_row("stop", "fal dev down", "saves /work, stops billing")
 
     title = Text.styled("fal dev", style="bold cyan") + Text(

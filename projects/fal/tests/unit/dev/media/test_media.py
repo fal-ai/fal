@@ -5,12 +5,10 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from fal.dev import hot
 from fal.dev.media import common, preview, term_media, term_video
 from fal.dev.media.term_media import (
     OFF,
@@ -429,23 +427,6 @@ def test_show_app_result_never_raises(monkeypatch, capsys):
     assert "preview failed" in capsys.readouterr().err
 
 
-def test_hot_preview_caption_and_compare(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
-    monkeypatch.setenv("COLUMNS", "200")
-    monkeypatch.chdir(tmp_path)
-    first, second = Path("hot-out/1.png"), Path("hot-out/2.png")
-    first.parent.mkdir()
-    first.write_bytes(_png_bytes(16, 16))
-    second.write_bytes(_png_bytes(16, 16))
-    args = type("A", (), {"preview": None, "play": False, "compare": True})()
-    hook = preview.HotPreview(args)
-    hook(first, {"x-hot-infer-ms": "570", "x-hot-code-version": "2"})
-    hook(second, {"x-hot-infer-ms": "561", "x-hot-code-version": "3"})
-    last_caption = capsys.readouterr().out.strip().splitlines()[-1]
-    assert "infer 570 ms · code v2 · hot-out/1.png" in last_caption
-    assert "code v3 · hot-out/2.png" in last_caption
-
-
 # ---------------------------------------------------------------- video
 
 
@@ -512,17 +493,6 @@ def test_play_needs_animation_support():
     renderer = Renderer(Terminal("blocks"), out)
     term_video.play_video("x.mp4", renderer)
     assert "--play needs" in out.getvalue()
-
-
-def test_hot_request_calls_on_image(tmp_path, monkeypatch):
-    box = hot.HotBox.__new__(hot.HotBox)
-    headers = {"content-type": "image/png", "x-hot-code-version": "4"}
-    monkeypatch.setattr(box, "post", lambda *a, **k: (200, headers, b"PNG"))
-    seen = []
-    box.on_image = lambda path, hdrs: seen.append((path, hdrs))
-    out = tmp_path / "o.png"
-    assert box.request({}, str(out))
-    assert seen == [(out, headers)] and out.read_bytes() == b"PNG"
 
 
 # ------------------------------------------------------------- hardening
@@ -697,41 +667,6 @@ def test_view_reports_bad_items(tmp_path, capsys, monkeypatch):
     assert str(good) in captured.out
     assert "image/png" in captured.out and "4x4" in captured.out
     assert "(preview skipped)" in captured.out
-
-
-def _hot_args(**kwargs):
-    return type("A", (), {"preview": None, "play": False, "compare": True, **kwargs})()
-
-
-def test_compare_keeps_previous_image_when_path_is_reused(tmp_path, monkeypatch):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
-    monkeypatch.setenv("COLUMNS", "120")
-    monkeypatch.chdir(tmp_path)
-    out = Path("o.png")
-    hook = preview.HotPreview(_hot_args())
-    shown = []
-    monkeypatch.setattr(
-        term_media, "show_images", lambda items, term: shown.append(items)
-    )
-    Image.new("RGB", (8, 8), (255, 0, 0)).save(out)
-    hook(out, {})
-    Image.new("RGB", (8, 8), (0, 0, 255)).save(out)
-    hook(out, {})
-    before, after = shown[-1]
-    assert before[0].getpixel((0, 0)) == (255, 0, 0)
-    assert after[0].getpixel((0, 0)) == (0, 0, 255)
-
-
-def test_compare_recovers_after_a_bad_result(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
-    monkeypatch.chdir(tmp_path)
-    hook = preview.HotPreview(_hot_args())
-    hook(Path("missing.png"), {})
-    good = Path("g.png")
-    Image.new("RGB", (8, 8)).save(good)
-    hook(good, {})
-    captured = capsys.readouterr()
-    assert "preview failed" in captured.err and "8x8 · g.png" in captured.out
 
 
 def test_one_bad_image_keeps_the_rest_of_the_grid(tmp_path):
@@ -926,7 +861,7 @@ def test_preview_flag_keeps_tmux_rules(monkeypatch):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["dev", "hot", "run", "--no-preview", "--compare", "--play"],
+        ["dev", "view", "a.png", "--no-preview", "--play"],
         ["dev", "view", "a.png", "--play"],
     ],
 )

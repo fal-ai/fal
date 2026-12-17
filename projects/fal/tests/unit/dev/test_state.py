@@ -4,12 +4,12 @@ from fal.dev import state
 def test_state_round_trip(monkeypatch, tmp_path):
     monkeypatch.setattr(state, "STATE_DIR", tmp_path / "state")
 
-    state.update(tmp_path, "host", name="demo", hot_dir="/work/k")
-    state.update(tmp_path, "host", hot_dir=None)
+    state.update(tmp_path, "host", name="demo", extra="/work/k")
+    state.update(tmp_path, "host", extra=None)
 
     data = state.load(tmp_path, "host")
     assert data["name"] == "demo"
-    assert "hot_dir" not in data
+    assert "extra" not in data
     assert state.load(tmp_path, "other-host") == {}
     assert state.load(tmp_path / "sub", "host") == {}
 
@@ -62,14 +62,14 @@ def test_forget_name_clears_only_that_folders_matching_name(monkeypatch, tmp_pat
     one, two = tmp_path / "one", tmp_path / "two"
     for folder in (one, two):
         folder.mkdir()
-    state.update(one, "host", name="demo", hot_local="/p")
+    state.update(one, "host", name="demo", extra="/p")
     state.update(two, "host", name="demo")
 
     state.forget_name(one, "demo", "host")
     state.forget_name(two, "other", "host")
 
     assert "name" not in state.load(one, "host")
-    assert state.load(one, "host")["hot_local"] == "/p"
+    assert state.load(one, "host")["extra"] == "/p"
     assert state.load(two, "host")["name"] == "demo"
 
 

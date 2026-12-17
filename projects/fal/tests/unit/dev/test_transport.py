@@ -14,7 +14,9 @@ def test_post_json_keeps_payloads_out_of_request_storage(monkeypatch):
     )
 
     transport.post_json(
-        "https://fal.run/a/b/hot/files", {"x": 1}, {"Authorization": "Bearer t"}
+        "https://fal.run/a/b/agent/claude/status",
+        {"x": 1},
+        {"Authorization": "Bearer t"},
     )
 
     assert seen["body"] == b'{"x":1}'

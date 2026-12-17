@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from fal.dev import config
 from fal.dev.errors import DevError
 from fal.dev.project import Project, resolve_project
 
@@ -51,11 +52,10 @@ def test_autodiscovers_the_only_declared_app(tmp_path):
         idle_timeout=None,
         persistent=False,
         ssh=False,
-        hot_reload=False,
     )
 
 
-def test_reads_config_and_resolves_dockerfile_from_its_directory(tmp_path):
+def test_reads_config_and_resolves_dockerfile_from_its_directory(tmp_path, capsys):
     dockerfile = tmp_path / "containers" / "Dockerfile"
     dockerfile.parent.mkdir()
     write(dockerfile, "FROM scratch\n")
@@ -84,8 +84,9 @@ hot_reload = true
         idle_timeout=45,
         persistent=True,
         ssh=True,
-        hot_reload=True,
     )
+    # The old hot_reload key still loads, ignored, with a one-line warning.
+    assert capsys.readouterr().err.count("hot_reload is no longer supported") == 1
 
 
 def test_normalizes_machine_type(tmp_path):
@@ -196,8 +197,24 @@ def test_multiple_declared_apps_need_an_explicit_selection(tmp_path):
 
 
 def test_fingerprint_changes_with_resolved_settings(tmp_path):
-    one = Project(tmp_path, "demo", None, False, None, None, False, False, False)
-    two = Project(tmp_path, "demo", None, True, None, None, False, False, False)
+    one = Project(tmp_path, "demo", None, False, None, None, False, False)
+    two = Project(tmp_path, "demo", None, True, None, None, False, False)
 
     assert one.fingerprint() == one.fingerprint()
     assert one.fingerprint() != two.fingerprint()
+
+
+def test_fingerprint_matches_boxes_saved_before_hot_reload_was_removed():
+    # Hash from the CLI that still had hot_reload (always False for real boxes).
+    # If this changes, every existing project box fails `fal dev up`.
+    project = Project(Path("/repo"), "app.py::App", None, True, "L", 30, True, True)
+
+    assert project.fingerprint() == (
+        "e8f143ebb30175aad6681989bf426fbb268732057f4ec9b5234a978ada58940b"
+    )
+
+
+def test_box_token_location_matches_deployed_boxes():
+    # Boxes deployed before the rename still write and check these exact values.
+    assert config.BOX_TOKEN_FILE == "/tmp/devbox-hot-token"
+    assert config.BOX_TOKEN_HEADER == "X-Devbox-Hot-Token"

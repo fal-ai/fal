@@ -21,22 +21,11 @@ def test_box_app_loads_like_a_deploy(monkeypatch):
     assert app.min_concurrency == 0
     assert app.image.build_args == {"PYTHON_VERSION": "3.12", "FAL_SPEC": "fal==1.84.0"}
     assert "FROM nvidia/cuda" in app.image.dockerfile_str
-    assert "def main()" in module["HOT_SERVER_SOURCE"]
     assert "devbox-save" in module["SAVE_SCRIPT"]
     assert sorted(module["PROBE_FILES"]) == ["config.py", "probe.py", "signals.py"]
 
 
-def test_box_app_hot_dir_stays_under_work():
-    module = runpy.run_path(str(BOX_APP))
-
-    assert str(module["_hot_dir"]("/work/demo")) == "/work/demo"
-    with pytest.raises(ValueError):
-        module["_hot_dir"]("/work/../etc")
-    with pytest.raises(ValueError):
-        module["_hot_dir"]("/tmp")
-
-
-@pytest.mark.parametrize("script", ["devbox-save.sh", "devbox-hot.sh", "bashrc.sh"])
+@pytest.mark.parametrize("script", ["devbox-save.sh", "bashrc.sh"])
 def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
     import subprocess
 
@@ -50,9 +39,6 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
         LEASE="/data/w.lease",
         STAMP="/tmp/stamp",
         INTERVAL=15,
-        SERVER="/usr/local/lib/devbox-hot/hot_server.py",
-        PORT=7860,
-        RESTART_CODE=3,
         WORKSPACE="/data/devboxes/demo",
         CLAUDE_DIR="/data/c",
         WARNING_FILE="/tmp/w",
@@ -71,7 +57,6 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
     # Bash's own variables survive; the placeholders do not.
     assert ("$stamp" in text) == (script == "devbox-save.sh")
     assert "$WORK" not in text
-    assert "$PORT" not in text
 
 
 def test_sshd_config_carries_the_hosts_environment(monkeypatch, tmp_path):
@@ -85,23 +70,6 @@ def test_sshd_config_carries_the_hosts_environment(monkeypatch, tmp_path):
     assert '"CUDA_HOME=/usr/local/cuda"' in text
     assert "secret" not in text
     assert "$" not in text
-
-
-def test_box_app_write_files_skips_unchanged(tmp_path):
-    module = runpy.run_path(str(BOX_APP))
-    module["_hot_dir"].__globals__["LOCAL_WORK"] = tmp_path
-    project = tmp_path / "demo"
-    project.mkdir()
-    (project / "load.py").write_text("same")
-    before = (project / "load.py").stat().st_mtime_ns
-
-    files = {"load.py": "same", "infer.py": "new", "pkg/util.py": "x"}
-    result = module["_hot_write_files"]({"dir": str(project), "files": files})
-
-    assert sorted(result["written"]) == ["infer.py", "pkg/util.py"]
-    assert (project / "load.py").stat().st_mtime_ns == before
-    with pytest.raises(ValueError, match="outside"):
-        module["_hot_write_files"]({"dir": str(project), "files": {"../x": "y"}})
 
 
 def test_hold_script_never_shortens_a_longer_hold(tmp_path):

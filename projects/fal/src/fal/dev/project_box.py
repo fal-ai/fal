@@ -60,7 +60,6 @@ def selection(args) -> Project | None:
     unsupported = [
         option
         for option, enabled in (
-            ("hot_reload", project.hot_reload),
             (
                 "idle_timeout (workspace mode)",
                 project.idle_timeout is not None and not project.serve,

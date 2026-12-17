@@ -7,9 +7,7 @@ often. Polling never counts as activity for the idle watchdog (see the probe).
 
 from __future__ import annotations
 
-import contextlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -18,14 +16,12 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Callable
 
 import httpx
 
 from fal.dev import config
 from fal.dev.box import Box, BoxState
-from fal.dev.errors import DevError
 
 HOLD_HOURS = 1.0
 # The dash rings and warns when an idle box is this close to stopping itself.
@@ -46,8 +42,6 @@ def log_rows() -> int:
     return min(LOG_ROWS_MAX, max(LOG_LINES, shutil.get_terminal_size().lines))
 
 
-# Output images `fal dev hot run` saves next to the project, newest last.
-OUTPUT_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 # List price in USD per runner-hour by machine type, for the cost estimate shown
 # when this login cannot read usage. The SDK ships no price list and none is
 # invented here: a machine type missing from this table gets no estimate.
@@ -98,7 +92,6 @@ PROBE_KEYS: dict[str, set[str]] = {
     "admin_key_set": set(),
     "warnings": set(),
     "claude_running": set(),
-    "hot": {"running"},
     "activity": {
         "ssh_sessions",
         "gpu_busy",
@@ -291,16 +284,6 @@ def waits(snapshot: Snapshot) -> set[str]:
     found = set()
     if snapshot.state and snapshot.state.code == "starting":
         found.add("starting")
-    probe = snapshot.probe
-    # A probe that stopped answering is stale: do not animate its last answer.
-    fresh = "probe" not in snapshot.errors
-    if (
-        snapshot.runner_id
-        and probe
-        and fresh
-        and (probe.get("hot") or {}).get("restarting")
-    ):
-        found.add("hot-restart")
     return found
 
 
@@ -530,63 +513,6 @@ def hold(box: Box) -> str:
 def down(box: Box) -> str:
     box.down()
     return "stopped: /work saved, scaled to 0"
-
-
-def hot_restart(box: Box, runner_id: str) -> str:
-    # On the box, not through the app's /hot route: that would count as activity.
-    url = f"http://127.0.0.1:{config.HOT_PORT}/restart"
-    code, _ = box.run(runner_id, ["curl", "-fsS", "-X", "POST", "-d", "{}", url])
-    if code != 0:
-        raise DevError("is the hot server running?")
-    return "hot server restarting; the model reloads"
-
-
-def latest_output(box: Box, cwd: Path | None = None) -> Path | None:
-    """The newest image `fal dev hot run` saved, None if there is none.
-
-    Results come back over HTTP and are written on this machine, never on the
-    box: in hot-out/ of the folder the dash runs in, and of the project that
-    folder last used `fal dev hot` with.
-    """
-    from fal.dev import hot, state
-
-    cwd = cwd or Path.cwd()
-    folders = [cwd]
-    with contextlib.suppress(OSError):
-        project = state.load(cwd, box.host).get("hot_local")
-        if project:
-            folders.append(Path(project))
-    newest: tuple[float, Path] | None = None
-    for folder in folders:
-        try:
-            candidates = list((folder / hot.OUTPUT_DIR).iterdir())
-        except OSError:
-            continue
-        for path in candidates:
-            if path.suffix.lower() not in OUTPUT_SUFFIXES:
-                continue
-            try:
-                stamp = path.stat().st_mtime
-            except OSError:
-                continue
-            if newest is None or stamp > newest[0]:
-                newest = (stamp, path)
-    return newest[1] if newest else None
-
-
-def open_externally(path: Path) -> None:
-    """Open a file in the system's viewer, for terminals that cannot draw images."""
-    if sys.platform == "darwin":
-        command = ["open", str(path)]
-    elif sys.platform.startswith("win"):
-        os.startfile(path)  # type: ignore[attr-defined]
-        return
-    else:
-        command = ["xdg-open", str(path)]
-    try:
-        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as exc:
-        raise DevError(f"could not open {path.name}: {exc}") from exc
 
 
 def open_shell(box: Box, runner_id: str) -> None:

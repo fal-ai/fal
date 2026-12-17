@@ -51,13 +51,12 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
     assert names == [
         *("up", "shell", "login", "exec", "cp", "status", "list", "logs"),
         *("dash", "hold"),
-        *("view", "hot", "down", "destroy"),
+        *("view", "down", "destroy"),
         *("deploy", "ssh-config", "ssh-proxy"),
     ]
     for line in (
         "fal dev up ",
         "fal dev shell ",
-        "fal dev hot start ",
         "fal dev down ",
     ):
         assert line in text.split("Quick start")[1]
@@ -91,9 +90,6 @@ COMMANDS = [
     ["deploy"],
     ["hold"],
     ["cp"],
-    ["hot"],
-    ["hot", "start"],
-    ["hot", "sync"],
     ["view"],
     ["ssh-proxy"],
 ]

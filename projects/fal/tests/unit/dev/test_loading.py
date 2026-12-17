@@ -96,13 +96,13 @@ def test_panel_body_shows_status_elapsed_and_typical_time():
     assert "waiting for a runner: requested  1m04s  typically ~1m40s" in text
 
 
-def test_hot_restart_body_has_the_headline_and_model_load():
-    headline, expected = loading.STATES["hot-restart"]
+def test_panel_body_has_the_headline_and_status():
+    headline, expected = loading.STATES["weights"]
     text = _text(
         loading.dust_panel_body(9, "model load", expected=expected, headline=headline)
     )
     lines = text.splitlines()
-    assert lines[0].strip() == "restarting the hot server: loading weights"
+    assert lines[0].strip() == "loading the model"
     assert "model load  9s  typically ~35s" in text
 
 
@@ -155,7 +155,7 @@ def test_plain_mode_prints_status_changes():
 
 
 def test_plain_and_narrow_modes_keep_the_headline():
-    headline = "restarting the hot server: loading weights"
+    headline = "loading the model"
     out = io.StringIO()
     with Loading("model load", headline=headline, stream=out, animate=False) as wait:
         assert headline in _text(wait.renderable(59, 40), width=59)

@@ -58,8 +58,6 @@ KEY_HINTS = [
     ("s", "shell", True),
     ("h", f"hold {HOLD_HOURS:g}h", True),
     ("d", "down", False),
-    ("r", "hot restart", True),
-    ("o", "open output", False),
     ("q", "quit", False),
 ]
 FOOTER_LINES = 3
@@ -77,7 +75,7 @@ NOISE_PREFIXES = ("Skipping authentication for /Isolate/",)
 # What the box's watchdog counts as activity (also in `fal dev dash --help`).
 IDLE_RESETS = (
     "terminal input, SSH or editor clients, GPU use of "
-    f"{config.GPU_BUSY_PCT:g}% or more, Claude sessions, /hot requests, holds"
+    f"{config.GPU_BUSY_PCT:g}% or more, Claude sessions, holds"
 )
 NOT_RUNNING_HINTS = {
     "stopped": "The box is stopped. Start it with `fal dev up`.",
@@ -343,19 +341,6 @@ def booting_panel(snapshot: Snapshot, now: float, animate: bool) -> RenderableTy
         waited, f"{label}: {phase}", expected=expected, animate=animate
     )
     return _panel(body, "Runner")
-
-
-def hot_restart_panel(snapshot: Snapshot, now: float, animate: bool) -> RenderableType:
-    """The hot server reloading its weights: what a restart waits on."""
-    headline, expected = loading.STATES["hot-restart"]
-    body = loading.dust_panel_body(
-        _waited(snapshot, "hot-restart", now),
-        "model load",
-        expected=expected,
-        headline=headline,
-        animate=animate,
-    )
-    return _panel(body, "Hot server")
 
 
 def sparkline(values: list[float], width: int = SPARK_WIDTH) -> Text:
@@ -629,48 +614,12 @@ def connections_panel(probe: dict, box_now: float) -> RenderableType:
         ("ssh", Text(f"{ssh} attached", style=SUCCESS if ssh else MUTED)),
         ("claude remote", claude_text),
     ]
-    if not probe["hot"]["running"]:
-        rows.append(("hot reload", Text("not running", style=MUTED)))
     # Names only; an older box's probe has no such key.
     user_env = probe.get("user_env") or {}
     for label, key in (("secrets", "secrets"), ("env vars", "env")):
         if names := user_env.get(key):
             rows.append((label, Text(", ".join(names))))
     return _panel(_kv(rows), "Connections")
-
-
-def hot_panel(probe: dict, box_now: float) -> RenderableType | None:
-    """The hot server while it runs: its state, last reload, last request, error."""
-    hot = probe["hot"]
-    if not hot["running"]:
-        return None
-    if hot.get("restarting"):
-        state = Text.styled(f"restarting ({hot['restarting']})", style=WARNING)
-    elif not hot["reachable"]:
-        state = Text.styled("starting / not answering", style=WARNING)
-    elif hot.get("ready"):
-        state = Text.styled("ready", style=SUCCESS)
-    else:
-        state = Text.styled("loading model", style=WARNING)
-    version = Text(
-        f" {get_inline_separator_icon()} code v{hot.get('code_version', '-')}",
-        style=MUTED,
-    )
-    rows: list[tuple[str, RenderableType | str]] = [("state", state + version)]
-    if reload := hot.get("last_reload"):
-        ok = "" if reload["ok"] else "  (import failed)"
-        when = f", {ago(reload['at'], box_now)}" if reload.get("at") else ""
-        rows.append(
-            (
-                "last reload",
-                f"{', '.join(reload['files'])} in {reload['ms']} ms{when}{ok}",
-            )
-        )
-    if infer := hot.get("last_infer"):
-        rows.append(("last infer", f"{infer['ms']} ms, {ago(infer['at'], box_now)}"))
-    if hot.get("error"):
-        rows.append(("last error", Text(hot["error"], style=ERROR)))
-    return _panel(_kv(rows), "Hot reload")
 
 
 def work_panel(probe: dict, box_now: float) -> RenderableType:
@@ -859,17 +808,13 @@ def body(
         view = idle_view(probe, _box_clock(snapshot, now))
         if banner := watchdog_banner(probe, view):
             parts.append(banner)
-        if "hot-restart" in snapshot.since:
-            parts.append(hot_restart_panel(snapshot, now, animate))
         box_now = _box_clock(snapshot, now)
-        optional = [hot_panel(probe, box_now)]
         gpu = gpu_panel(probe, snapshot.history)
         system = system_panel(probe, snapshot.history)
         panels = [
             *([gpu] if gpu else []),
             *([system] if system else []),
             idle_panel(snapshot, probe, view, now),
-            *[panel for panel in optional if panel],
             # /work before Connections: it is what `d` acts on.
             work_panel(probe, box_now),
             connections_panel(probe, box_now),

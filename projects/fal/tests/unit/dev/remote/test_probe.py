@@ -1,33 +1,9 @@
 import json
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 from fal.dev import config
 from fal.dev.box import REMOTE
-
-
-def test_probe_survives_a_whitespace_only_hot_error(monkeypatch):
-    import importlib
-
-    monkeypatch.syspath_prepend(str(REMOTE))
-    monkeypatch.syspath_prepend(str(Path(config.__file__).parent))
-    probe = importlib.import_module("probe")
-    monkeypatch.setattr(probe.signals, "tmux_session", lambda name: True)
-
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def read(self):
-            return b'{"error": "  \\n "}'
-
-    monkeypatch.setattr(probe.urllib.request, "urlopen", lambda *a, **k: Response())
-
-    assert probe._hot()["error"] == ""
 
 
 def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
@@ -49,7 +25,7 @@ def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
     ).stdout
 
     probe = parse_probe(output)
-    assert probe.keys() >= {"gpus", "activity", "work", "hot"}
+    assert probe.keys() >= {"gpus", "activity", "work"}
     # Optional readings: present on this box's probe, never required by the dash.
     assert "disks" in probe and "processes" in probe["system"]
 
@@ -62,6 +38,7 @@ def test_a_file_with_an_old_mtime_but_a_new_ctime_counts_as_unsaved(
     import time
 
     monkeypatch.syspath_prepend(str(REMOTE))
+    monkeypatch.syspath_prepend(str(Path(config.__file__).parent))
     probe = importlib.import_module("probe")
     work = tmp_path / "work"
     work.mkdir()
@@ -380,20 +357,6 @@ def test_a_failing_disk_reading_does_not_fail_the_probe(monkeypatch):
 
     monkeypatch.setattr(probe.signals, "disks", boom)
     assert probe._disks() is None
-
-
-def test_a_reload_records_when_it_happened(tmp_path):
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "hot_server_under_test", REMOTE / "hot_server.py"
-    )
-    hot_server = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hot_server)
-    (tmp_path / "infer.py").write_text("def infer(state): return 1\n")
-    project = hot_server.Project(tmp_path)
-    project._reload_code(["infer.py"])
-    assert abs(project.last_reload["at"] - time.time()) < 5
 
 
 def test_system_reads_a_cgroup_v1_container(monkeypatch, tmp_path):
