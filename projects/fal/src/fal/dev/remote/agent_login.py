@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import threading
 import time
@@ -80,7 +81,12 @@ def caller_allowed(
     `sessions` is off on team boxes: any team member's sign-in reaches the
     app, but only team admins may run code on it, and Remote Control does.
     """
-    if token and given_token and hmac.compare_digest(given_token, token):
+    # Bytes: compare_digest raises TypeError on a non-ASCII str header.
+    if (
+        token
+        and given_token
+        and hmac.compare_digest(given_token.encode(), token.encode())
+    ):
         return True
     return sessions and SESSION_METHOD.fullmatch(method) is not None
 
@@ -137,6 +143,9 @@ class ClaudeLogin:
         # supervisor polls too and must not clear it before the client reads it.
         self.last_error: str | None = None
         self.server_started: float | None = None
+        # When a login last asked for a Remote Control restart: until the server
+        # restarts after it, the old session's link is not the new login's.
+        self.login_at: float | None = None
         self._status: tuple[float, bool] | None = None
 
     # -- the agent ---------------------------------------------------------
@@ -163,23 +172,81 @@ class ClaudeLogin:
         return result
 
     # -- tmux --------------------------------------------------------------
+    # Targets are exact ("=name"): a bare name also matches a session it
+    # prefixes, such as a user's own "claude-work".
     def has_session(self, name: str) -> bool:
-        return self.run(["tmux", "has-session", "-t", name], timeout=5)[0] == 0
+        return self.run(["tmux", "has-session", "-t", f"={name}"], timeout=5)[0] == 0
 
     def pane(self, name: str) -> str:
         code, out = self.run(
-            ["tmux", "capture-pane", "-p", "-J", "-t", name], timeout=5
+            ["tmux", "capture-pane", "-p", "-J", "-t", f"={name}:"], timeout=5
         )
         return out if code == 0 else ""
 
     def keys(self, name: str, *keys: str, literal: bool = False) -> bool:
         # `--`: a code may start with "-".
         flag = ["-l", "--"] if literal else []
-        code, _ = self.run(["tmux", "send-keys", "-t", name, *flag, *keys], timeout=5)
+        code, _ = self.run(
+            ["tmux", "send-keys", "-t", f"={name}:", *flag, *keys], timeout=5
+        )
         return code == 0
 
     def kill(self, name: str) -> None:
-        self.run(["tmux", "kill-session", "-t", name], timeout=5)
+        self.run(["tmux", "kill-session", "-t", f"={name}"], timeout=5)
+
+    def kill_tree(self, name: str) -> None:
+        """Kill the session and every process under its panes.
+
+        Killing only the tmux session orphans claude, which would keep the box
+        listed under the old account.
+        """
+        code, out = self.run(
+            ["tmux", "list-panes", "-s", "-t", f"={name}:", "-F", "#{pane_pid}"],
+            timeout=5,
+        )
+        roots = {int(p) for p in out.split() if p.isdigit()} if code == 0 else set()
+        # Stop the tree before killing it: a stopped process cannot fork, and a
+        # killed parent's children are reparented out of reach of the walk.
+        stopped: set[int] = set()
+        for _ in range(5):
+            children: dict[int, list[int]] = {}
+            for pid, ppid in self._parents().items():
+                children.setdefault(ppid, []).append(pid)
+            tree, queue = set(), list(roots | stopped)
+            while queue:
+                pid = queue.pop()
+                if pid not in tree:
+                    tree.add(pid)
+                    queue.extend(children.get(pid, []))
+            new = tree - stopped
+            if not new:
+                break
+            for pid in new:
+                self._signal(pid, signal.SIGSTOP)
+            stopped |= new
+        for pid in stopped:
+            self._signal(pid, signal.SIGKILL)
+        self.kill(name)
+
+    @staticmethod
+    def _parents() -> dict[int, int]:
+        """Each process's parent, read from /proc: the box image need not have ps."""
+        parents = {}
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                # The command name may hold spaces; the fields after its ")" do not.
+                fields = stat.read_text().rpartition(")")[2].split()
+                parents[int(stat.parent.name)] = int(fields[1])
+            except (OSError, ValueError, IndexError):
+                continue
+        return parents
+
+    @staticmethod
+    def _signal(pid: int, sig: int) -> None:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
 
     # -- Remote Control ----------------------------------------------------
     def answer_prompts(self) -> None:
@@ -321,6 +388,7 @@ class ClaudeLogin:
                     "Sign-in finished, but Claude Code still is not signed in. "
                     "Try again."
                 )
+            self.login_at = self.clock()
             self.on_signed_in()
         if self.last_error:
             return self._error(self.last_error)
@@ -335,7 +403,10 @@ class ClaudeLogin:
         up = self.server_started is not None and (
             self.clock() - self.server_started > CONNECTED_AFTER_SECONDS
         )
-        if link or up:
+        restarting = self.login_at is not None and (
+            self.server_started is None or self.server_started < self.login_at
+        )
+        if (link or up) and not restarting:
             return {
                 **info,
                 "state": "connected",

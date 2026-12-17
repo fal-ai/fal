@@ -479,7 +479,8 @@ def gpu_busy(readings, threshold):
 def tmux_session(name):
     try:
         result = subprocess.run(
-            ["tmux", "has-session", "-t", name],
+            # Exact: a bare name also matches a session it prefixes.
+            ["tmux", "has-session", "-t", f"={name}"],
             capture_output=True,
             timeout=5,
             check=False,

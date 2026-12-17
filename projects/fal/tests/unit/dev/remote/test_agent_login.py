@@ -31,7 +31,13 @@ class FakeBox:
             assert agent_login.TOKEN_ENV not in (env or {})
             return 0, json.dumps(self.auth)
         verb, rest = argv[1], argv[2:]
-        name = rest[rest.index("-t") + 1] if "-t" in rest else None
+        target = rest[rest.index("-t") + 1] if "-t" in rest else None
+        name = None
+        if target is not None:
+            # Only exact targets ("=name" or "=name:") are accepted: a bare
+            # name would also match a session it prefixes.
+            assert target.startswith("="), target
+            name = target[1:].removesuffix(":")
         if verb == "has-session":
             return (0 if name in self.panes else 1), ""
         if verb == "capture-pane":
@@ -95,7 +101,7 @@ def test_a_good_code_signs_in_and_restarts_remote_control(box, tmp_path):
         "tmux",
         "send-keys",
         "-t",
-        LOGIN_SESSION,
+        f"={LOGIN_SESSION}:",
         "-l",
         "--",
         "abc-123#state",
@@ -206,7 +212,7 @@ def test_remote_controls_first_run_question_is_answered(box, tmp_path):
 
     login.answer_prompts()
 
-    assert ["tmux", "send-keys", "-t", "claude", "y", "Enter"] in box.calls
+    assert ["tmux", "send-keys", "-t", "=claude:", "y", "Enter"] in box.calls
 
 
 @pytest.mark.parametrize(
@@ -327,3 +333,73 @@ def test_trust_folder_leaves_a_broken_config_alone(tmp_path):
     agent_login.trust_folder(tmp_path, "/work/fal-devbox")
 
     assert (tmp_path / ".claude.json").read_text() == "{nope"
+
+
+def test_a_non_ascii_token_header_is_refused_not_an_error():
+    assert not agent_login.caller_allowed("key=abc", "tökén", "box-token")
+
+
+def test_the_api_key_403_points_to_the_cli(monkeypatch):
+    monkeypatch.setenv(config.ENV_NAME, "demo")
+    monkeypatch.setenv(config.ENV_CLAUDE, "1")
+    monkeypatch.setenv(config.ENV_TEAM_BOX, "1")
+    monkeypatch.setenv(config.ENV_MACHINE_TYPE, "GPU-B200")
+    monkeypatch.setenv(config.ENV_PYTHON_VERSION, "3.12")
+    monkeypatch.setenv(config.ENV_FAL_SPEC, "fal==1.84.0")
+    module = runpy.run_path(str(BOX_APP))
+    request = MagicMock()
+    request.headers = {"X-Fal-Authorization-Method": "workos=user_1"}
+
+    response = asyncio.run(
+        module["DevBox"].agent(MagicMock(), "claude", "state", request)
+    )
+
+    assert "API key" in json.loads(response.body)["error"]
+
+
+def test_a_forced_restart_is_not_connected_until_the_new_server_is_up(box, tmp_path):
+    box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
+    login = make(box, tmp_path)
+    box.panes["claude"] = "Continue at https://claude.ai/code/session_old\n"
+    login.server_started = box.now - 600
+    login.login_at = box.now  # a new login asked for a restart
+
+    assert login.state()["state"] == "signed_in"
+    login.server_started = box.now + 1  # the supervisor started the new one
+    login._status = None
+    assert login.state()["state"] == "connected"
+
+
+def test_killing_the_server_also_kills_claude_under_the_pane(
+    box, tmp_path, monkeypatch
+):
+    signals = []
+    monkeypatch.setattr(
+        agent_login.os, "kill", lambda pid, sig: signals.append((pid, sig))
+    )
+    # 103 is forked under 102 between the first look and the stop.
+    snapshots = [
+        {100: 1, 101: 100, 102: 101, 200: 1},
+        {100: 1, 101: 100, 102: 101, 103: 102, 200: 1},
+    ]
+
+    def run(argv, timeout=30, env=None):
+        box.calls.append(argv)
+        return 0, "100\n" if argv[1] == "list-panes" else ""
+
+    login = make(box, tmp_path)
+    login.run = run
+    login._parents = lambda: snapshots[0] if len(snapshots) == 1 else snapshots.pop(0)
+    login.kill_tree("claude")
+
+    killed = sorted(pid for pid, sig in signals if sig == agent_login.signal.SIGKILL)
+    assert killed == [100, 101, 102, 103]
+    assert ["tmux", "kill-session", "-t", "=claude"] in box.calls
+
+
+def test_parents_reads_proc_without_ps():
+    parents = agent_login.ClaudeLogin._parents()
+
+    if not agent_login.Path("/proc").is_dir():
+        pytest.skip("no /proc here")
+    assert parents.get(agent_login.os.getpid()) == agent_login.os.getppid()

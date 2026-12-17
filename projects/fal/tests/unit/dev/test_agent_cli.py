@@ -84,13 +84,14 @@ def test_a_malformed_code_is_asked_for_again():
     assert len(said) == 1
 
 
-def test_a_stopped_box_is_reported_without_waking_it(monkeypatch):
+@pytest.mark.parametrize("status", [True, False])
+def test_a_stopped_box_is_reported_without_waking_it(monkeypatch, status):
     class Args:
-        status = True
         force = False
         json = True
         agent = "claude"
 
+    Args.status = status
     seen = []
 
     class Box:
@@ -107,8 +108,9 @@ def test_a_stopped_box_is_reported_without_waking_it(monkeypatch):
         cli_agent.cmd_login(Args())
 
     assert agent.calls == []
-    # A box that requests woke at min_concurrency 0 answers, so it is not refused.
-    assert seen == [False]
+    # A sign-in refuses an unarmed box, which would be reaped mid sign-in;
+    # --status only reads, so it accepts one.
+    assert seen == [not status]
 
 
 def test_a_team_box_woken_at_min_concurrency_0_gets_its_token(monkeypatch):
@@ -130,3 +132,57 @@ def test_a_team_box_woken_at_min_concurrency_0_gets_its_token(monkeypatch):
 
     assert (status, info["state"]) == (200, "signed_out")
     box.require_runner.assert_called_once_with(armed=False)
+
+
+class ScriptedAgent:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls = []
+        self.payloads = []
+
+    def call(self, action, payload=None, timeout=90):
+        self.calls.append(action)
+        self.payloads.append(payload)
+        return 200, self.answers.pop(0)
+
+
+class LoginArgs:
+    status = False
+    force = False
+    json = False
+    agent = "claude"
+
+
+def test_a_failed_last_sign_in_does_not_block_the_next(monkeypatch):
+    said = []
+    agent = ScriptedAgent(
+        [
+            {"state": "error", "message": "Claude did not accept the code."},
+            {"state": "waiting_for_code", "url": "https://example.test/a"},
+            {"state": "connected", "link": "https://claude.ai/code"},
+        ]
+    )
+    monkeypatch.setattr(cli_agent, "AgentBox", lambda box, name: agent)
+    monkeypatch.setattr(cli_agent, "get_box", lambda args: MagicMock())
+    err = type("E", (), {"print": lambda self, m: said.append(m)})()
+    monkeypatch.setattr(cli_agent, "err_console", lambda args: err)
+    monkeypatch.setattr("builtins.input", lambda prompt: "code")
+    monkeypatch.setattr("builtins.print", lambda *a, **k: None)
+
+    cli_agent.cmd_login(LoginArgs())
+
+    assert agent.calls == ["state", "start", "code"]
+    assert any("did not accept" in m for m in said)
+
+
+def test_an_empty_or_spaced_code_is_asked_for_again_not_sent_empty():
+    agent = ScriptedAgent([{"state": "verifying"}])
+    err = type("E", (), {"print": lambda self, m: None})()
+    codes = iter(["", "ab cd\n"])
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda prompt: next(codes))
+        info = cli_agent._ask_for_code(agent, err)
+
+    assert info["state"] == "verifying"
+    assert agent.payloads == [{"code": "abcd"}]
