@@ -13,6 +13,7 @@ Subpackages
    fal.console
    fal.distributed
    fal.exceptions
+   fal.experimental
    fal.logging
    fal.toolkit
    fal.wma

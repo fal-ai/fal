@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>fal.experimental package &#8212; fal_sdk  documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=686e5160" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <script src="_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="_static/doctools.js?v=9bcbadda"></script>
+    <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="fal.logging package" href="fal.logging.html" />
+    <link rel="prev" title="fal.exceptions package" href="fal.exceptions.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="fal-experimental-package">
+<h1>fal.experimental package<a class="headerlink" href="#fal-experimental-package" title="Link to this heading">¶</a></h1>
+<section id="module-fal.experimental">
+<span id="module-contents"></span><h2>Module contents<a class="headerlink" href="#module-fal.experimental" title="Link to this heading">¶</a></h2>
+<p>Experimental fal APIs.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Everything here is <strong>experimental</strong>: it may change or be removed in a minor
+release. Import it explicitly (<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">fal.experimental</span></code>); it is
+deliberately not part of the top-level <code class="docutils literal notranslate"><span class="pre">fal</span></code> namespace.</p>
+</div>
+<dl class="py class">
+<dt class="sig sig-object py" id="fal.experimental.RestoreOutcome">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">fal.experimental.</span></span><span class="sig-name descname"><span class="pre">RestoreOutcome</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">module</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">qualname</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">boundary</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fal.experimental.RestoreOutcome" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Enum</span></code></p>
+<p>How a runner came out of a <cite>restore()</cite> call.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="fal.experimental.RestoreOutcome.RESTORED">
+<span class="sig-name descname"><span class="pre">RESTORED</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'restore'</span></em><a class="headerlink" href="#fal.experimental.RestoreOutcome.RESTORED" title="Link to this definition">¶</a></dt>
+<dd><p>This process is a new replica started from the snapshot.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="fal.experimental.RestoreOutcome.SAVED">
+<span class="sig-name descname"><span class="pre">SAVED</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'resume'</span></em><a class="headerlink" href="#fal.experimental.RestoreOutcome.SAVED" title="Link to this definition">¶</a></dt>
+<dd><p>This process saved the snapshot and kept running.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="fal.experimental.RestoreOutcome.SKIPPED">
+<span class="sig-name descname"><span class="pre">SKIPPED</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'skipped'</span></em><a class="headerlink" href="#fal.experimental.RestoreOutcome.SKIPPED" title="Link to this definition">¶</a></dt>
+<dd><p>Nothing was saved or restored; this runner continues cold.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="fal.experimental.restore">
+<span class="sig-prename descclassname"><span class="pre">fal.experimental.</span></span><span class="sig-name descname"><span class="pre">restore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">300</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fal.experimental.restore" title="Link to this definition">¶</a></dt>
+<dd><p>Snapshot this runner so later runners of the same revision restore from it.</p>
+<p>Import it by name at module level (<cite>from fal.experimental import
+restore</cite>); referring to <cite>fal.experimental</cite> inside an app method ships the
+whole SDK with the app.</p>
+<p>Call it from <cite>setup()</cite> once the state worth keeping is built. Code after
+the call runs in every runner, including restored ones, which start with
+the saving runner’s random state, clocks and open connections. Reseed
+from fresh entropy and reopen connections there; doing so on every
+outcome is simplest.</p>
+<p>Snapshots are kept per app revision, region and CPU model, so a runner
+elsewhere boots cold and saves its own. Raise <cite>timeout</cite> for snapshots of
+many GPUs or very large memory.</p>
+<p>Never raises: when there is no snapshot runtime (<cite>fal run</cite>, a local
+process), a snapshot already exists, or the runtime cannot take one
+within <cite>timeout</cite> seconds, this returns <cite>RestoreOutcome.SKIPPED</cite>, logs the
+reason to stderr, and the runner continues cold.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#fal.experimental.RestoreOutcome" title="fal.experimental._restore.RestoreOutcome"><code class="xref py py-class docutils literal notranslate"><span class="pre">RestoreOutcome</span></code></a></span></p>
+</dd>
+</dl>
+</dd></dl>
+
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">fal_sdk</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="modules.html">fal</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="fal.html">fal package</a></li>
+</ul>
+</li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+  <li><a href="modules.html">fal</a><ul>
+  <li><a href="fal.html">fal package</a><ul>
+      <li>Previous: <a href="fal.exceptions.html" title="previous chapter">fal.exceptions package</a></li>
+      <li>Next: <a href="fal.logging.html" title="next chapter">fal.logging package</a></li>
+  </ul></li>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2024, FAL Team.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 8.1.3</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/fal.experimental.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
