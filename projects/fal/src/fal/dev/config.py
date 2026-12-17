@@ -50,10 +50,15 @@ ENV_OWNER = "FAL_DEV_OWNER"
 SECRETS_ANNOTATION = "devbox_secrets"
 
 
+# Asks the server to treat the box as a sandbox: it assigns the reserved
+# `_fal-type:sandbox` tag (the dashboard's Sandboxes list) to such private apps.
+REQUESTED_APP_TYPE = "sandbox"
+
+
 def box_annotations(owner: str, secrets: list[str] | None = None) -> dict[str, str]:
     # Annotations are client-writable. Only the controller can grant a
     # protected type and the associated scheduling policy.
-    annotations = {OWNER_ANNOTATION: owner, "requested_app_type": "devbox"}
+    annotations = {OWNER_ANNOTATION: owner, "requested_app_type": REQUESTED_APP_TYPE}
     if secrets:
         annotations[SECRETS_ANNOTATION] = ",".join(secrets)
     return annotations

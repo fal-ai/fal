@@ -168,7 +168,7 @@ def test_deploy_stamps_the_owner_and_take_over_proceeds():
     kwargs = box.client.deploy.call_args.kwargs
     assert kwargs["annotations"] == {
         config.OWNER_ANNOTATION: "me",
-        "requested_app_type": "devbox",
+        "requested_app_type": "sandbox",
     }
     assert box.known_owner == "me"
 
