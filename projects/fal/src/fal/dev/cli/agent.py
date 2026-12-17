@@ -15,6 +15,7 @@ CONNECT_TIMEOUT = 120
 # Steps on the way to connected: the code is being checked, or Remote Control is
 # restarting.
 WAITING_STATES = ("verifying", "signed_in")
+CODE_ATTEMPTS = 3
 
 
 def _check(status: int, info: dict) -> dict:
@@ -47,16 +48,27 @@ def cmd_login(args):
         err.print("Open this link on any device and sign in:")
         # Plain print: the URL must not wrap or pick up markup.
         print(info["url"], flush=True)
+        info = _ask_for_code(agent, err)
+    info = _wait_connected(agent, info)
+    if args.json:
+        return emit_json(args, info)
+    err.print(_line(info))
+
+
+def _ask_for_code(agent: AgentBox, err) -> dict:
+    """Claude asks again when a code is malformed, so ask again too."""
+    for _ in range(CODE_ATTEMPTS):
         try:
             code = input("Paste the code it shows: ").strip()
         except (KeyboardInterrupt, EOFError):
             agent.call("cancel")
             raise
         info = _check(*agent.call("code", {"code": code}))
-    info = _wait_connected(agent, info)
-    if args.json:
-        return emit_json(args, info)
-    err.print(_line(info))
+        if info.get("state") != "waiting_for_code":
+            return info
+        err.print(escape(info.get("message") or "That code was not accepted."))
+    agent.call("cancel")
+    raise DevError("no accepted code; run `fal dev login claude` again")
 
 
 def _line(info: dict) -> str:

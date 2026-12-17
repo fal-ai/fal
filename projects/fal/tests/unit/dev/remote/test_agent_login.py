@@ -116,6 +116,43 @@ def test_a_rejected_code_is_an_error_with_the_reason(box, tmp_path):
     assert "invalid code" in info["message"]
 
 
+def test_a_malformed_code_goes_back_to_waiting_with_claudes_message(box, tmp_path):
+    login = make(box, tmp_path)
+    login.start()
+
+    def run(argv, timeout=30, env=None):
+        if argv[1] == "send-keys" and argv[-1] == "Enter":
+            box.panes[LOGIN_SESSION] += (
+                " half-a-code\nThat doesn't look like the full code.\n"
+                "Paste code here if prompted >"
+            )
+        return FakeBox.run(box, argv, timeout, env)
+
+    login.run = run
+    info = login.submit("half-a-code")
+
+    assert info["state"] == "waiting_for_code"
+    assert info["url"] == URL
+    assert info["message"] == "That doesn't look like the full code."
+    assert LOGIN_SESSION in box.panes  # the same sign-in still takes a code
+
+
+def test_a_silent_re_prompt_never_reports_the_code_as_the_message(box, tmp_path):
+    login = make(box, tmp_path)
+    login.start()
+
+    def run(argv, timeout=30, env=None):
+        if argv[1] == "send-keys" and argv[-1] == "Enter":
+            box.panes[LOGIN_SESSION] += " secret-ish\nPaste code here if prompted >"
+        return FakeBox.run(box, argv, timeout, env)
+
+    login.run = run
+    info = login.submit("secret-ish")
+
+    assert info["state"] == "waiting_for_code"
+    assert "secret-ish" not in (info["message"] or "")
+
+
 def test_a_failure_seen_first_by_the_supervisor_still_reaches_the_client(box, tmp_path):
     login = make(box, tmp_path)
     login.start()
