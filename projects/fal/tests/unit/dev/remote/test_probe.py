@@ -28,6 +28,8 @@ def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
     assert probe.keys() >= {"gpus", "activity", "work"}
     # Optional readings: present on this box's probe, never required by the dash.
     assert "disks" in probe and "processes" in probe["system"]
+    # CLIs from before hot reload was removed require this exact field.
+    assert probe["hot"] == {"running": False}
 
 
 def test_a_file_with_an_old_mtime_but_a_new_ctime_counts_as_unsaved(

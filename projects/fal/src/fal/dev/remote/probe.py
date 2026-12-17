@@ -178,6 +178,10 @@ def probe(workspace, check_dirty):
         "warnings": warnings,
         "claude_running": signals.tmux_session(config.CLAUDE_TMUX_SESSION),
         "work": _work(workspace, check_dirty),
+        # Older CLIs reject a probe without hot.running and then skip the
+        # busy-GPU warning before `fal dev down`; hot reload is gone, so it is
+        # always off.
+        "hot": {"running": False},
     }
 
 
