@@ -1,4 +1,4 @@
-"""A framed step checklist for `fal dev up`: what will run, what is done, how long.
+"""A framed step checklist for `fal sandbox up`: what will run, what is done, how long.
 
 Each step goes pending, active, then done or failed, and shows its elapsed time.
 The active step carries the glitch dust of `fal.dev.loading`, with the typical
@@ -7,7 +7,7 @@ Deploy logs are captured rather than streamed: the last lines are kept for a
 failure (all of them with `verbose`).
 
 Without a TTY, with ``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or
-``FAL_DEV_NO_ANIMATION=1`` (the switches of `loading.animation_enabled`), the
+``FAL_SANDBOX_NO_ANIMATION=1`` (the switches of `loading.animation_enabled`), the
 same steps print as plain lines.
 
 rich is imported only when something is drawn.

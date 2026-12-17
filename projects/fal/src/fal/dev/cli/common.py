@@ -1,16 +1,15 @@
-"""What every `fal dev` command needs to find its box."""
+"""What every `fal sandbox` command needs to find its box."""
 
 from __future__ import annotations
 
 import contextlib
 import getpass
 import json
-import os
 import re
 from pathlib import Path
 from typing import Sequence
 
-from fal.dev import config, state
+from fal.dev import config, envvars, state
 from fal.dev.box import Box, log
 from fal.dev.cli.parser import box_name
 from fal.dev.errors import EXIT_USAGE, DevError
@@ -20,7 +19,7 @@ from fal.dev.team import announce, resolve_account
 def err_console(args):
     """Where status chatter goes: stderr, so stdout keeps only data.
 
-    `fal dev` sets `args.err` when a command runs; without it, the console.
+    `fal sandbox` sets `args.err` when a command runs; without it, the console.
     """
     return getattr(args, "err", None) or args.console
 
@@ -33,7 +32,7 @@ def emit_json(args, data) -> None:
 def usage_error(args, message: str, fixes: Sequence[tuple[str, str]] = ()) -> DevError:
     """A usage mistake the parser could not see, with the command's own usage.
 
-    Raise the result: `raise usage_error(args, "...", [("fal dev hold 4", "...")])`.
+    Raise the result: `raise usage_error(args, "...", [("fal sandbox hold 4", "...")])`.
     """
     from fal.cli.parser import _find_parser
 
@@ -53,8 +52,8 @@ def usage_error(args, message: str, fixes: Sequence[tuple[str, str]] = ()) -> De
 
 
 def default_name() -> str:
-    if os.environ.get(config.ENV_DEFAULT_NAME):
-        return os.environ[config.ENV_DEFAULT_NAME]
+    if name := envvars.get(config.ENV_DEFAULT_NAME):
+        return name
     return re.sub(r"[^a-z0-9-]+", "-", getpass.getuser().lower()).strip("-")[:40]
 
 
@@ -67,7 +66,7 @@ def remembered_name(args) -> str | None:
 
 
 def resolve_name(args) -> str:
-    """--name, else the box this folder last used, else $FAL_DEV_NAME or your username.
+    """--name, else this folder's last box, else $FAL_SANDBOX_NAME or your username.
 
     Nothing is remembered here: a name is only remembered once the box exists
     (see `get_box` and `remember_name`), so a typo cannot stick to the folder.
@@ -117,6 +116,6 @@ def note_new_box(args, box: Box) -> None:
         "remembered for this folder" if remembered_name(args) else "your default name"
     )
     log(
-        f"no box named {box.name} exists yet ({source}); creating it. "
+        f"no sandbox named {box.name} exists yet ({source}); creating it. "
         "Press Ctrl-C and pass --name to pick another."
     )

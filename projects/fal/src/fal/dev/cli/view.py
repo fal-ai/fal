@@ -1,4 +1,4 @@
-"""`fal dev view`: show image and video files or URLs inline in the terminal."""
+"""`fal sandbox view`: show image and video files or URLs inline in the terminal."""
 
 from __future__ import annotations
 

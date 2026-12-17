@@ -77,11 +77,11 @@ def test_detect_not_a_tty_prints_paths_only():
 
 
 def test_detect_env_override():
-    env = {"TERM_PROGRAM": "iTerm.app", "FAL_DEV_PREVIEW": "kitty"}
+    env = {"TERM_PROGRAM": "iTerm.app", "FAL_SANDBOX_PREVIEW": "kitty"}
     assert _detect(env).protocol == "kitty"
     # Forcing works when piped too, so captures can record the bytes.
     assert _detect(env, tty=False).protocol == "kitty"
-    env["FAL_DEV_PREVIEW"] = "off"
+    env["FAL_SANDBOX_PREVIEW"] = "off"
     assert _detect(env).protocol == OFF
 
 
@@ -153,7 +153,7 @@ def test_max_rows_override():
     term = Terminal("kitty", rows=50)
     assert term_media.max_rows_for(term, env={}) == 45
     assert term_media.max_rows_for(term, 2, env={}) == 22
-    assert term_media.max_rows_for(term, env={"FAL_DEV_PREVIEW_ROWS": "12"}) == 11
+    assert term_media.max_rows_for(term, env={"FAL_SANDBOX_PREVIEW_ROWS": "12"}) == 11
 
 
 # ------------------------------------------------------------- encoders
@@ -371,7 +371,7 @@ def test_fetch_url_size_cap(tmp_path, monkeypatch):
 
 def test_max_bytes_env():
     assert preview.max_bytes({}) == preview.DEFAULT_MAX_BYTES
-    assert preview.max_bytes({"FAL_DEV_PREVIEW_MAX_MB": "1.5"}) == 1572864
+    assert preview.max_bytes({"FAL_SANDBOX_PREVIEW_MAX_MB": "1.5"}) == 1572864
 
 
 def _png_bytes(w=8, h=4):
@@ -382,7 +382,7 @@ def _png_bytes(w=8, h=4):
 
 def test_show_app_result_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(preview, "MEDIA_DIR", tmp_path)
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "blocks")
     preview.configure(type("A", (), {"preview": None, "play": False})())
     out = io.StringIO()
     result = {
@@ -395,7 +395,7 @@ def test_show_app_result_bytes(tmp_path, monkeypatch):
 
 def test_show_app_result_json_downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(preview, "MEDIA_DIR", tmp_path)
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "blocks")
     png = _png_bytes(6, 6)
     monkeypatch.setattr(
         preview._OPENER,
@@ -410,14 +410,14 @@ def test_show_app_result_json_downloads(tmp_path, monkeypatch):
 
 
 def test_show_app_result_off_prints_nothing(monkeypatch):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "off")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "off")
     out = io.StringIO()
     preview.show_app_result({"body": json.dumps(FILE_OUTPUT)}, out=out)
     assert out.getvalue() == ""
 
 
 def test_show_app_result_never_raises(monkeypatch, capsys):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "blocks")
 
     def save_bytes(*args):
         raise OSError("read-only home")
@@ -500,7 +500,7 @@ def test_play_needs_animation_support():
 
 def test_captions_cannot_send_escape_sequences(tmp_path, monkeypatch):
     monkeypatch.setattr(preview, "MEDIA_DIR", tmp_path)
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "blocks")
     monkeypatch.setenv("COLUMNS", "200")
     png = _png_bytes(4, 4)
     monkeypatch.setattr(
@@ -655,7 +655,7 @@ def test_terminal_for_keeps_detected_fields(monkeypatch):
 
 
 def test_view_reports_bad_items(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "off")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "off")
     good = tmp_path / "g.png"
     Image.new("RGB", (4, 4)).save(good)
     args = type(
@@ -690,7 +690,7 @@ def test_only_known_formats_are_opened(tmp_path):
 
 def test_media_per_response_are_capped(tmp_path, monkeypatch):
     monkeypatch.setattr(preview, "MEDIA_DIR", tmp_path)
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "blocks")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "blocks")
     fetched = []
 
     def fetch(media):
@@ -747,7 +747,7 @@ def test_fetch_refuses_redirect_off_http(monkeypatch):
 
 def test_max_bytes_ignores_infinite():
     assert (
-        preview.max_bytes({"FAL_DEV_PREVIEW_MAX_MB": "inf"})
+        preview.max_bytes({"FAL_SANDBOX_PREVIEW_MAX_MB": "inf"})
         == preview.DEFAULT_MAX_BYTES
     )
 
@@ -840,7 +840,7 @@ def test_ffmpeg_errors_show_ffmpeg_message(monkeypatch):
 
 
 def test_preview_flag_forces_rendering_when_piped(monkeypatch):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "off")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "off")
     monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
@@ -851,7 +851,7 @@ def test_preview_flag_forces_rendering_when_piped(monkeypatch):
 
 
 def test_preview_flag_keeps_tmux_rules(monkeypatch):
-    monkeypatch.delenv("FAL_DEV_PREVIEW", raising=False)
+    monkeypatch.delenv("FAL_SANDBOX_PREVIEW", raising=False)
     monkeypatch.setenv("TMUX", "/tmp/tmux-1/default")
     monkeypatch.setenv("KITTY_WINDOW_ID", "1")
     forced = term_media.terminal_for(type("A", (), {"preview": True})())
@@ -861,8 +861,8 @@ def test_preview_flag_keeps_tmux_rules(monkeypatch):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["dev", "view", "a.png", "--no-preview", "--play"],
-        ["dev", "view", "a.png", "--play"],
+        ["sandbox", "view", "a.png", "--no-preview", "--play"],
+        ["sandbox", "view", "a.png", "--play"],
     ],
 )
 def test_preview_flags_are_registered(argv):
@@ -886,28 +886,28 @@ def test_glue_imports_no_pillow():
 def test_view_explains_a_missing_preview(monkeypatch, tmp_path, capsys):
     from fal.cli.main import parse_args
 
-    monkeypatch.delenv("FAL_DEV_PREVIEW", raising=False)
+    monkeypatch.delenv("FAL_SANDBOX_PREVIEW", raising=False)
     monkeypatch.setattr(term_media, "terminal_for", lambda args: _detect({}, tty=False))
     image = tmp_path / "a.png"
     Image.new("RGB", (2, 2)).save(image)
-    args = parse_args(["dev", "view", str(image)])
+    args = parse_args(["sandbox", "view", str(image)])
 
     assert not hasattr(args, "name") or args.name is None
     assert preview.view(args) == 0
 
     err = capsys.readouterr().err
-    assert "no preview" in err and "FAL_DEV_PREVIEW=blocks" in err
+    assert "no preview" in err and "FAL_SANDBOX_PREVIEW=blocks" in err
 
 
 def test_view_no_preview_prints_type_size_and_dimensions(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("FAL_DEV_PREVIEW", raising=False)
+    monkeypatch.delenv("FAL_SANDBOX_PREVIEW", raising=False)
     from fal.cli.main import parse_args
 
     png = tmp_path / "a.png"
     Image.new("RGB", (30, 20)).save(png)
     jpg = tmp_path / "b.jpg"
     Image.new("RGB", (64, 48)).save(jpg)
-    args = parse_args(["dev", "view", "--no-preview", str(png), str(jpg)])
+    args = parse_args(["sandbox", "view", "--no-preview", str(png), str(jpg)])
     assert preview.view(args) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith(str(png)) and "image/png" in out[0]
@@ -928,7 +928,7 @@ def test_sniff_image_matches_pillow(tmp_path, fmt, size):
 
 
 def test_view_errors_are_clear_not_tracebacks(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "off")
+    monkeypatch.setenv("FAL_SANDBOX_PREVIEW", "off")
     text = tmp_path / "notes.txt"
     text.write_text("hello")
     args = type(

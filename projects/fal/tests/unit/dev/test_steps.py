@@ -239,7 +239,7 @@ def test_animated_run_draws_a_panel_and_leaves_it_on_screen():
 
 
 def test_the_switches_pick_the_plain_mode():
-    for env in ({"NO_COLOR": "1"}, {"TERM": "dumb"}, {"FAL_DEV_NO_ANIMATION": "1"}):
+    for env in ({"NO_COLOR": "1"}, {"TERM": "dumb"}, {"FAL_SANDBOX_NO_ANIMATION": "1"}):
         steps = Steps(
             SPECS, title="t", team="x", machine="m", stream=io.StringIO(), environ=env
         )
@@ -431,5 +431,5 @@ def test_plain_ready_line_carries_the_billing_hint_not_the_cancel_hint(monkeypat
     )
     assert box_cli.cmd_up(args) == 130
     out = err.getvalue()
-    assert "the box is up and billing" in out
+    assert "the sandbox is up and billing" in out
     assert out.count("stops billing") == 1  # the runner's hint, before it was up

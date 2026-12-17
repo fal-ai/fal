@@ -1,4 +1,4 @@
-"""The account a `fal dev` box runs as."""
+"""The account a `fal sandbox` box runs as."""
 
 from __future__ import annotations
 

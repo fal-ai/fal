@@ -1,4 +1,4 @@
-"""The interactive loop of `fal dev dash`: a rich Live screen plus single-key commands.
+"""The interactive loop of `fal sandbox dash`: a rich Live screen and one-key commands.
 
 rich has no input handling, so keys are read from stdin in cbreak mode with
 select(); that is all the dashboard needs, without a full TUI framework.
@@ -50,7 +50,7 @@ class Controls:
 
 
 def box_controls(box: Box) -> Controls:
-    """The keys and panels of a `fal dev up` box."""
+    """The keys and panels of a `fal sandbox up` box."""
     return Controls(
         poller=model.Poller,
         render=render,
@@ -58,8 +58,8 @@ def box_controls(box: Box) -> Controls:
             "h": ("holding", lambda runner_id: model.hold(box)),
         },
         down=lambda: model.down(box),
-        down_prompt="press d again to save /work and stop the box",
-        down_label="saving /work and stopping the box",
+        down_prompt="press d again to save /work and stop the sandbox",
+        down_label="saving /work and stopping the sandbox",
     )
 
 
@@ -176,7 +176,7 @@ def run_dashboard(
                         pending_quit = True
                         poller.say(
                             "an action is still running; press q again to quit "
-                            "and abandon it (a stop not yet done leaves the box up)"
+                            "and abandon it (a stop not yet done leaves the sandbox up)"
                         )
                         continue
                     if key:
@@ -193,7 +193,7 @@ def run_dashboard(
                             pending_down = time.time()
                             poller.say(controls.down_prompt, seconds=CONFIRM_SECONDS)
                     elif (key == "s" or key in controls.actions) and not runner_id:
-                        poller.say("the box is not running")
+                        poller.say("the sandbox is not running")
                     elif key == "s" and runner_id:
                         live.stop()
                         with _restored(fd):

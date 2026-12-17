@@ -1,4 +1,4 @@
-"""`fal dev` box commands: deploy, up, down, shell, logs and friends."""
+"""`fal sandbox` box commands: deploy, up, down, shell, logs and friends."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def _preview(args, project):
 
 def cmd_deploy(args):
     if _json(args) and not getattr(args, "dry_run", False):
-        raise DevError("fal dev deploy --json requires --dry-run.")
+        raise DevError("fal sandbox deploy --json requires --dry-run.")
     project = project_box.selection(args)
     if getattr(args, "dry_run", False):
         return _preview(args, project)
@@ -101,10 +101,10 @@ def cmd_deploy(args):
                 f"{project.idle_timeout} min without requests."
             )
         else:
-            print(f"Deployed {box.app} privately. Stop manually with fal dev down.")
+            print(f"Deployed {box.app} privately. Stop manually with fal sandbox down.")
         return
     if project_box.saved_project(box):
-        raise DevError("Project box. Specify its --app or another --name.")
+        raise DevError("Project sandbox. Specify its --app or another --name.")
     message = box.deploy(
         machine_type=args.machine_type,
         num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,
@@ -204,11 +204,11 @@ def _start_project(args, box, project, saved, started):
 
     check_limits(args.machine_type)
     if saved and getattr(args, "secret", None):
-        raise DevError("Use fal dev deploy --secret to change an existing box.")
+        raise DevError("Use fal sandbox deploy --secret to change an existing sandbox.")
     if saved and args.machine_type:
         live = newest_live(box.runners())
         if live and live[0].machine_type != args.machine_type:
-            raise DevError("Run fal dev down before switching machine types.")
+            raise DevError("Run fal sandbox down before switching machine types.")
     if not saved:
         project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
@@ -217,7 +217,7 @@ def _start_project(args, box, project, saved, started):
     if not saved.get("idle_shutdown"):
         err.print(
             "No automatic idle shutdown. Stop billing with "
-            f"fal dev down --name {box.name}."
+            f"fal sandbox down --name {box.name}."
         )
     before = time.monotonic()
     runner = box.start(args.timeout, args.machine_type, lambda phase: err.print(phase))
@@ -253,7 +253,8 @@ def _start_project(args, box, project, saved, started):
                 else " · no automatic idle shutdown"
             )
             + "\n"
-            f"fal dev shell --name {box.name}    fal dev down --name {box.name}",
+            f"fal sandbox shell --name {box.name}    fal sandbox down --name "
+            f"{box.name}",
             markup=False,
         )
 
@@ -268,7 +269,7 @@ def cmd_up(args):
         raise usage_error(
             args,
             "--json prints one result and exits; --dash keeps running",
-            [("fal dev up --json", "print the result and exit")],
+            [("fal sandbox up --json", "print the result and exit")],
         )
     box = get_box(args, creates=True)
     err = err_console(args)
@@ -280,7 +281,7 @@ def cmd_up(args):
         warn_if_foreign(box, args)
     saved = project_box.check_selection(box, project, args) if info is not None else {}
     if saved and getattr(args, "classic", False):
-        raise DevError("Project box. Choose another --name for a classic box.")
+        raise DevError("Project sandbox. Choose another --name for a classic sandbox.")
     if project or saved:
         return _start_project(args, box, project, saved, started)
     steps = _up_steps(box, args, info is None, info)
@@ -311,11 +312,13 @@ def cmd_up(args):
     except KeyboardInterrupt:
         steps.fail("cancelled")
         if box.start_cancelled:
-            err.print("cancelled the start: the box scaled back to 0")
+            err.print("cancelled the start: the sandbox scaled back to 0")
         elif box.start_cancelled is None and steps.started("runner"):
-            err.print("stopped waiting; the box was already up and keeps running")
+            err.print("stopped waiting; the sandbox was already up and keeps running")
         else:
-            err.print("cancelled; check with: fal dev status, stop with: fal dev down")
+            err.print(
+                "cancelled; check with: fal sandbox status, stop with: fal sandbox down"
+            )
         return 130
     except BaseException as exc:
         steps.fail(str(exc).splitlines()[0] if str(exc) else None)
@@ -342,8 +345,8 @@ def cmd_up(args):
         return None
     from fal.dev.cli import summary
 
-    steps.hint = "the box is up and billing; Ctrl-C stops waiting, not the box"
-    steps.begin("ready", "reading the box")
+    steps.hint = "the sandbox is up and billing; Ctrl-C stops waiting, not the sandbox"
+    steps.begin("ready", "reading the sandbox")
     try:
         snap = summary.snapshot(box)
         total = time.monotonic() - started
@@ -359,16 +362,16 @@ def cmd_up(args):
             )
     except KeyboardInterrupt:
         steps.fail("cancelled")
-        err.print("the box is up and billing; stop it with: fal dev down")
+        err.print("the sandbox is up and billing; stop it with: fal sandbox down")
         return 130
     except Exception as exc:
-        # The box is up: say so, and do not fail `fal dev up && fal dev shell`.
-        steps.fail("could not read the box")
+        # The box is up: say so, and do not fail `fal sandbox up && fal sandbox shell`.
+        steps.fail("could not read the sandbox")
         if steps.verbose:
             show_log()
         err.print(
-            f"the box is up and billing (could not read its details: {exc}); "
-            "stop it with: fal dev down",
+            f"the sandbox is up and billing (could not read its details: {exc}); "
+            "stop it with: fal sandbox down",
             markup=False,
         )
         if _json(args):
@@ -447,12 +450,12 @@ def _confirm_down(box, args) -> None:
     if not sys.stdin.isatty():
         raise DevError(
             f"{message}. Pass --yes to stop it anyway",
-            title="the box is busy",
-            fixes=[("fal dev down --yes", "stop it anyway")],
+            title="the sandbox is busy",
+            fixes=[("fal sandbox down --yes", "stop it anyway")],
         )
     err = Console(stderr=True)
     warn(f"{message}.", err)
-    if not Confirm.ask("Stop the box anyway?", default=False, console=err):
+    if not Confirm.ask("Stop the sandbox anyway?", default=False, console=err):
         raise DevError("cancelled")
 
 
@@ -474,7 +477,7 @@ def _save_report(output: str | None) -> str:
 
 def _up_again(args) -> str:
     name = getattr(args, "name", None)
-    return f"fal dev up --name {name}" if name else "fal dev up"
+    return f"fal sandbox up --name {name}" if name else "fal sandbox up"
 
 
 def cmd_down(args):
@@ -487,7 +490,8 @@ def cmd_down(args):
         saved = box.down(args.no_save or bool(project))
     except KeyboardInterrupt:
         err.print(
-            "interrupted: the box may still be running; check with: fal dev status"
+            "interrupted: the sandbox may still be running; check with: fal sandbox "
+            "status"
         )
         return 130
     _record_use(box, args)
@@ -529,14 +533,14 @@ def cmd_down(args):
     if args.no_save:
         work = f"{config.LOCAL_WORK} NOT saved (--no-save)"
     elif saved is None:
-        work = f"{config.LOCAL_WORK}: nothing to save (the box was not running)"
+        work = f"{config.LOCAL_WORK}: nothing to save (the sandbox was not running)"
     else:
         work = _save_report(saved)
     for line in (
         f"stopped {box.name}",
         f"  {work}",
         f"  {config.VOLUME_MOUNT} kept",
-        f"  start again: {_up_again(args)} (to delete it instead: fal dev destroy)",
+        f"  start again: {_up_again(args)} (to delete it instead: fal sandbox destroy)",
     ):
         err.print(line, markup=False, highlight=False)
     return None
@@ -570,10 +574,11 @@ def cmd_status(args):
     box = get_box(args)
     project = project_box.saved_project(box)
     sandbox = box.is_sandbox()
+    # The server's app type tag, which the dashboard's Sandboxes list reads.
     classification = {
-        True: "sandbox",
-        False: "not tagged a sandbox",
-        None: "sandbox tag unknown",
+        True: "app type: sandbox",
+        False: "app type: not tagged",
+        None: "app type: unknown",
     }[sandbox]
     if project:
         current = box.state()
@@ -667,8 +672,8 @@ def cmd_list(args):
     announce(account, verbose=getattr(args, "verbose", False) is True)
     if not rows:
         err_console(args).print(
-            f"no dev boxes in {account.runs_as} (for a team, pass --team <name>); "
-            "create one with: fal dev up"
+            f"no sandboxes in {account.runs_as} (for a team, pass --team <name>); "
+            "create one with: fal sandbox up"
         )
         return
     shown = rows
@@ -700,7 +705,7 @@ def cmd_list(args):
         stopped_total = sum(r.state == "STOPPED" for r in rows)
         err_console(args).print(
             f"showing {stopped_total - hidden} of {stopped_total} stopped "
-            "(all: fal dev list --all)",
+            "(all: fal sandbox list --all)",
             markup=False,
             style="dim",
         )
@@ -729,10 +734,10 @@ def _destroy_summary(box, runners: int | None) -> list[str]:
     return [
         f"Delete {box.app} of {box.account.runs_as}?",
         f"  will delete: the app {box.app} and {count} "
-        f"(a running box loses {config.LOCAL_WORK} changes since its last save)",
+        f"(a running sandbox loses {config.LOCAL_WORK} changes since its last save)",
         f"  will keep:   volume {volume}, with {config.VOLUME_MOUNT} and the "
         f"{config.LOCAL_WORK} snapshot (it cannot be deleted yet)",
-        f"  recreate with: fal dev up --name {box.name}",
+        f"  recreate with: fal sandbox up --name {box.name}",
     ]
 
 
@@ -744,7 +749,7 @@ def _confirm_destroy(box, args) -> None:
     err = Console(stderr=True)
     for line in _destroy_summary(box, _live_runner_count(box)):
         err.print(line, markup=False, highlight=False)
-    typed = Prompt.ask(f"Type the box name ({box.name}) to confirm", console=err)
+    typed = Prompt.ask(f"Type the sandbox name ({box.name}) to confirm", console=err)
     if typed.strip() != box.name:
         raise DevError("cancelled")
 
@@ -754,19 +759,19 @@ def cmd_destroy(args):
         # A remembered folder box must not be deleted without being named.
         raise usage_error(
             args,
-            "--yes needs --name: say which box to delete",
-            [("fal dev destroy --name <box> --yes", "name the box")],
+            "--yes needs --name: say which sandbox to delete",
+            [("fal sandbox destroy --name <sandbox> --yes", "name the sandbox")],
         )
     box = get_box(args, remember=False, remember_team=False)
     if not box.app.startswith(config.APP_PREFIX):
-        raise DevError(f"refusing to delete {box.app!r}: not a dev box")
+        raise DevError(f"refusing to delete {box.app!r}: not a sandbox")
     if box.app_info() is None:
         raise DevError(
-            f"no box named {box.name} ({box.app}) exists",
-            title="no such box",
+            f"no sandbox named {box.name} ({box.app}) exists",
+            title="no such sandbox",
             fixes=[
-                ("fal dev list", "see your boxes"),
-                (f"fal dev up --name {box.name}", "create it"),
+                ("fal sandbox list", "see your sandboxes"),
+                (f"fal sandbox up --name {box.name}", "create it"),
             ],
             code=EXIT_NO_BOX,
         )
@@ -797,7 +802,7 @@ def cmd_destroy(args):
         err.print(f"/work volume {work_volume} is kept.")
     err.print(
         f"/data volume {config.volume_name(box.name)} is kept (no delete API yet); "
-        f"`fal dev up --name {box.name}` reattaches it.",
+        f"`fal sandbox up --name {box.name}` reattaches it.",
         markup=False,
         highlight=False,
     )
@@ -808,7 +813,7 @@ def cmd_shell(args):
     warn_if_foreign(box, args)
     runner_id = box.require_runner()
     print(
-        "exit or ctrl-d to leave; the box keeps running (fal dev down to stop)",
+        "exit or ctrl-d to leave; the sandbox keeps running (fal sandbox down to stop)",
         file=sys.stderr,
         flush=True,
     )
@@ -836,7 +841,7 @@ def cmd_exec(args):
         raise usage_error(
             args,
             "nothing to run: put the command after --",
-            [("fal dev exec -- nvidia-smi", "run a command on the box")],
+            [("fal sandbox exec -- nvidia-smi", "run a command on the sandbox")],
         )
     stdin = getattr(args, "stdin", False)
     if stdin and sys.stdin.isatty():
@@ -844,8 +849,8 @@ def cmd_exec(args):
             args,
             "-i forwards piped input, and nothing is piped in",
             [
-                ("echo hi | fal dev exec -i -- cat", "forward piped input"),
-                ("fal dev shell", "an interactive session"),
+                ("echo hi | fal sandbox exec -i -- cat", "forward piped input"),
+                ("fal sandbox shell", "an interactive session"),
             ],
         )
     box = get_box(args)
@@ -975,7 +980,7 @@ def cmd_logs(args):
         except DevError as exc:
             raise DevError(
                 f"{str(exc).rstrip('. ')}. To read the last runner's log: "
-                "fal dev logs --all"
+                "fal sandbox logs --all"
             ) from None
         follow = not getattr(args, "no_follow", False)
         # The tail first, so a quiet box still shows something, then new lines.
@@ -1022,7 +1027,7 @@ def cmd_hold(args):
             raise usage_error(
                 args,
                 "--off takes no hours",
-                [("fal dev hold --off", "clear the hold")],
+                [("fal sandbox hold --off", "clear the hold")],
             )
         box = get_box(args)
         cleared = box.clear_hold()
@@ -1045,15 +1050,15 @@ def cmd_hold(args):
             args,
             "say how many hours to hold, or pass --off",
             [
-                ("fal dev hold 4", "keep the box up for 4 hours"),
-                ("fal dev hold --off", "clear the hold"),
+                ("fal sandbox hold 4", "keep the sandbox up for 4 hours"),
+                ("fal sandbox hold --off", "clear the hold"),
             ],
         )
     if not 0 < args.hours <= config.MAX_HOLD_HOURS:
         raise DevError(
             f"a hold is more than 0 and at most {config.MAX_HOLD_HOURS} hours "
             f"({config.MAX_HOLD_HOURS // 24} days); got {args.hours:g}",
-            fixes=[(f"fal dev hold {config.MAX_HOLD_HOURS}", "the longest hold")],
+            fixes=[(f"fal sandbox hold {config.MAX_HOLD_HOURS}", "the longest hold")],
             code=EXIT_USAGE,
         )
     box = get_box(args)
@@ -1080,7 +1085,7 @@ def cmd_hold(args):
         until = time.strftime("%H:%M", time.localtime(time.time() + args.hours * 3600))
         err.print(
             f"idle shutdown held until {until} ({args.hours:g}h). "
-            "fal dev hold --off to clear",
+            "fal sandbox hold --off to clear",
             markup=False,
         )
     else:
@@ -1165,7 +1170,7 @@ def cmd_cp(args):
             copy, config.app_name(name), str(config_path), args.recursive, scp
         )
         err = err_console(args)
-        err.print("[dim]connecting to the box (starts it if stopped) ...[/]")
+        err.print("[dim]connecting to the sandbox (starts it if stopped) ...[/]")
         if copy.upload:
             size = file_copy.human_size(file_copy.tree_size(copy.local))
             err.print(f"[dim]uploading about {size} to :{copy.remote}[/]")
@@ -1217,4 +1222,4 @@ def cmd_ssh_proxy(args):
             raise known from exc
         # Editors show only stderr; ssh itself reports a bare "Connection closed".
         reason = str(exc).strip() or type(exc).__name__
-        raise DevError(reason, title="fal dev ssh-proxy failed") from exc
+        raise DevError(reason, title="fal sandbox ssh-proxy failed") from exc

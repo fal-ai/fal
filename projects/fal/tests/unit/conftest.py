@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 
@@ -6,6 +8,10 @@ def isolate_fal_config(monkeypatch, tmp_path):
     # Subprocesses must inherit the same isolation as in-process credential lookup.
     monkeypatch.setenv("FAL_CONFIG_PATH", str(tmp_path / "fal-config.toml"))
     monkeypatch.delenv("FAL_PROFILE", raising=False)
+    # `fal sandbox` settings, under the new and the old names, from your shell.
+    for name in list(os.environ):
+        if name.startswith(("FAL_SANDBOX_", "FAL_DEV_")):
+            monkeypatch.delenv(name)
 
 
 ACCOUNTS = [
@@ -16,7 +22,7 @@ ACCOUNTS = [
 
 @pytest.fixture
 def dev_account(monkeypatch, tmp_path):
-    """`fal dev` commands run as the personal account `me`, with no API lookups."""
+    """`fal sandbox` commands run as the personal account `me`, with no API lookups."""
     from fal.dev import state
 
     monkeypatch.setattr(state, "STATE_DIR", tmp_path / "dev-state")

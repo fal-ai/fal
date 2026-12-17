@@ -9,13 +9,12 @@ laptop: it stops mistakes, it is not enforcement.
 from __future__ import annotations
 
 import getpass
-import os
 import re
 import socket
 import time
 from typing import TYPE_CHECKING
 
-from fal.dev import config, state
+from fal.dev import config, envvars, state
 from fal.dev.errors import EXIT_AUTH, DevError
 
 if TYPE_CHECKING:
@@ -37,12 +36,12 @@ def clean(value: object) -> str:
 
 
 def identity() -> str:
-    """Who you are: $FAL_DEV_OWNER, else your fal login, else OS user and host.
+    """Who you are: $FAL_SANDBOX_OWNER, else your fal login, else OS user and host.
 
     Under a team the login is still your personal account's nickname, so teammates
     differ. An API key names a shared account, not a person, so it falls back.
     """
-    if override := clean(os.environ.get(config.ENV_OWNER, "")):
+    if override := clean(envvars.get(config.ENV_OWNER)):
         return override
     from fal.auth import key_credentials
 
@@ -54,7 +53,7 @@ def identity() -> str:
         except Exception as exc:
             # A silent fallback would make your own box look like a stranger's.
             raise DevError(
-                f"could not read your fal login to name the box owner ({exc}); "
+                f"could not read your fal login to name the sandbox owner ({exc}); "
                 f"retry, or set ${config.ENV_OWNER}"
             ) from exc
         personal = next((a for a in listed if a["is_personal"]), None)
@@ -76,7 +75,7 @@ def check_owner(box: Box, *, take_over: bool) -> None:
     can both pass, and the stamp is whatever the deployer's client says.
     """
     if not box.account.team:
-        box._say("warning: the account has no name, so box owners are not checked")
+        box._say("warning: the account has no name, so sandbox owners are not checked")
         return
     try:
         theirs = box.stored_owner()
@@ -96,11 +95,14 @@ def check_owner(box: Box, *, take_over: bool) -> None:
     pick = suggested_name(mine, box.name)
     raise DevError(
         f"{box.app} belongs to {theirs} (you are {mine}); deploying would replace "
-        "their box and end their shells",
-        title="this box is someone else's",
+        "their sandbox and end their shells",
+        title="this sandbox is someone else's",
         fixes=[
-            (f"fal dev deploy --name {pick}", "make a box of your own"),
-            (f"fal dev deploy --name {box.name} --take-over", "replace theirs anyway"),
+            (f"fal sandbox deploy --name {pick}", "make a sandbox of your own"),
+            (
+                f"fal sandbox deploy --name {box.name} --take-over",
+                "replace theirs anyway",
+            ),
         ],
         code=EXIT_AUTH,
     )
@@ -122,17 +124,17 @@ def warn_if_foreign(box: Box, args) -> None:
         state.update_box(box.app, args.host, owner_checked_at=time.time())
         if not theirs or theirs == box.owner_identity():
             return
-        box._say(f"note: {box.app} belongs to {theirs}; you are using their box")
+        box._say(f"note: {box.app} belongs to {theirs}; you are using their sandbox")
         state.update_box(box.app, args.host, owner_warned=theirs)
     except Exception:
         return
 
 
 def check_limits(machine_type: str | None, num_gpus: int | None = None) -> None:
-    """Enforce $FAL_DEV_ALLOWED_MACHINES and $FAL_DEV_MAX_GPUS, if set."""
+    """Enforce $FAL_SANDBOX_ALLOWED_MACHINES and $FAL_SANDBOX_MAX_GPUS, if set."""
     allowed = [
         m.strip()
-        for m in os.environ.get(config.ENV_ALLOWED_MACHINES, "").split(",")
+        for m in envvars.get(config.ENV_ALLOWED_MACHINES).split(",")
         if m.strip()
     ]
     if machine_type and allowed:
@@ -143,7 +145,7 @@ def check_limits(machine_type: str | None, num_gpus: int | None = None) -> None:
                 title="machine type not allowed",
                 fixes=[(f"--machine-type {allowed[0]}", "an allowed type")],
             )
-    raw = os.environ.get(config.ENV_MAX_GPUS, "").strip()
+    raw = envvars.get(config.ENV_MAX_GPUS).strip()
     if raw and num_gpus is not None:
         try:
             cap = int(raw)

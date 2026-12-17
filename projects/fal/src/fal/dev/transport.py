@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 import urllib.parse
@@ -11,6 +10,7 @@ from typing import Callable, TypeVar
 import httpx
 
 from fal._proxy import PROXY_HINT, https_proxy_for, redact
+from fal.dev import config, envvars
 from fal.dev.errors import DevError
 
 T = TypeVar("T")
@@ -22,13 +22,13 @@ CONNECT_TRIES = 4
 
 def _connect_timeout() -> float:
     try:
-        seconds = float(os.environ.get("FAL_DEV_CONNECT_TIMEOUT", ""))
+        seconds = float(envvars.get(config.ENV_CONNECT_TIMEOUT))
     except ValueError:
         return 3.0
     return seconds if 0 < seconds < float("inf") else 3.0
 
 
-# Seconds per connect; slow proxies may need FAL_DEV_CONNECT_TIMEOUT raised.
+# Seconds per connect; slow proxies may need FAL_SANDBOX_CONNECT_TIMEOUT raised.
 CONNECT_TIMEOUT = _connect_timeout()
 # Sleeps between tries: about 18 s in all with the connect timeouts.
 CONNECT_BACKOFF = (1.0, 2.0, 3.0)
@@ -101,7 +101,7 @@ def post_json(
     headers: dict[str, str],
     timeout: float = 60,
     *,
-    step: str = "calling the box",
+    step: str = "calling the sandbox",
 ) -> httpx.Response:
     """POST a JSON body to `url` with the given (authorization) headers.
 

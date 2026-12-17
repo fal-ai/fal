@@ -1,4 +1,4 @@
-"""Video previews for `fal dev`: a poster frame, a contact sheet, optional looping.
+"""Video previews for `fal sandbox`: a poster frame, a contact sheet, optional looping.
 
 Video frames come from ffmpeg when it is on PATH. Animated GIF and WebP go
 through Pillow and need no ffmpeg. Without ffmpeg, a video prints its path and

@@ -36,7 +36,7 @@ def selection(args) -> Project | None:
             or getattr(args, "app", None)
             or getattr(args, "sandbox", None)
         ):
-            raise DevError("choose a project app or a classic box, not both")
+            raise DevError("choose a project app or a classic sandbox, not both")
         return None
     host = getattr(args, "host", None)
     name = getattr(args, "name", None) or state.load(Path.cwd(), host).get("name")
@@ -79,11 +79,11 @@ def selection(args) -> Project | None:
             raise DevError(
                 "idle_timeout is available only for served project apps: it uses "
                 "the platform's request-idle timer. Workspace activity cannot be "
-                "observed safely; use fal dev down when finished."
+                "observed safely; use fal sandbox down when finished."
             )
         raise DevError(
-            f"Project boxes do not support {', '.join(unsupported)} yet. "
-            "Remove those options or use --classic for the bundled devbox."
+            f"Project sandboxes do not support {', '.join(unsupported)} yet. "
+            "Remove those options or use --classic for the default sandbox image."
         )
     return project
 
@@ -125,7 +125,8 @@ def check_selection(box, project: Project | None, args) -> dict:
     if project is not None and saved.get("fingerprint") != project.fingerprint():
         raise DevError(
             f"{box.name} already exists with different or unknown settings. "
-            "Use a new --name or run fal dev deploy with the desired source and mode."
+            "Use a new --name or run fal sandbox deploy with the desired source and "
+            "mode."
         )
     return saved
 
@@ -149,8 +150,8 @@ def deploy_project(box, project: Project, args) -> None:
     existing = box.app_info()
     if existing and not saved_project(box):
         raise DevError(
-            f"{box.name} is not a known project box on this account. "
-            "Choose a new --name to keep the existing box intact."
+            f"{box.name} is not a known project sandbox on this account. "
+            "Choose a new --name to keep the existing sandbox intact."
         )
     directory = str(Path.cwd())
     with _project_root(project.root):
@@ -171,7 +172,7 @@ def deploy_project(box, project: Project, args) -> None:
             raise DevError(f"Could not prepare {source}: {exc}") from exc
         loaded = prepared.loaded
         if loaded.app_name != box.app or loaded.app_auth != "private":
-            raise DevError("refusing to deploy outside the private box")
+            raise DevError("refusing to deploy outside the private sandbox")
         host = loaded.function.options.host
         remembered = state.load_box(box.app, box.host) if existing else {}
         secrets, _ = merge_user_env(
@@ -188,7 +189,7 @@ def deploy_project(box, project: Project, args) -> None:
         box._say(f"{box.app} · {box.account} · {', '.join(machines)} · private")
         if project.serve:
             box._say(
-                "The box uses isolated storage and only explicitly selected "
+                "The sandbox uses isolated storage and only explicitly selected "
                 "secrets. Check required mounts and --secret before serving."
             )
         # With no volume mapping the platform can mount account-wide /data.
@@ -198,14 +199,16 @@ def deploy_project(box, project: Project, args) -> None:
         host["volumes"] = volumes
         running = bool(existing and newest_live(box.runners()))
         if existing and not box.stop():
-            raise DevError("Runner still stopping. Retry fal dev deploy.")
+            raise DevError("Runner still stopping. Retry fal sandbox deploy.")
         box._begin("build")
         try:
             with contextlib.redirect_stdout(sys.stderr):
                 execute_prepared_deployment(prepared, **box._deploy_handlers())
         except BaseException:
             if running:
-                box._say("Old box stopped. Check fal dev status before restarting.")
+                box._say(
+                    "Old sandbox stopped. Check fal sandbox status before restarting."
+                )
             raise
         state.update_box(
             box.app,
@@ -234,7 +237,9 @@ def deploy_project(box, project: Project, args) -> None:
                 box.start(UP_TIMEOUT)
                 restore_idle(box)
         elif not box.stop():
-            raise DevError("Check runner still active. Run fal dev down to stop it.")
+            raise DevError(
+                "Check runner still active. Run fal sandbox down to stop it."
+            )
 
 
 def restore_idle(box) -> None:
@@ -242,8 +247,9 @@ def restore_idle(box) -> None:
         box.scale(0)
     except Exception as exc:
         raise DevError(
-            "Could not restore request-idle shutdown. The box may still be billing. "
-            f"Run fal dev down --name {box.name}."
+            "Could not restore request-idle shutdown. The sandbox may still be "
+            "billing. "
+            f"Run fal sandbox down --name {box.name}."
         ) from exc
 
 
@@ -301,5 +307,5 @@ prepare(key, Path(sys.argv[1]), config_text(sys.argv[2], key, sys.argv[3]))
         raise DevError(
             "SSH setup failed"
             f"{reason}. The image needs root, python3, ssh-keygen and /usr/sbin/sshd. "
-            "Try fal dev shell."
+            "Try fal sandbox shell."
         )

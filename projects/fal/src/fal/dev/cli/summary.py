@@ -1,4 +1,4 @@
-"""A box in one place: the ready card after `fal dev up`, and `fal dev status`.
+"""A box in one place: the ready card after `fal sandbox up`, and `fal sandbox status`.
 
 Both read the same Snapshot the dash draws (one probe of the box, plus the
 run's cost when this login may read it).
@@ -32,8 +32,8 @@ def snapshot(box: Box) -> Snapshot:
     if snap.state is None:
         raise DevError(
             snap.errors.get("state") or "no answer from the platform",
-            title="could not read the box's state",
-            fixes=[("fal dev status", "try again")],
+            title="could not read the sandbox's state",
+            fixes=[("fal sandbox status", "try again")],
         )
     _correct_uptime(box, snap)
     return snap
@@ -111,10 +111,12 @@ def _other_owner(box: Box) -> str | None:
 def _idle(snap: Snapshot, now: float, *, short: bool = False) -> Text:
     """'stops itself after 60 min idle (in 38m)', or why it will not."""
     if not snap.probe:
-        return Text("idle shutdown: waiting for the box", style=MUTED)
+        return Text("idle shutdown: waiting for the sandbox", style=MUTED)
     view = idle_view(snap.probe, _box_now(snap, now))
     if view.watchdog == "off":
-        return Text("idle shutdown is OFF: stop it with fal dev down", style="bold red")
+        return Text(
+            "idle shutdown is OFF: stop it with fal sandbox down", style="bold red"
+        )
     if view.remaining_seconds is None:
         minutes = view.idle_minutes
         return Text(
@@ -130,7 +132,7 @@ def _idle(snap: Snapshot, now: float, *, short: bool = False) -> Text:
 
 
 def _hold(snap: Snapshot, now: float, *, short: bool = False) -> Text | None:
-    """'hold until 14:05 (1h 20m left)' while `fal dev hold` is in effect."""
+    """'hold until 14:05 (1h 20m left)' while `fal sandbox hold` is in effect."""
     activity = snap.probe["activity"] if snap.probe else None
     if not activity or not activity["held"]:
         return None
@@ -139,7 +141,7 @@ def _hold(snap: Snapshot, now: float, *, short: bool = False) -> Text | None:
     clock = time.strftime("%H:%M", time.localtime(until))
     text = f"held until {clock} ({left} left)"
     if not short:
-        text += "; clear with: fal dev hold --off"
+        text += "; clear with: fal sandbox hold --off"
     return Text(text, style="cyan")
 
 
@@ -161,7 +163,7 @@ def _secrets(snap: Snapshot) -> Text | None:
 
 
 def status_line(snap: Snapshot, box: Box, now: float | None = None) -> Text:
-    """`fal dev status`: the box in one line."""
+    """`fal sandbox status`: the box in one line."""
     now = time.time() if now is None else now
     state = snap.state
     code = state.code if state else "unknown"
@@ -178,18 +180,20 @@ def status_line(snap: Snapshot, box: Box, now: float | None = None) -> Text:
         runner = state.runner if state else None
         phase = runner_phase(runner.state.value.lower()) if runner else ""
         parts.append(Text(f"waiting for a runner{f' ({phase})' if phase else ''}"))
-        parts.append(Text("cancel with: fal dev down", style=MUTED))
+        parts.append(Text("cancel with: fal sandbox down", style=MUTED))
     elif code == "failed":
-        parts.append(Text("see why with: fal dev logs --all", style=MUTED))
+        parts.append(Text("see why with: fal sandbox logs --all", style=MUTED))
     elif code == "stopped":
         if state and state.app is None:
-            parts.append(Text("not deployed; create it with: fal dev up", style=MUTED))
+            parts.append(
+                Text("not deployed; create it with: fal sandbox up", style=MUTED)
+            )
         else:
-            parts.append(Text("start it with: fal dev up", style=MUTED))
+            parts.append(Text("start it with: fal sandbox up", style=MUTED))
     elif code == "stopping":
         parts.append(Text("saving /work and scaling to 0", style=MUTED))
         if state and state.runner:
-            parts.append(Text("keep it with: fal dev up", style=MUTED))
+            parts.append(Text("keep it with: fal sandbox up", style=MUTED))
     else:
         parts += [Text(_machine(snap)), Text(f"up {duration(_uptime(snap, now))}")]
         for extra in (
@@ -216,7 +220,7 @@ def ready_card(
     total: float | None = None,
     already_running: bool = False,
 ) -> RenderableType:
-    """What `fal dev up` ends with: the box, its cost and idle rule, how to connect.
+    """What `fal sandbox up` ends with: the box, its cost and idle rule, how to connect.
 
     `waited` is the runner's start, `total` the whole command (deploy included).
     """
@@ -244,12 +248,14 @@ def ready_card(
     commands.add_column(style=MUTED, no_wrap=True)
     commands.add_column(style="bold", no_wrap=True)
     commands.add_column(style=MUTED)
-    commands.add_row("shell", "fal dev shell", "")
-    commands.add_row("watch", "fal dev dash", "usage, idle shutdown, logs")
-    commands.add_row("editor", f"ssh {box.app}", "after: fal dev ssh-config --install")
-    commands.add_row("stop", "fal dev down", "saves /work, stops billing")
+    commands.add_row("shell", "fal sandbox shell", "")
+    commands.add_row("watch", "fal sandbox dash", "usage, idle shutdown, logs")
+    commands.add_row(
+        "editor", f"ssh {box.app}", "after: fal sandbox ssh-config --install"
+    )
+    commands.add_row("stop", "fal sandbox down", "saves /work, stops billing")
 
-    title = Text.styled("fal dev", style="bold cyan") + Text(
+    title = Text.styled("fal sandbox", style="bold cyan") + Text(
         f"  {box.name}  ", style="bold default"
     )
     title.append("READY", style="bold green")

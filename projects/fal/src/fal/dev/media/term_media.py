@@ -1,11 +1,11 @@
-"""Inline image previews in the terminal for `fal dev` results.
+"""Inline image previews in the terminal for `fal sandbox` results.
 
 Picks the best graphics protocol the terminal speaks (kitty graphics, iTerm2
 inline images, sixel, else Unicode half blocks), fits images to the visible cell
 area without upscaling, centers them, and writes a one-line caption under each.
 Output that is not a terminal gets file paths only.
 
-Force a protocol with FAL_DEV_PREVIEW=kitty|iterm|sixel|blocks|off.
+Force a protocol with FAL_SANDBOX_PREVIEW=kitty|iterm|sixel|blocks|off.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from fal.console.icons import (
     get_ellipsis_icon,
     get_inline_separator_icon,
 )
+from fal.dev import envvars
 from fal.dev.media.common import ENV_MAX_ROWS, ENV_PROTOCOL, IMAGE_FORMATS, OFF, clean
 
 PROTOCOLS = ("kitty", "iterm", "sixel", "blocks")
@@ -144,7 +145,7 @@ def detect(
         or outer_protocol(env) != "blocks",
         tmux=_in_tmux(env),
     )
-    forced = env.get(ENV_PROTOCOL, "").strip().lower()
+    forced = envvars.get(ENV_PROTOCOL, env).strip().lower()
     if forced in ("off", "none", "0", "false", "no"):
         return base
     if forced in PROTOCOLS:  # also when piped, to capture the bytes
@@ -199,7 +200,7 @@ def grid_shape(count: int, cols: int, gap: int = GAP_COLS) -> tuple[int, int]:
 def max_rows_for(term: Terminal, grid_rows: int = 1, env=None) -> int:
     env = os.environ if env is None else env
     try:
-        budget = int(env.get(ENV_MAX_ROWS, ""))
+        budget = int(envvars.get(ENV_MAX_ROWS, env))
     except ValueError:
         budget = term.rows - 4  # room for a caption and the prompt
     # Each grid row of tiles also needs its caption line.
@@ -584,7 +585,8 @@ def terminal_for(args) -> Terminal:
         return replace(term, protocol=OFF)
     if preview and term.protocol == OFF:
         # Asked for explicitly: render even when piped, and over
-        # FAL_DEV_PREVIEW=off (the flag is the more specific choice).
-        env = {k: v for k, v in os.environ.items() if k != ENV_PROTOCOL}
+        # FAL_SANDBOX_PREVIEW=off (the flag is the more specific choice).
+        legacy = envvars.legacy_name(ENV_PROTOCOL)
+        env = {k: v for k, v in os.environ.items() if k not in (ENV_PROTOCOL, legacy)}
         return detect(env, isatty=True)
     return term

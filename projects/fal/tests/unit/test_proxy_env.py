@@ -19,6 +19,7 @@ PROXY_VARS = (
     "NO_PROXY",
     "no_proxy",
     "grpc_proxy",
+    "FAL_SANDBOX_CONNECT_TIMEOUT",
     "FAL_DEV_CONNECT_TIMEOUT",
 )
 
@@ -110,11 +111,11 @@ def test_connect_failed_without_proxy_has_no_hint():
 
 def test_connect_timeout_env(monkeypatch):
     assert transport._connect_timeout() == 3.0
-    monkeypatch.setenv("FAL_DEV_CONNECT_TIMEOUT", "12.5")
+    monkeypatch.setenv("FAL_SANDBOX_CONNECT_TIMEOUT", "12.5")
     assert transport._connect_timeout() == 12.5
-    monkeypatch.setenv("FAL_DEV_CONNECT_TIMEOUT", "inf")
+    monkeypatch.setenv("FAL_SANDBOX_CONNECT_TIMEOUT", "inf")
     assert transport._connect_timeout() == 3.0
-    monkeypatch.setenv("FAL_DEV_CONNECT_TIMEOUT", "nope")
+    monkeypatch.setenv("FAL_SANDBOX_CONNECT_TIMEOUT", "nope")
     assert transport._connect_timeout() == 3.0
 
 

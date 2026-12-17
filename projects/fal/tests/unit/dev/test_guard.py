@@ -55,7 +55,7 @@ def test_identity_failure_is_an_error_not_a_stranger(monkeypatch):
         raise OSError("offline")
 
     monkeypatch.setattr("fal.dev.team.accounts", boom)
-    with pytest.raises(DevError, match="FAL_DEV_OWNER"):
+    with pytest.raises(DevError, match="FAL_SANDBOX_OWNER"):
         guard.identity()
 
 
@@ -130,8 +130,8 @@ def test_owner_check_refuses_a_teammates_box_and_suggests_a_name():
         guard.check_owner(_box("alex"), take_over=False)
     assert "belongs to alex" in str(exc.value)
     commands = [command for command, _ in exc.value.fixes]
-    assert "fal dev deploy --name me-demo" in commands
-    assert "fal dev deploy --name demo --take-over" in commands
+    assert "fal sandbox deploy --name me-demo" in commands
+    assert "fal sandbox deploy --name demo --take-over" in commands
 
 
 def test_take_over_overrides_and_says_so():

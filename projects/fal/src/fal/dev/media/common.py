@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 OFF = "off"
-ENV_PROTOCOL = "FAL_DEV_PREVIEW"
-ENV_MAX_ROWS = "FAL_DEV_PREVIEW_ROWS"
+ENV_PROTOCOL = "FAL_SANDBOX_PREVIEW"
+ENV_MAX_ROWS = "FAL_SANDBOX_PREVIEW_ROWS"
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
 ANIMATED_SUFFIXES = {".gif", ".webp", ".png"}
 # Formats Pillow may open: it would otherwise sniff anything (EPS runs Ghostscript).

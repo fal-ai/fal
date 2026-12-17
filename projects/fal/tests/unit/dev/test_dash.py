@@ -113,12 +113,12 @@ class FakeDashBox:
             {
                 "timestamp": "2026-11-05T21:58:00.000Z",
                 "level": "INFO",
-                "message": "[devbox] ready: idle_minutes=60",
+                "message": "[sandbox] ready: idle_minutes=60",
             },
             {
                 "timestamp": "2026-11-05T21:59:00.000Z",
                 "level": "ERROR",
-                "message": "[devbox] boom",
+                "message": "[sandbox] boom",
             },
         ]
 
@@ -204,7 +204,7 @@ def test_render_running_box():
     snapshot = _snapshot(cost=Cost(spent=4.5, per_hour=4.5))
     text = _frame(snapshot)
     for expected in [
-        "fal dev  demo",
+        "fal sandbox  demo",
         "● running",
         "devbox-demo",
         "1x GPU-H100",
@@ -258,7 +258,7 @@ def test_render_hold():
 def test_render_stopped_box():
     text = _frame(_snapshot(code="stopped"), FakeDashBox(code="stopped"))
     assert "● stopped" in text
-    assert "fal dev up" in text
+    assert "fal sandbox up" in text
     assert "rate pending" not in text
     assert "IDLE SHUTDOWN IS OFF" not in text
 
@@ -346,7 +346,7 @@ def test_poller_runs_one_exec_per_refresh():
     assert box.log_calls == 1
     snapshot = poller.snapshot
     assert snapshot.probe["admin_key_set"] is True
-    assert snapshot.logs[-1]["message"] == "[devbox] boom"
+    assert snapshot.logs[-1]["message"] == "[sandbox] boom"
     assert snapshot.errors == {}
 
 
@@ -733,7 +733,7 @@ def test_box_panel_shows_cpu_and_memory_apart_from_the_gpus():
     assert re.search(r"cpu .* 38% +16 cores", text)
     assert re.search(r"ram .* 19% +24\.0/128 GiB", text)
     assert "cores" not in _text(view.gpu_panel(probe))
-    assert "Box" in _text(view.system_panel(probe))
+    assert "Sandbox" in _text(view.system_panel(probe))
 
 
 def test_no_box_panel_for_an_older_probe_without_system_readings():
@@ -1014,12 +1014,12 @@ def test_print_once_hides_the_keys(capsys):
     box = FakeDashBox()
     tui.print_once(box, Console(width=150, force_terminal=False, color_system=None))
     out = capsys.readouterr().out
-    assert "fal dev" in out and "q quit" not in out
+    assert "fal sandbox" in out and "q quit" not in out
 
 
 def test_header_carries_the_countdown_and_unsaved_state():
     text = _frame(_snapshot())
-    header = text.split("Box")[0]
+    header = text.split("Sandbox")[0]
     assert re.search(r"stops in 1m 00s|stops in \d+m", header)
     assert "/work unsaved" in header
 
@@ -1030,9 +1030,9 @@ def test_header_shows_the_hold_end_instead_of_the_countdown():
     snapshot = _snapshot(probe)
     clock = time.strftime("%H:%M:%S", time.localtime(hold_until))
     frame = _frame(snapshot)
-    assert f"held until {clock}" in frame.split("Box")[0]
+    assert f"held until {clock}" in frame.split("Sandbox")[0]
     assert f"held until {clock}" in frame.splitlines()[-4:].__str__()
-    assert "stops in" not in frame.split("Box")[0]
+    assert "stops in" not in frame.split("Sandbox")[0]
 
 
 def test_work_panel_folds_the_snapshot_and_explains_unsaved():
@@ -1046,7 +1046,7 @@ def test_work_panel_folds_the_snapshot_and_explains_unsaved():
         r"60\.0 MB snapshot",
         text,
     )
-    expected = f"saved every {config.SAVE_INTERVAL_MINUTES} min and on fal dev down"
+    expected = f"saved every {config.SAVE_INTERVAL_MINUTES} min and on fal sandbox down"
     assert expected in " ".join(text.split())
     clean = _frame(_snapshot(_probe(work={"dirty": False})))
     assert "saved every" not in clean

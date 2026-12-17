@@ -1,8 +1,8 @@
-"""Glue between `fal dev` results and the terminal previews in term_media.
+"""Glue between `fal sandbox` results and the terminal previews in term_media.
 
 `app request` returns JSON with media URLs (fal File objects, data URIs) or raw
 bytes; show_app_result finds the media, downloads it with a size cap, and shows
-it. `fal dev view` shows local files or URLs. term_media draws images and
+it. `fal sandbox view` shows local files or URLs. term_media draws images and
 term_video videos; both load Pillow and are imported only to show something.
 """
 
@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 
+from fal.dev import envvars
 from fal.dev.media.common import (
     ENV_PROTOCOL,
     OFF,
@@ -35,7 +36,7 @@ from fal.dev.state import STATE_DIR
 if TYPE_CHECKING:
     from fal.dev.media.term_media import Terminal
 
-ENV_MAX_BYTES = "FAL_DEV_PREVIEW_MAX_MB"
+ENV_MAX_BYTES = "FAL_SANDBOX_PREVIEW_MAX_MB"
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 # Media items previewed per response; the rest are listed in the JSON anyway.
 MAX_MEDIA = 12
@@ -110,8 +111,8 @@ def find_media(body: Any, label: str = "") -> Iterator[Media]:
 def max_bytes(env=None) -> int:
     env = os.environ if env is None else env
     try:
-        return int(float(env[ENV_MAX_BYTES]) * 1024 * 1024)
-    except (KeyError, ValueError, OverflowError):
+        return int(float(envvars.get(ENV_MAX_BYTES, env)) * 1024 * 1024)
+    except (ValueError, OverflowError):
         return DEFAULT_MAX_BYTES
 
 
@@ -271,7 +272,7 @@ def _show_app_result(result: dict, out) -> None:
     show_paths(paths, term, play=_settings.play, out=out)
 
 
-# ------------------------------------------------------------ fal dev view
+# ------------------------------------------------------------ fal sandbox view
 
 
 def _human_size(num_bytes: int) -> str:
@@ -319,7 +320,7 @@ def _local_media(item: str) -> str:
 
 
 def view(args) -> int:
-    """`fal dev view`: show local files or URLs inline."""
+    """`fal sandbox view`: show local files or URLs inline."""
     from fal.dev.media import term_media
 
     term = term_media.terminal_for(args)
@@ -345,7 +346,7 @@ def view(args) -> int:
             failed += 1
             continue
         paths.append((path, ""))
-    opted_out = getattr(args, "preview", None) is False or os.environ.get(ENV_PROTOCOL)
+    opted_out = getattr(args, "preview", None) is False or envvars.get(ENV_PROTOCOL)
     if term.protocol == OFF:
         for path, _ in paths:
             print(clean(f"{describe_file(path)} (preview skipped)"))
@@ -359,7 +360,7 @@ def view(args) -> int:
         print(
             "no preview: this is not a terminal that can show images. Set "
             f"{ENV_PROTOCOL}=blocks for a text preview, or copy the file to your "
-            "machine and run `fal dev view` there.",
+            "machine and run `fal sandbox view` there.",
             file=sys.stderr,
         )
     return 1 if failed else 0

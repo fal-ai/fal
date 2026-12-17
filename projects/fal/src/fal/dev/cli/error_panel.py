@@ -1,4 +1,4 @@
-"""`fal dev` failures as a panel: what broke, why, and the command to run next.
+"""`fal sandbox` failures as a panel: what broke, why, and the command to run next.
 
 Off a terminal the same content is plain lines: `error: <title>: <message>` and
 one `try: <command>  (<why>)` line per fix.
@@ -72,7 +72,7 @@ def _print_plain(console: Console, lines: Sequence[Text]) -> None:
 
 
 def title_of(exc: DevError, command: str | None = None) -> str:
-    return exc.title or command or "fal dev"
+    return exc.title or command or "fal sandbox"
 
 
 def show(exc: DevError, console: Console, command: str | None = None) -> None:

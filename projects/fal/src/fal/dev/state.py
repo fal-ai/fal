@@ -1,4 +1,4 @@
-"""Local state for `fal dev`.
+"""Local state for `fal sandbox`.
 
 A folder remembers the box it was last used with, so commands run there later
 reattach to the same box without flags. A box remembers the team it runs as, and
@@ -36,7 +36,7 @@ def _update(path: Path, values: dict) -> None:
     if data == current:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Unique per process: editors may run several `fal dev ssh-proxy` at once.
+    # Unique per process: editors may run several `fal sandbox ssh-proxy` at once.
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     # Owner only: a box's remembered variables may hold things like tokens.
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

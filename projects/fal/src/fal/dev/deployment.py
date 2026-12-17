@@ -1,4 +1,4 @@
-"""Prepare a project source for a private ``fal dev`` box deployment.
+"""Prepare a project source for a private ``fal sandbox`` box deployment.
 
 This deliberately stops before building or registering anything.  The caller
 can use the normal prepared-deployment path after it has performed the box

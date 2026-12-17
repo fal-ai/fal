@@ -1,4 +1,4 @@
-# For the `sshd -i` sessions of `fal dev ssh-proxy`: keys only.
+# For the `sshd -i` sessions of `fal sandbox ssh-proxy`: keys only.
 # box_app.py fills in the capitalized names.
 HostKey $HOST_KEY
 PasswordAuthentication no

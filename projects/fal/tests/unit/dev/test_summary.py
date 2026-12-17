@@ -62,8 +62,10 @@ def test_a_cpu_box_shows_its_machine_type_without_a_gpu_count():
         "demo  RUNNING  app: devbox-demo  1x GPU-H100  up "
     )
     # The platform only knows upper-case machine types.
-    assert parse_args(["dev", "deploy", "--machine-type", " m "]).machine_type == "M"
-    assert parse_args(["dev", "up", "--machine-type", "gpu-h100"]).machine_type == (
+    assert (
+        parse_args(["sandbox", "deploy", "--machine-type", " m "]).machine_type == "M"
+    )
+    assert parse_args(["sandbox", "up", "--machine-type", "gpu-h100"]).machine_type == (
         "GPU-H100"
     )
 
@@ -72,7 +74,12 @@ def test_ready_card_says_how_to_connect_and_stop():
     text = _text(summary.ready_card(_snapshot(_idle_probe(3600)), FakeDashBox(), 98))
     assert "READY" in text.splitlines()[0]
     assert "ready in 1m38s" in text
-    for command in ("fal dev shell", "fal dev dash", "ssh devbox-demo", "fal dev down"):
+    for command in (
+        "fal sandbox shell",
+        "fal sandbox dash",
+        "ssh devbox-demo",
+        "fal sandbox down",
+    ):
         assert command in text
     assert "stops itself after 60 min idle" in text
 
@@ -97,7 +104,7 @@ def test_runner_phase_in_words():
     assert loading.runner_phase("pending") == "queued"
     assert (
         loading.runner_phase("docker_pull, setup")
-        == "pulling the image, starting the box"
+        == "pulling the image, starting the sandbox"
     )
     assert loading.runner_phase("requested") == "requested"
 
@@ -244,7 +251,7 @@ def test_once_the_box_is_up_the_hint_no_longer_promises_to_stop_billing(monkeypa
     )
     assert box_cli.cmd_up(args) == 130
     assert "stops billing" in hints[0]
-    assert "not the box" in hints[-1]
+    assert "not the sandbox" in hints[-1]
 
 
 def test_status_line_shows_an_active_hold_and_when_it_ends():
@@ -257,7 +264,7 @@ def test_status_line_shows_an_active_hold_and_when_it_ends():
     assert "held until" in line
     assert "(1h 30m left)" in line
     card = _text(summary.ready_card(_snapshot(probe), FakeDashBox(), now=NOW))
-    assert "fal dev hold --off" in card
+    assert "fal sandbox hold --off" in card
 
 
 def test_status_line_has_no_hold_text_without_a_hold():

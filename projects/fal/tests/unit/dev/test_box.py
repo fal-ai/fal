@@ -203,9 +203,9 @@ def test_ssh_proxy_on_windows_does_not_start_the_box(monkeypatch):
             [make_runner("r1", RunnerState.CRASH_BACKOFF)],
             1,
             True,
-            "demo  FAILED  app: devbox-demo  see why with: fal dev logs --all",
+            "demo  FAILED  app: devbox-demo  see why with: fal sandbox logs --all",
         ),
-        ([], 0, True, "demo  STOPPED  app: devbox-demo  start it with: fal dev up"),
+        ([], 0, True, "demo  STOPPED  app: devbox-demo  start it with: fal sandbox up"),
         ([], 0, False, "demo  STOPPED  app: devbox-demo  not deployed"),
     ],
 )
@@ -326,7 +326,8 @@ def test_ssh_config_entry():
 
     assert "Host devbox-demo" in entry
     assert (
-        "ProxyCommand '/path to/fal' dev ssh-proxy --name demo --team my-team" in entry
+        "ProxyCommand '/path to/fal' sandbox ssh-proxy --name demo --team my-team"
+        in entry
     )
 
 
@@ -341,7 +342,7 @@ def test_ssh_config_waits_for_a_cold_start_and_reuses_the_connection():
 def test_ssh_config_proxy_reaches_the_boxs_host():
     entry = ssh_config("demo", "fal", host="api.example.test")
 
-    assert "dev ssh-proxy --name demo --host api.example.test" in entry
+    assert "sandbox ssh-proxy --name demo --host api.example.test" in entry
     assert "--host" not in ssh_config("demo", "fal")
 
 
@@ -511,7 +512,9 @@ def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(capsys):
         box.ssh_proxy(timeout=1)
 
     err = capsys.readouterr().err
-    assert f"starting box {box.app} (about {box_module.COLD_START_MINUTES} min)" in err
+    assert (
+        f"starting sandbox {box.app} (about {box_module.COLD_START_MINUTES} min)" in err
+    )
 
 
 def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys):
@@ -717,7 +720,7 @@ def test_start_timeout_says_whether_the_box_stopped(monkeypatch):
     box.stop = MagicMock(return_value=False)
     with pytest.raises(DevError, match="may still be starting") as info:
         box.start(timeout=1)
-    assert info.value.fixes[0][0] == "fal dev down"
+    assert info.value.fixes[0][0] == "fal sandbox down"
     assert box.start_cancelled is False
     box.stop = MagicMock(return_value=True)
     with pytest.raises(DevError, match="scaled back to 0"):
@@ -746,8 +749,10 @@ def test_deploy_reads_the_starship_config_before_stopping_the_box(
 ):
     monkeypatch.setenv("STARSHIP_CONFIG", str(tmp_path / "missing.toml"))
     box = make_box()
-    box.ensure_volume = lambda: pytest.fail("touched the box before reading the config")
-    box.stop = lambda: pytest.fail("stopped the box before reading the config")
+    box.ensure_volume = lambda: pytest.fail(
+        "touched the sandbox before reading the config"
+    )
+    box.stop = lambda: pytest.fail("stopped the sandbox before reading the config")
 
     with pytest.raises(DevError, match="starship"):
         box.deploy(starship=True)

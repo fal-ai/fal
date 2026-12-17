@@ -1,4 +1,4 @@
-"""`fal dev dash`: live dashboard for a running dev box."""
+"""`fal sandbox dash`: live dashboard for a running dev box."""
 
 from __future__ import annotations
 

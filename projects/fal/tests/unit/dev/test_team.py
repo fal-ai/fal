@@ -203,7 +203,7 @@ def test_the_team_line_names_the_box_and_goes_to_stderr(capsys, monkeypatch):
 
     out, err = capsys.readouterr()
     assert out == ""
-    assert err.splitlines() == ["box b, team red"]
+    assert err.splitlines() == ["sandbox b, team red"]
 
 
 def test_the_personal_account_prints_no_team_line_unless_verbose(capsys, monkeypatch):
@@ -214,7 +214,7 @@ def test_the_personal_account_prints_no_team_line_unless_verbose(capsys, monkeyp
     verbose = _args()
     verbose.verbose = True
     get_box(verbose)
-    assert capsys.readouterr().err.splitlines() == ["box demo, team personal (me)"]
+    assert capsys.readouterr().err.splitlines() == ["sandbox demo, team personal (me)"]
 
 
 def test_no_team_line_off_a_terminal_unless_verbose(capsys, monkeypatch):
@@ -225,7 +225,7 @@ def test_no_team_line_off_a_terminal_unless_verbose(capsys, monkeypatch):
     verbose = _args(team="red")
     verbose.verbose = True
     get_box(verbose)
-    assert capsys.readouterr().err.splitlines() == ["box demo, team red"]
+    assert capsys.readouterr().err.splitlines() == ["sandbox demo, team red"]
 
 
 def test_a_quiet_box_prints_no_team_line(capsys):
@@ -433,13 +433,13 @@ def test_deploy_confirms_before_deploying(monkeypatch, events):
     box.deploy.side_effect = lambda **k: events.append("deploy") or "ok"
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
 
-    box_commands.cmd_deploy(parse_args(["dev", "deploy", "--yes"]))
+    box_commands.cmd_deploy(parse_args(["sandbox", "deploy", "--yes"]))
 
     assert events == [("confirm", {"yes": True, "name": "demo"}), "deploy"]
 
 
 def test_up_confirms_only_when_it_has_to_deploy(monkeypatch, events):
-    args = parse_args(["dev", "up"])
+    args = parse_args(["sandbox", "up"])
 
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: _fake_box(True))
     box_commands.cmd_up(args)
@@ -452,21 +452,23 @@ def test_up_confirms_only_when_it_has_to_deploy(monkeypatch, events):
 
 @pytest.mark.parametrize("command", ["deploy", "up"])
 def test_yes_is_a_flag_of_the_commands_that_deploy(command):
-    assert parse_args(["dev", *command.split(), "--yes"]).yes
-    assert not parse_args(["dev", *command.split()]).yes
+    assert parse_args(["sandbox", *command.split(), "--yes"]).yes
+    assert not parse_args(["sandbox", *command.split()]).yes
 
 
 def test_yes_is_not_a_flag_of_other_commands():
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "status", "--yes"])
+        parse_args(["sandbox", "status", "--yes"])
 
 
 def test_team_help_says_it_is_remembered(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "up", "--help"])
+        parse_args(["sandbox", "up", "--help"])
 
     out = " ".join(capsys.readouterr().out.split())
-    assert re.search(r"--team TEAM Team the box runs as \(remembered per box\)", out)
+    assert re.search(
+        r"--team TEAM Team the sandbox runs as \(remembered per sandbox\)", out
+    )
 
 
 def test_ssh_proxy_does_not_announce_the_account(monkeypatch):
@@ -478,6 +480,6 @@ def test_ssh_proxy_does_not_announce_the_account(monkeypatch):
         box_commands, "get_box", lambda args, **kwargs: seen.update(kwargs) or box
     )
 
-    box_commands.cmd_ssh_proxy(parse_args(["dev", "ssh-proxy"]))
+    box_commands.cmd_ssh_proxy(parse_args(["sandbox", "ssh-proxy"]))
 
     assert seen == {"quiet": True, "remember": False}

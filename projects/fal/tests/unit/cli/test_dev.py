@@ -35,7 +35,7 @@ def _run(monkeypatch, module, handler, argv):
 
 
 def test_dev_deploy_defaults(monkeypatch):
-    args = _run(monkeypatch, "box", "deploy", ["dev", "deploy"])
+    args = _run(monkeypatch, "box", "deploy", ["sandbox", "deploy"])
 
     assert args.name is None
     assert args.machine_type is None
@@ -47,37 +47,41 @@ def test_dev_deploy_defaults(monkeypatch):
     assert not args.no_save
     assert args.dockerfile is None
     assert not args.team_data
-    assert parse_args(["dev", "deploy", "--team-data"]).team_data
+    assert parse_args(["sandbox", "deploy", "--team-data"]).team_data
 
 
 def test_dev_box_commands_run_their_handlers(monkeypatch):
-    up = _run(monkeypatch, "box", "up", ["dev", "up", "--machine-type", "GPU-B200"])
+    up = _run(monkeypatch, "box", "up", ["sandbox", "up", "--machine-type", "GPU-B200"])
     assert up.machine_type == "GPU-B200"
     assert not up.starship
-    assert parse_args(["dev", "up", "--starship"]).starship
-    assert parse_args(["dev", "deploy", "--starship"]).starship
-    assert _run(monkeypatch, "box", "down", ["dev", "down", "--no-save"]).no_save
-    proxy = _run(monkeypatch, "box", "ssh_proxy", ["dev", "ssh-proxy", "--name", "k"])
+    assert parse_args(["sandbox", "up", "--starship"]).starship
+    assert parse_args(["sandbox", "deploy", "--starship"]).starship
+    assert _run(monkeypatch, "box", "down", ["sandbox", "down", "--no-save"]).no_save
+    proxy = _run(
+        monkeypatch, "box", "ssh_proxy", ["sandbox", "ssh-proxy", "--name", "k"]
+    )
     assert proxy.name == "k"
-    assert _run(monkeypatch, "box", "hold", ["dev", "hold", "2.5"]).hours == 2.5
-    assert _run(monkeypatch, "box", "hold", ["dev", "hold", "--off"]).off
-    assert _run(monkeypatch, "box", "hold", ["dev", "hold", "0"]).hours == 0
-    assert _run(monkeypatch, "box", "down", ["dev", "down", "--yes"]).yes
+    assert _run(monkeypatch, "box", "hold", ["sandbox", "hold", "2.5"]).hours == 2.5
+    assert _run(monkeypatch, "box", "hold", ["sandbox", "hold", "--off"]).off
+    assert _run(monkeypatch, "box", "hold", ["sandbox", "hold", "0"]).hours == 0
+    assert _run(monkeypatch, "box", "down", ["sandbox", "down", "--yes"]).yes
 
 
 def test_dev_gpu_flag_is_gone():
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "up", "--gpu", "GPU-B200"])
+        parse_args(["sandbox", "up", "--gpu", "GPU-B200"])
 
 
 def test_dev_exec_keeps_command_after_separator(monkeypatch):
-    args = _run(monkeypatch, "box", "exec", ["dev", "exec", "--", "nvidia-smi", "-L"])
+    args = _run(
+        monkeypatch, "box", "exec", ["sandbox", "exec", "--", "nvidia-smi", "-L"]
+    )
 
     assert args.command[-2:] == ["nvidia-smi", "-L"]
 
 
 def test_dev_accepts_team():
-    args = parse_args(["dev", "status", "--team", "my-team"])
+    args = parse_args(["sandbox", "status", "--team", "my-team"])
 
     assert args.team == "my-team"
 
@@ -86,12 +90,12 @@ def test_dev_accepts_team():
 @pytest.mark.parametrize("command", ["status", "dash"])
 def test_dev_rejects_invalid_box_names(command, name):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", *command.split(), "--name", name])
+        parse_args(["sandbox", *command.split(), "--name", name])
 
 
 def test_dev_exec_help_explains_shell_syntax(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "exec", "--help"])
+        parse_args(["sandbox", "exec", "--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert "need bash -c" in out
     assert "exec -- bash -c 'df -h && ls /work'" in out
@@ -99,14 +103,17 @@ def test_dev_exec_help_explains_shell_syntax(capsys):
 
 
 def test_dev_group_includes_dash(monkeypatch):
-    assert _run(monkeypatch, "dash", "dash", ["dev", "dash", "--once"]).once
-    assert _run(monkeypatch, "box", "up", ["dev", "up", "--dash"]).dash
+    assert _run(monkeypatch, "dash", "dash", ["sandbox", "dash", "--once"]).once
+    assert _run(monkeypatch, "box", "up", ["sandbox", "up", "--dash"]).dash
 
 
 def test_dev_names_are_flags_everywhere(monkeypatch):
-    assert _run(monkeypatch, "dash", "dash", ["dev", "dash", "--name", "k"]).name == "k"
+    assert (
+        _run(monkeypatch, "dash", "dash", ["sandbox", "dash", "--name", "k"]).name
+        == "k"
+    )
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "dash", "k"])
+        parse_args(["sandbox", "dash", "k"])
 
 
 def test_default_name_from_env(monkeypatch):
@@ -144,7 +151,7 @@ def test_resolve_name_uses_the_remembered_name_per_folder(monkeypatch, tmp_path)
 
 
 def test_building_the_parsers_imports_no_handler_module():
-    """`fal` builds every parser on each run, so `fal dev` must stay cheap."""
+    """`fal` builds every parser on each run, so `fal sandbox` must stay cheap."""
     script = (
         "import sys\n"
         "from fal.cli.main import parse_args\n"
@@ -181,7 +188,7 @@ def _leaf_parsers(parser):
 
 def test_every_dev_command_resolves_its_handler():
     dev = next(
-        action.choices["dev"]
+        action.choices["sandbox"]
         for action in _get_main_parser()._actions
         if isinstance(action, argparse._SubParsersAction)
     )
@@ -196,7 +203,7 @@ def test_every_dev_command_resolves_its_handler():
 def test_dev_dash_takes_no_app_or_idle_override():
     for flag in (["--app", "x"], ["--idle-minutes", "30"]):
         with pytest.raises(FalParserExit):
-            parse_args(["dev", "dash", *flag])
+            parse_args(["sandbox", "dash", *flag])
 
 
 def _runner(runner_id, state, uptime):
@@ -226,9 +233,9 @@ def test_dev_shell_and_exec_open_a_session_on_the_boxs_runner(monkeypatch, fake_
         "run",
         lambda *args, **kwargs: execs.append(args) or 0,
     )
-    shell = parse_args(["dev", "shell"])
+    shell = parse_args(["sandbox", "shell"])
     shell.console = MagicMock()
-    exec_ = parse_args(["dev", "exec", "--", "nvidia-smi"])
+    exec_ = parse_args(["sandbox", "exec", "--", "nvidia-smi"])
     exec_.console = MagicMock()
 
     assert box_commands.cmd_shell(shell) == 0
@@ -251,7 +258,7 @@ def test_dev_logs_follow_the_live_runner(monkeypatch, fake_box):
         "_stream_logs",
         lambda *args: followed.append(args) or iter(()),
     )
-    args = parse_args(["dev", "logs"])
+    args = parse_args(["sandbox", "logs"])
     args.console = MagicMock()
 
     box_commands.cmd_logs(args)
@@ -268,10 +275,10 @@ def test_dev_logs_on_a_stopped_box_points_at_all(fake_box):
     from fal.dev.errors import DevError
 
     fake_box.require_runner.side_effect = DevError("devbox-k is not running.")
-    args = parse_args(["dev", "logs"])
+    args = parse_args(["sandbox", "logs"])
     args.console = MagicMock()
 
-    with pytest.raises(DevError, match="not running.*fal dev logs --all"):
+    with pytest.raises(DevError, match="not running.*fal sandbox logs --all"):
         box_commands.cmd_logs(args)
 
 
@@ -298,7 +305,7 @@ def test_dev_logs_all_picks_the_latest_started_not_the_shortest_lived(
         "get_runner_info",
         lambda rest, runner_id: MagicMock(started_at=starts[runner_id]),
     )
-    args = parse_args(["dev", "logs", "--all"])
+    args = parse_args(["sandbox", "logs", "--all"])
     args.console = MagicMock()
 
     box_commands.cmd_logs(args)
@@ -319,7 +326,7 @@ def test_dev_logs_all_reads_the_runner_that_is_still_around(monkeypatch, fake_bo
         _runner("backing-off", RunnerState.CRASH_BACKOFF, 900),
         _runner("older", RunnerState.PENDING, 1800),
     ]
-    args = parse_args(["dev", "logs", "--all"])
+    args = parse_args(["sandbox", "logs", "--all"])
     args.console = MagicMock()
 
     box_commands.cmd_logs(args)
@@ -331,13 +338,13 @@ def test_dev_logs_all_reads_the_runner_that_is_still_around(monkeypatch, fake_bo
 
 def test_dev_ssh_config_proxy_keeps_the_host_and_team(monkeypatch, capsys):
     args = parse_args(
-        ["dev", "ssh-config", "--name", "k", "--host", "api.test", "--team", "t"]
+        ["sandbox", "ssh-config", "--name", "k", "--host", "api.test", "--team", "t"]
     )
 
     box_commands.cmd_ssh_config(args)
 
     entry = capsys.readouterr().out
-    assert "dev ssh-proxy --name k --host api.test --team t" in entry
+    assert "sandbox ssh-proxy --name k --host api.test --team t" in entry
 
 
 def _named_box(exists):
@@ -390,31 +397,31 @@ def test_creating_commands_remember_the_name_only_after_they_succeed(monkeypatch
     _patch_get_box(monkeypatch, box)
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
     monkeypatch.setattr(box_commands, "_confirm_deploy", lambda *a: None)
-    args = parse_args(["dev", "deploy", "--name", "typo"])
+    args = parse_args(["sandbox", "deploy", "--name", "typo"])
 
     with pytest.raises(RuntimeError):
         box_commands.cmd_deploy(args)
-    assert resolve_name(parse_args(["dev", "status"])) != "typo"
+    assert resolve_name(parse_args(["sandbox", "status"])) != "typo"
 
     box.deploy.side_effect = None
     box.deploy.return_value = "ok"
     box_commands.cmd_deploy(args)
-    assert resolve_name(parse_args(["dev", "status"])) == "typo"
+    assert resolve_name(parse_args(["sandbox", "status"])) == "typo"
 
 
 def test_up_says_when_it_creates_a_box_from_a_remembered_name(monkeypatch, capsys):
-    remember_name(parse_args(["dev", "up"]), "typo")
+    remember_name(parse_args(["sandbox", "up"]), "typo")
     box = _named_box(exists=False)
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
     monkeypatch.setattr(box_commands, "_confirm_deploy", lambda *a: None)
     box.up.return_value = MagicMock(runner_id="r1", machine_type="GPU-RTXPRO6000")
-    args = parse_args(["dev", "up"])
+    args = parse_args(["sandbox", "up"])
     args.console = MagicMock()
 
     box_commands.cmd_up(args)
 
     err = capsys.readouterr().err
-    assert "no box named typo exists yet (remembered for this folder)" in err
+    assert "no sandbox named typo exists yet (remembered for this folder)" in err
     box.up.assert_called_once()
 
 
@@ -424,11 +431,11 @@ def test_ssh_proxy_reports_the_failure_reason_on_stderr(monkeypatch, capsys):
     monkeypatch.setattr(box_commands, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(box_commands, "_cleanup_on_hangup", lambda: None)
 
-    args = parse_args(["dev", "ssh-proxy", "--name", "k"])
+    args = parse_args(["sandbox", "ssh-proxy", "--name", "k"])
 
     assert args.func(args) == 1
     err = capsys.readouterr().err
-    assert "error: fal dev ssh-proxy failed: fal API unreachable" in err
+    assert "error: fal sandbox ssh-proxy failed: fal API unreachable" in err
 
 
 def test_ssh_proxy_leaves_dev_errors_to_the_error_panel(monkeypatch):
@@ -440,38 +447,40 @@ def test_ssh_proxy_leaves_dev_errors_to_the_error_panel(monkeypatch):
     monkeypatch.setattr(box_commands, "_cleanup_on_hangup", lambda: None)
 
     with pytest.raises(DevError, match="did not start"):
-        box_commands.cmd_ssh_proxy(parse_args(["dev", "ssh-proxy", "--name", "k"]))
+        box_commands.cmd_ssh_proxy(parse_args(["sandbox", "ssh-proxy", "--name", "k"]))
 
 
 def test_dev_hold_off_rejects_hours(monkeypatch):
-    args = parse_args(["dev", "hold", "--off", "2"])
-    monkeypatch.setattr(box_commands, "get_box", lambda a: pytest.fail("no box"))
+    args = parse_args(["sandbox", "hold", "--off", "2"])
+    monkeypatch.setattr(box_commands, "get_box", lambda a: pytest.fail("no sandbox"))
     with pytest.raises(DevError, match="--off takes no hours") as caught:
         box_commands.cmd_hold(args)
     assert caught.value.code == 2
 
 
 def test_dev_hold_without_hours_or_off_is_a_usage_error(monkeypatch):
-    args = parse_args(["dev", "hold"])
-    monkeypatch.setattr(box_commands, "get_box", lambda a: pytest.fail("no box"))
+    args = parse_args(["sandbox", "hold"])
+    monkeypatch.setattr(box_commands, "get_box", lambda a: pytest.fail("no sandbox"))
     with pytest.raises(DevError, match="say how many hours") as caught:
         box_commands.cmd_hold(args)
     assert caught.value.code == 2
 
 
 def test_dev_list_status_and_destroy_parse(monkeypatch):
-    listed = _run(monkeypatch, "box", "list", ["dev", "list", "--team", "t", "--json"])
+    listed = _run(
+        monkeypatch, "box", "list", ["sandbox", "list", "--team", "t", "--json"]
+    )
     assert listed.json
     assert listed.team == "t"
     assert not hasattr(listed, "name")
-    assert _run(monkeypatch, "box", "status", ["dev", "status", "--json"]).json
-    assert not _run(monkeypatch, "box", "status", ["dev", "status"]).json
-    destroy = _run(monkeypatch, "box", "destroy", ["dev", "destroy", "--name", "x"])
+    assert _run(monkeypatch, "box", "status", ["sandbox", "status", "--json"]).json
+    assert not _run(monkeypatch, "box", "status", ["sandbox", "status"]).json
+    destroy = _run(monkeypatch, "box", "destroy", ["sandbox", "destroy", "--name", "x"])
     assert destroy.name == "x"
     assert not destroy.yes
-    assert parse_args(["dev", "destroy", "--yes"]).yes
+    assert parse_args(["sandbox", "destroy", "--yes"]).yes
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "destroy", "--keep-data"])
+        parse_args(["sandbox", "destroy", "--keep-data"])
 
 
 def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
@@ -489,7 +498,7 @@ def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
 
 
 def _destroy_args(**values):
-    args = parse_args(["dev", "destroy", "--name", "gone"])
+    args = parse_args(["sandbox", "destroy", "--name", "gone"])
     args.console = MagicMock()
     for key, value in values.items():
         setattr(args, key, value)
@@ -512,7 +521,7 @@ def test_destroy_with_yes_deletes_forgets_and_says_the_volume_is_kept(
     said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
     assert "killed 2 runner" in said
     assert "volume devbox-gone is kept (no delete API yet)" in said
-    assert "fal dev up --name gone" in said
+    assert "fal sandbox up --name gone" in said
 
 
 def test_destroy_with_yes_needs_an_explicit_name(monkeypatch):
@@ -537,7 +546,7 @@ def test_list_does_not_remember_the_team(monkeypatch):
     monkeypatch.setattr(box_commands, "resolve_account", fake_resolve)
     monkeypatch.setattr(inventory, "list_boxes", lambda *a, **k: [])
     monkeypatch.setattr(box_commands, "SyncServerlessClient", MagicMock())
-    args = parse_args(["dev", "list", "--team", "t"])
+    args = parse_args(["sandbox", "list", "--team", "t"])
     args.console = MagicMock()
 
     box_commands.cmd_list(args)
@@ -580,7 +589,7 @@ def test_destroy_refuses_what_is_not_a_devbox(monkeypatch):
 
     box = _destroy_box(monkeypatch, app="dev-other")
 
-    with pytest.raises(DevError, match="not a dev box"):
+    with pytest.raises(DevError, match="not a sandbox"):
         box_commands.cmd_destroy(_destroy_args(yes=True))
     box.destroy.assert_not_called()
 
@@ -590,7 +599,7 @@ def test_destroy_of_a_missing_box_is_an_error(monkeypatch):
 
     box = _destroy_box(monkeypatch, exists=False)
 
-    with pytest.raises(DevError, match="no box named"):
+    with pytest.raises(DevError, match="no sandbox named"):
         box_commands.cmd_destroy(_destroy_args(yes=True))
     box.destroy.assert_not_called()
 
@@ -609,7 +618,7 @@ def test_box_destroy_refuses_non_devbox_apps_and_keeps_the_volume(monkeypatch):
     assert box.destroy() == (["r"], True)
     assert calls[0][0] == "devbox-demo"
     box.app = "dev-other"
-    with pytest.raises(DevError, match="not a dev box"):
+    with pytest.raises(DevError, match="not a sandbox"):
         box.destroy()
 
 
@@ -620,7 +629,7 @@ def test_down_points_at_destroy(monkeypatch):
 
     box_commands.cmd_down(args)
 
-    assert "fal dev destroy" in args.console.print.call_args.args[0]
+    assert "fal sandbox destroy" in args.console.print.call_args.args[0]
 
 
 def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
@@ -634,7 +643,7 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
     monkeypatch.setattr(
         "fal.dev.cli.dash.payload", lambda b, s: '{"info": {"state": "stopped"}}'
     )
-    args = parse_args(["dev", "status", "--json"])
+    args = parse_args(["sandbox", "status", "--json"])
     args.console = MagicMock()
 
     assert box_commands.cmd_status(args) is None
@@ -657,7 +666,7 @@ def test_list_prints_json_with_the_remembered_box(monkeypatch):
     monkeypatch.setattr(inventory, "list_boxes", lambda *a, **k: [row, other])
     monkeypatch.setattr(box_commands, "SyncServerlessClient", MagicMock())
     monkeypatch.setattr(box_commands, "remembered_name", lambda args: "b")
-    args = parse_args(["dev", "list", "--json"])
+    args = parse_args(["sandbox", "list", "--json"])
     args.console = MagicMock()
 
     box_commands.cmd_list(args)
@@ -693,7 +702,7 @@ def test_hold_until_reads_the_hold_and_raises_on_garbage(monkeypatch):
 def test_dev_deploy_takes_secrets_and_variables_and_their_removal():
     args = parse_args(
         [
-            "dev",
+            "sandbox",
             "deploy",
             "--secret",
             "HF_TOKEN",
@@ -713,12 +722,12 @@ def test_dev_deploy_takes_secrets_and_variables_and_their_removal():
     assert args.secret == ["HF_TOKEN", "REGISTRY_TOKEN"]
     assert dict(args.set_env) == {"FOO": "a=b", "EMPTY": ""}
     assert args.unset_secret == ["OLD"] and args.unset_env == ["STALE"]
-    defaults = parse_args(["dev", "deploy"])
+    defaults = parse_args(["sandbox", "deploy"])
     assert defaults.secret == [] and defaults.set_env == []
 
 
 def test_dev_up_takes_secrets_and_variables_for_the_first_deploy():
-    args = parse_args(["dev", "up", "--secret", "HF_TOKEN", "--set-env", "A=1"])
+    args = parse_args(["sandbox", "up", "--secret", "HF_TOKEN", "--set-env", "A=1"])
 
     assert args.secret == ["HF_TOKEN"] and dict(args.set_env) == {"A": "1"}
     assert not hasattr(args, "unset_secret")
@@ -736,12 +745,12 @@ def test_dev_up_takes_secrets_and_variables_for_the_first_deploy():
 )
 def test_dev_deploy_rejects_bad_secret_and_variable_names(flags):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "deploy", *flags])
+        parse_args(["sandbox", "deploy", *flags])
 
 
 def test_deploy_help_says_secrets_are_team_level(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "deploy", "--help"])
+        parse_args(["sandbox", "deploy", "--help"])
 
     out = " ".join(capsys.readouterr().out.split())
     assert "--secret passes a team secret by name" in out
@@ -757,7 +766,7 @@ def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
     monkeypatch.setattr(box_commands, "_confirm_deploy", lambda *a: None)
     args = parse_args(
         [
-            "dev",
+            "sandbox",
             "deploy",
             "--secret",
             "HF_TOKEN",
@@ -779,5 +788,5 @@ def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
 def test_a_secret_value_slipped_into_a_flag_is_never_echoed(capsys):
     for flags in (["--secret", "HF_TOKEN=hf_leak"], ["--set-env", "hf_leak"]):
         with pytest.raises(FalParserExit):
-            parse_args(["dev", "deploy", *flags])
+            parse_args(["sandbox", "deploy", *flags])
         assert "hf_leak" not in capsys.readouterr().err

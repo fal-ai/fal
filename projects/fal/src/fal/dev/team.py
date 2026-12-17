@@ -1,4 +1,4 @@
-"""Choosing the account a `fal dev` box runs as, and guarding production teams.
+"""Choosing the account a `fal sandbox` box runs as, and guarding production teams.
 
 Without a team, fal uses the one set with `fal account set`. A box never does:
 it runs as the team passed with --team (remembered per box), else as your
@@ -119,7 +119,7 @@ def announce(
     """
     if not verbose and (account.personal or not sys.stderr.isatty()):
         return
-    where = f"box {name}, " if name else ""
+    where = f"sandbox {name}, " if name else ""
     log(f"{where}team {account}")
 
 

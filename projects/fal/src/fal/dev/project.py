@@ -1,4 +1,4 @@
-"""Resolve the local source and settings for a project-backed dev box."""
+"""Resolve the local source and settings for a project-backed sandbox."""
 
 from __future__ import annotations
 
@@ -15,7 +15,12 @@ from fal.cli._utils import is_app_name
 from fal.cli.parser import RefAction
 from fal.dev.errors import DevError
 
-CONFIG_NAME = "fal.devbox.toml"
+CONFIG_NAME = "fal.sandbox.toml"
+# The name before the rename: still read, with a hint, when no fal.sandbox.toml
+# is beside it. Its [devbox] table is accepted in either file.
+LEGACY_CONFIG_NAME = "fal.devbox.toml"
+TABLE = "sandbox"
+LEGACY_TABLE = "devbox"
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,7 @@ def resolve_project(
     serve: bool | None = None,
     previous_app: str | None = None,
 ) -> Project | None:
-    """Resolve a devbox source without loading or executing the selected app."""
+    """Resolve a sandbox source without loading or executing the selected app."""
     directory = directory.expanduser().resolve()
     config_path = _find_config(directory)
     config_directory = config_path.parent if config_path else directory
@@ -72,7 +77,7 @@ def resolve_project(
     if serve is not None and not isinstance(serve, bool):
         raise DevError("serve must be true or false")
 
-    devbox = config["devbox"] if config else {}
+    devbox = config[TABLE] if config else {}
     features = config["features"] if config else {}
     config_app = devbox.get("app")
     config_dockerfile = devbox.get("dockerfile")
@@ -92,7 +97,8 @@ def resolve_project(
         selected_dockerfile = _resolve_dockerfile(source_directory, config_dockerfile)
     else:
         if config is not None:
-            raise DevError("fal.devbox.toml must declare a source: app or dockerfile")
+            name = config_path.name if config_path else CONFIG_NAME
+            raise DevError(f"{name} must declare a source: app or dockerfile")
         selected_app = _discover_app(project_root, previous_app)
         selected_dockerfile = None
 
@@ -125,9 +131,19 @@ def resolve_project(
 def _find_config(directory: Path) -> Path | None:
     for candidate in _ancestors_to_boundary(directory):
         path = candidate / CONFIG_NAME
+        legacy = candidate / LEGACY_CONFIG_NAME
         if path.is_file():
+            if legacy.is_file():
+                _warn(f"{legacy} is ignored: {CONFIG_NAME} beside it is used")
             return path
+        if legacy.is_file():
+            _warn(f"{legacy}: rename it to {CONFIG_NAME}")
+            return legacy
     return None
+
+
+def _warn(message: str) -> None:
+    print(f"warning: {message}", file=sys.stderr)
 
 
 def _find_project_root(directory: Path) -> Path:
@@ -154,33 +170,34 @@ def _read_config(path: Path) -> dict[str, dict[str, Any]]:
         raise DevError(f"could not read {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise DevError(f"{path} must contain TOML tables")
-    unknown = set(data) - {"devbox", "features"}
+    unknown = set(data) - {TABLE, LEGACY_TABLE, "features"}
     if unknown:
         raise DevError(f"unknown table in {path.name}: {sorted(unknown)[0]}")
-    devbox = _table(data, "devbox", path)
+    if TABLE in data and LEGACY_TABLE in data:
+        raise DevError(
+            f"{path.name} has both [{TABLE}] and [{LEGACY_TABLE}]; keep [{TABLE}]"
+        )
+    table = LEGACY_TABLE if LEGACY_TABLE in data else TABLE
+    devbox = _table(data, table, path)
     features = _table(data, "features", path)
     _validate_keys(
         devbox,
         {"app", "dockerfile", "serve", "machine_type", "idle_timeout", "persistent"},
-        "devbox",
+        table,
     )
     _validate_keys(features, {"ssh", "hot_reload"}, "features")
     _validate_string(devbox, "app")
     _validate_string(devbox, "dockerfile")
-    _validate_bool(devbox, "serve", "devbox")
+    _validate_bool(devbox, "serve", table)
     _validate_string(devbox, "machine_type")
     _validate_int(devbox, "idle_timeout", minimum=1)
-    _validate_bool(devbox, "persistent", "devbox")
+    _validate_bool(devbox, "persistent", table)
     _validate_bool(features, "ssh", "features")
     if "hot_reload" in features:
         # Files written for the old hot reload feature keep loading.
-        print(
-            f"warning: {path.name}: features.hot_reload is no longer supported "
-            "and is ignored",
-            file=sys.stderr,
-        )
+        _warn(f"{path.name}: features.hot_reload is no longer supported, ignored")
         features = {k: v for k, v in features.items() if k != "hot_reload"}
-    return {"devbox": devbox, "features": features}
+    return {TABLE: devbox, "features": features}
 
 
 def _table(data: dict[str, Any], name: str, path: Path) -> dict[str, Any]:
@@ -251,5 +268,5 @@ def _discover_app(root: Path, previous: str | None) -> str | None:
     if len(apps) == 1:
         return next(iter(apps))
     if len(apps) > 1:
-        raise DevError("multiple fal apps found. Use --app or fal.devbox.toml")
+        raise DevError(f"multiple fal apps found. Use --app or {CONFIG_NAME}")
     return None

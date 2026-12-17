@@ -1,4 +1,4 @@
-"""Glitch-dust loading states for `fal dev` waits and the dash.
+"""Glitch-dust loading states for `fal sandbox` waits and the dash.
 
 Chunky clusters of square pixels grow, flicker and fade in a panel while
 something slow happens, with the real status, the elapsed time and the typical
@@ -6,9 +6,9 @@ duration under it. More clusters burn as the progress (a time-based guess
 unless the caller knows better) moves on; now and then a cluster's row jumps
 sideways. The status text itself is never scrambled.
 
-`Loading` runs a wait in a terminal (`fal dev up`); the dash calls
+`Loading` runs a wait in a terminal (`fal sandbox up`); the dash calls
 `dust_panel_body` from its own render loop. Without a TTY, with
-``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or ``FAL_DEV_NO_ANIMATION=1``,
+``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or ``FAL_SANDBOX_NO_ANIMATION=1``,
 `Loading` prints plain status lines instead.
 
 Frames are pure functions of the time, so they are deterministic and testable.
@@ -24,6 +24,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Callable, Mapping
 
+from fal.dev import envvars
+
 if TYPE_CHECKING:
     from rich.console import Console, RenderableType
     from rich.live import Live
@@ -31,13 +33,13 @@ if TYPE_CHECKING:
 
 FPS = 12
 HEARTBEAT_SECONDS = 30
-NO_ANIMATION_ENV = "FAL_DEV_NO_ANIMATION"
+NO_ANIMATION_ENV = "FAL_SANDBOX_NO_ANIMATION"
 # Narrower or shorter terminals get one line instead of the panel.
 MIN_PANEL_WIDTH = 60
 MIN_PANEL_HEIGHT = 12
 DUST_ROWS = 4
 
-# Waits of `fal dev`: label and typical seconds, from real runs.
+# Waits of `fal sandbox`: label and typical seconds, from real runs.
 STATES: dict[str, tuple[str, int]] = {
     "gpu-runner": ("waiting for a runner", 100),
     "weights": ("loading the model", 35),
@@ -47,7 +49,7 @@ STATES: dict[str, tuple[str, int]] = {
 RUNNER_PHASES = {
     "pending": "queued",
     "docker_pull": "pulling the image",
-    "setup": "starting the box",
+    "setup": "starting the sandbox",
 }
 # A wait at least this long ends with the terminal bell, for whoever looked away.
 BELL_SECONDS = 20
@@ -308,7 +310,12 @@ def animation_enabled(stream=None, environ: Mapping[str, str] | None = None) -> 
     """False for non-TTYs, NO_COLOR, TERM=dumb, non-UTF-8 and the off switch."""
     env = os.environ if environ is None else environ
     stream = sys.stderr if stream is None else stream
-    if env.get(NO_ANIMATION_ENV, "").strip().lower() not in ("", "0", "false", "no"):
+    if envvars.get(NO_ANIMATION_ENV, env).strip().lower() not in (
+        "",
+        "0",
+        "false",
+        "no",
+    ):
         return False
     if env.get("NO_COLOR") or env.get("TERM", "").lower() == "dumb":
         return False

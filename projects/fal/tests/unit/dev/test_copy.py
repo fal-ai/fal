@@ -102,19 +102,19 @@ def test_cmd_cp_runs_scp_with_the_ssh_config(monkeypatch, tmp_path):
     monkeypatch.setattr(box_commands, "_run_scp", fake_call)
     monkeypatch.setattr(box_commands, "_fal_command", lambda: "/bin/fal")
     (tmp_path / "f").write_text("hi")
-    args = parse_args(["dev", "cp", str(tmp_path / "f"), ":/data/f", "--name", "b"])
+    args = parse_args(["sandbox", "cp", str(tmp_path / "f"), ":/data/f", "--name", "b"])
     args.console = MagicMock()
 
     box_commands.cmd_cp(args)
 
     assert seen["argv"][-1].endswith(":/data/f")
-    assert "ProxyCommand /bin/fal dev ssh-proxy --name b" in seen["config"]
+    assert "ProxyCommand /bin/fal sandbox ssh-proxy --name b" in seen["config"]
 
 
 def test_cmd_cp_reports_scp_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(copy, "find_scp", lambda: "scp")
     monkeypatch.setattr(box_commands, "_run_scp", lambda argv: 1)
-    args = parse_args(["dev", "cp", ":/a", str(tmp_path), "--name", "b"])
+    args = parse_args(["sandbox", "cp", ":/a", str(tmp_path), "--name", "b"])
     args.console = MagicMock()
 
     with pytest.raises(DevError, match="exit 1"):
@@ -134,8 +134,8 @@ def test_run_scp_terminates_the_child_when_interrupted(monkeypatch):
 
 def test_cp_help_explains_the_colon(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "cp", "--help"])
+        parse_args(["sandbox", "cp", "--help"])
 
     out = capsys.readouterr().out
-    assert "fal dev cp :/work/out.mp4 ." in out
+    assert "fal sandbox cp :/work/out.mp4 ." in out
     assert "lands inside it" in out

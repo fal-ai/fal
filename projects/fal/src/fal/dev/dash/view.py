@@ -1,4 +1,4 @@
-"""Rendering for `fal dev dash`: a Snapshot in, a rich renderable out."""
+"""Rendering for `fal sandbox dash`: a Snapshot in, a rich renderable out."""
 
 from __future__ import annotations
 
@@ -72,14 +72,14 @@ PROCESS_NAME_WIDTH = 20
 LOG_LINE_MAX_CHARS = 500
 # Lines the platform logs for every runner exec, including the dashboard's own probes.
 NOISE_PREFIXES = ("Skipping authentication for /Isolate/",)
-# What the box's watchdog counts as activity (also in `fal dev dash --help`).
+# What the box's watchdog counts as activity (also in `fal sandbox dash --help`).
 IDLE_RESETS = (
     "terminal input, SSH or editor clients, GPU use of "
     f"{config.GPU_BUSY_PCT:g}% or more, Claude sessions, holds"
 )
 NOT_RUNNING_HINTS = {
-    "stopped": "The box is stopped. Start it with `fal dev up`.",
-    "failed": "The box failed to start; see its logs.",
+    "stopped": "The sandbox is stopped. Start it with `fal sandbox up`.",
+    "failed": "The sandbox failed to start; see its logs.",
 }
 
 
@@ -289,7 +289,7 @@ class _Segments:
 def header(snapshot: Snapshot, box: Box, now: float) -> RenderableType:
     state = snapshot.state
     if state is None:
-        return _panel(Text("looking up the box ...", style=MUTED), "fal dev")
+        return _panel(Text("looking up the sandbox ...", style=MUTED), "fal sandbox")
     num_gpus = len(snapshot.probe["gpus"]) if snapshot.probe else 0
     machine_type = state.machine_type or "?"
     if num_gpus or config.is_gpu(machine_type):
@@ -312,7 +312,7 @@ def header(snapshot: Snapshot, box: Box, now: float) -> RenderableType:
         if guess:
             segments.append(_estimate(guess))
     line = _Segments(segments, Text(f" {get_column_separator_icon()} ", style=BORDER))
-    title = Text.styled("fal dev", style=f"bold {ACCENT}") + Text(
+    title = Text.styled("fal sandbox", style=f"bold {ACCENT}") + Text(
         f"  {box.name}", style=TITLE
     )
     if state.code == "starting":
@@ -431,7 +431,7 @@ def system_panel(probe: dict, history: dict | None = None) -> RenderableType | N
     _add_system_rows(table, probe)
     if not table.row_count:
         return None
-    return _panel(Group(table, *_trend(history, "cpu")), "Box")
+    return _panel(Group(table, *_trend(history, "cpu")), "Sandbox")
 
 
 def _trend(history: dict | None, name: str) -> list[RenderableType]:
@@ -590,7 +590,7 @@ def watchdog_banner(probe: dict, view: IdleView) -> RenderableType | None:
         return None
     lines = [w for w in probe["warnings"] if "idle shutdown" in w]
     text = Text("IDLE SHUTDOWN IS OFF", style="bold")
-    text.append("  this box bills until you stop it (press d)\n")
+    text.append("  this sandbox bills until you stop it (press d)\n")
     text.append(" ".join(lines) or "idle shutdown is off")
     bar = Padding(text, (0, 1), style=f"white on {ERROR}", expand=True)
     return Group(bar, Text(""))
@@ -634,7 +634,7 @@ def work_panel(probe: dict, box_now: float) -> RenderableType:
     if dirty:
         unsaved += Text(
             f" {get_inline_separator_icon()} saved every "
-            f"{config.SAVE_INTERVAL_MINUTES} min and on fal dev down",
+            f"{config.SAVE_INTERVAL_MINUTES} min and on fal sandbox down",
             style=MUTED,
         )
     # The stamp is touched by a save and by the restore at start.
@@ -795,10 +795,10 @@ def body(
         return Group(*parts, _panel(Text(hint, style=MUTED), ""))
     if probe is None:
         panels = [
-            _panel(Text("waiting for the box", style=MUTED), title)
+            _panel(Text("waiting for the sandbox", style=MUTED), title)
             for title in (
                 *(["GPU"] if config.is_gpu(state.machine_type or "GPU") else []),
-                "Box",
+                "Sandbox",
                 "Idle shutdown",
                 "/work snapshot",
                 "Connections",

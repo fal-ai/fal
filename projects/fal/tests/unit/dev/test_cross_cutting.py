@@ -1,4 +1,4 @@
-"""Help, errors, JSON results, streams and exit codes shared by `fal dev` commands."""
+"""Help, errors, JSON results, streams and exit codes shared by `fal sandbox`."""
 
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ def _console():
 
 
 def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(capsys):
-    text = _help(["dev"], capsys)
+    text = _help(["sandbox"], capsys)
 
-    assert "Personal dev boxes (CPU or GPU)" in text
+    assert "Personal sandboxes (CPU or GPU)" in text
     listed = text.split("Commands:")[1].split("Quick start")[0]
     names = [line.split()[0] for line in listed.splitlines()[2:] if line.strip()]
     assert names == [
@@ -55,25 +55,31 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
         *("deploy", "ssh-config", "ssh-proxy"),
     ]
     for line in (
-        "fal dev up ",
-        "fal dev shell ",
-        "fal dev down ",
+        "fal sandbox up ",
+        "fal sandbox shell ",
+        "fal sandbox down ",
     ):
         assert line in text.split("Quick start")[1]
     # The proxy note and the animation note come after the commands.
     assert text.index("corporate proxy") > text.index("Quick start")
-    assert text.index("FAL_DEV_NO_ANIMATION") > text.index("Quick start")
+    assert text.index("FAL_SANDBOX_NO_ANIMATION") > text.index("Quick start")
     assert "ssh-proxy" in listed and "not for direct use" in listed
 
 
 def test_top_level_help_documents_exit_codes_and_name_and_team_rules(capsys):
-    text = _help(["dev"], capsys)
+    text = _help(["sandbox"], capsys)
 
-    for code in ("0 ok", "2 usage", "3 box not found", "4 auth or team", "5 timeout"):
+    for code in (
+        "0 ok",
+        "2 usage",
+        "3 sandbox not found",
+        "4 auth or team",
+        "5 timeout",
+    ):
         assert code in text
     assert "130" in text
-    assert "FAL_DEV_NAME" in text and "OS username" in text
-    assert "personal" in text and "remembered for the box" in text
+    assert "FAL_SANDBOX_NAME" in text and "OS username" in text
+    assert "personal" in text and "remembered for the sandbox" in text
 
 
 COMMANDS = [
@@ -97,7 +103,7 @@ COMMANDS = [
 
 @pytest.mark.parametrize("argv", COMMANDS, ids=" ".join)
 def test_every_command_uses_one_help_formatter(argv, capsys):
-    text = _help(["dev", *argv], capsys)
+    text = _help(["sandbox", *argv], capsys)
 
     assert text.startswith("Usage:")
     assert "usage:" not in text and "\noptions:" not in text
@@ -123,20 +129,20 @@ def test_every_command_uses_one_help_formatter(argv, capsys):
     ids=" ".join,
 )
 def test_commands_have_an_examples_block(argv, capsys):
-    assert "examples:" in _help(["dev", *argv], capsys)
+    assert "examples:" in _help(["sandbox", *argv], capsys)
 
 
 @pytest.mark.parametrize("argv", [["up"], ["down"], ["status"], ["exec"], ["hold"]])
 def test_name_and_team_help_are_short(argv, capsys):
-    text = " ".join(_help(["dev", *argv], capsys).split())
+    text = " ".join(_help(["sandbox", *argv], capsys).split())
 
-    assert "--name NAME Box name (default: this folder's box)" in text
-    assert "--team TEAM Team the box runs as (remembered per box)" in text
+    assert "--name NAME Sandbox name (default: this folder's sandbox)" in text
+    assert "--team TEAM Team the sandbox runs as (remembered per sandbox)" in text
     assert "OS username" not in text
 
 
 def test_hold_documents_off_not_zero(capsys):
-    text = " ".join(_help(["dev", "hold"], capsys).split())
+    text = " ".join(_help(["sandbox", "hold"], capsys).split())
 
     assert "--off clears the hold" in text
     assert "(or 0)" not in text and "0 clears" not in text
@@ -144,28 +150,30 @@ def test_hold_documents_off_not_zero(capsys):
 
 def test_yes_help_says_what_each_command_skips(capsys):
     def yes(command):
-        text = " ".join(_help(["dev", command], capsys).split())
+        text = " ".join(_help(["sandbox", command], capsys).split())
         return text.split("--yes ")[1].split(" --")[0]
 
     assert "production apps" in yes("up") and "production apps" in yes("deploy")
     assert "GPU is busy" in yes("down")
-    assert "typing the box name" in yes("destroy")
+    assert "typing the sandbox name" in yes("destroy")
 
 
 def test_multi_line_flag_help_moved_to_the_description(capsys):
-    text = " ".join(_help(["dev", "deploy"], capsys).split())
+    text = " ".join(_help(["sandbox", "deploy"], capsys).split())
 
-    assert "--team-data Mount the team-shared /data instead of the box's own" in text
-    starship = "--starship Use your local starship prompt on the box (copies your"
+    assert (
+        "--team-data Mount the team-shared /data instead of the sandbox's own" in text
+    )
+    starship = "--starship Use your local starship prompt on the sandbox (copies your"
     assert starship in text
-    assert starship in " ".join(_help(["dev", "up"], capsys).split())
+    assert starship in " ".join(_help(["sandbox", "up"], capsys).split())
     assert "--secret passes a team secret by name" in text
     assert "--timeout" not in text  # deploy has none
 
 
 def test_timeouts_are_explained(capsys):
-    up = " ".join(_help(["dev", "up"], capsys).split())
-    proxy = " ".join(_help(["dev", "ssh-proxy"], capsys).split())
+    up = " ".join(_help(["sandbox", "up"], capsys).split())
+    proxy = " ".join(_help(["sandbox", "ssh-proxy"], capsys).split())
 
     assert "default: 1800" in up and "builds the image" in up
     assert "default: 900" in proxy and "no image build" in proxy
@@ -176,119 +184,120 @@ def test_timeouts_are_explained(capsys):
 
 def test_a_parse_error_shows_the_commands_own_usage_and_a_fix(capsys):
     with pytest.raises(FalParserExit) as exit_:
-        parse_args(["dev", "up", "--nmae", "x"])
+        parse_args(["sandbox", "up", "--nmae", "x"])
 
     err = capsys.readouterr().err
     assert exit_.value.status == 2
-    assert err.startswith("Usage: fal dev up ")
+    assert err.startswith("Usage: fal sandbox up ")
     assert "Usage: fal [-h]" not in err
-    assert "error: fal dev up: unrecognized arguments: --nmae x" in err
-    assert "try: fal dev up --name  (did you mean this?)" in err
-    assert "try: fal dev up --help" in err
+    assert "error: fal sandbox up: unrecognized arguments: --nmae x" in err
+    assert "try: fal sandbox up --name  (did you mean this?)" in err
+    assert "try: fal sandbox up --help" in err
 
 
 def test_a_parse_error_under_json_also_prints_an_error_object(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["fal", "dev", "status", "--json", "--bogus"])
+    monkeypatch.setattr(sys, "argv", ["fal", "sandbox", "status", "--json", "--bogus"])
     with pytest.raises(FalParserExit) as exit_:
-        parse_args(["dev", "status", "--json", "--bogus"])
+        parse_args(["sandbox", "status", "--json", "--bogus"])
 
     out, _ = capsys.readouterr()
     assert exit_.value.status == 2
     error = json.loads(out)["error"]
-    assert error["title"] == "fal dev status"
+    assert error["title"] == "fal sandbox status"
     assert "--bogus" in error["message"]
 
 
 def test_an_unrelated_command_suggests_nothing(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "bogus"])
+        parse_args(["sandbox", "bogus"])
 
     err = capsys.readouterr().err
     assert "did you mean" not in err
-    assert "try: fal dev --help" in err
+    assert "try: fal sandbox --help" in err
 
 
 def test_an_unknown_command_suggests_the_closest_one(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "upp"])
+        parse_args(["sandbox", "upp"])
 
     err = capsys.readouterr().err
-    assert err.startswith("Usage: fal dev [-h] command")
-    assert "try: fal dev up  (did you mean this?)" in err
+    assert err.startswith("Usage: fal sandbox [-h] command")
+    assert "try: fal sandbox up  (did you mean this?)" in err
 
 
 def test_a_missing_command_is_an_error_panel_with_a_fix(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["dev"])
+        parse_args(["sandbox"])
 
     err = capsys.readouterr().err
-    assert "error: fal dev: the following arguments are required: command" in err
-    assert "try: fal dev --help" in err
+    assert "error: fal sandbox: the following arguments are required: command" in err
+    assert "try: fal sandbox --help" in err
 
 
 def test_usage_mistakes_the_parser_cannot_see_use_the_commands_usage(capsys):
-    args = parse_args(["dev", "hold"])
+    args = parse_args(["sandbox", "hold"])
 
     assert args.func(args) == 2
     err = capsys.readouterr().err
-    assert err.startswith("Usage: fal dev hold ")
-    assert "error: fal dev hold: say how many hours to hold, or pass --off" in err
-    assert "try: fal dev hold 4  (keep the box up for 4 hours)" in err
+    assert err.startswith("Usage: fal sandbox hold ")
+    assert "error: fal sandbox hold: say how many hours to hold, or pass --off" in err
+    assert "try: fal sandbox hold 4  (keep the sandbox up for 4 hours)" in err
 
 
 def test_exec_without_a_command_is_a_usage_error(capsys):
-    args = parse_args(["dev", "exec"])
+    args = parse_args(["sandbox", "exec"])
 
     assert args.func(args) == 2
     err = capsys.readouterr().err
-    assert err.startswith("Usage: fal dev exec ")
-    assert "try: fal dev exec -- nvidia-smi" in err
+    assert err.startswith("Usage: fal sandbox exec ")
+    assert "try: fal sandbox exec -- nvidia-smi" in err
 
 
 # --- error panel -------------------------------------------------------------
 
 
 def _exc(**kwargs):
-    return DevError("box demo is stopped", **kwargs)
+    return DevError("sandbox demo is stopped", **kwargs)
 
 
 def test_non_tty_errors_are_error_title_message_then_try_lines():
     console, out = _console()
     error_panel.show(
-        _exc(title="the box is stopped", fixes=[("fal dev up", "start it")]), console
+        _exc(title="the sandbox is stopped", fixes=[("fal sandbox up", "start it")]),
+        console,
     )
 
     assert out.getvalue().splitlines() == [
-        "error: the box is stopped: box demo is stopped",
-        "try: fal dev up  (start it)",
+        "error: the sandbox is stopped: sandbox demo is stopped",
+        "try: fal sandbox up  (start it)",
     ]
 
 
 def test_the_title_defaults_to_the_command_name():
     console, out = _console()
-    error_panel.show(_exc(), console, "fal dev logs")
-    assert out.getvalue().splitlines()[0].startswith("error: fal dev logs: ")
+    error_panel.show(_exc(), console, "fal sandbox logs")
+    assert out.getvalue().splitlines()[0].startswith("error: fal sandbox logs: ")
 
     terminal = Console(record=True, width=100, force_terminal=True)
-    error_panel.show(_exc(), terminal, "fal dev logs")
-    assert "error  fal dev logs" in terminal.export_text()
+    error_panel.show(_exc(), terminal, "fal sandbox logs")
+    assert "error  fal sandbox logs" in terminal.export_text()
 
 
 def test_a_command_failure_exits_with_the_errors_code_and_the_command_title(capsys):
-    args = parse_args(["dev", "hold", "500"])
+    args = parse_args(["sandbox", "hold", "500"])
 
     assert args.func(args) == 2
     err = capsys.readouterr().err
-    assert "error: fal dev hold: a hold is more than 0 and at most 168 hours" in err
-    assert "try: fal dev hold 168" in err
+    assert "error: fal sandbox hold: a hold is more than 0 and at most 168 hours" in err
+    assert "try: fal sandbox hold 168" in err
 
 
 def test_warnings_use_the_panel_style():
     plain, out = _console()
-    error_panel.warn("the GPU is busy.", plain, [("fal dev down --yes", "anyway")])
+    error_panel.warn("the GPU is busy.", plain, [("fal sandbox down --yes", "anyway")])
     assert out.getvalue().splitlines() == [
         "warning: the GPU is busy.",
-        "try: fal dev down --yes  (anyway)",
+        "try: fal sandbox down --yes  (anyway)",
     ]
     terminal = Console(record=True, width=100, force_terminal=True)
     error_panel.warn("the GPU is busy.", terminal)
@@ -302,7 +311,7 @@ def test_a_stopped_box_exits_3_with_a_fix():
     with pytest.raises(DevError) as caught:
         make_box([]).require_runner()
     assert caught.value.code == 3
-    assert ("fal dev up --name demo", "start it") in caught.value.fixes
+    assert ("fal sandbox up --name demo", "start it") in caught.value.fixes
 
 
 def test_a_wrong_team_exits_4_and_names_the_teams_to_try(monkeypatch):
@@ -327,7 +336,7 @@ def test_not_logged_in_is_an_error_panel_with_login_fixes(monkeypatch, capsys):
         raise UnauthenticatedException()
 
     monkeypatch.setattr(box_cli, "cmd_status", fail)
-    args = parse_args(["dev", "status"])
+    args = parse_args(["sandbox", "status"])
 
     assert args.func(args) == 4
     err = capsys.readouterr().err
@@ -349,12 +358,12 @@ def test_a_box_that_was_never_deployed_exits_3_with_up_as_the_fix(monkeypatch, c
         raise NotFound()
 
     monkeypatch.setattr(box_cli, "cmd_logs", fail)
-    args = parse_args(["dev", "logs", "--name", "ghost"])
+    args = parse_args(["sandbox", "logs", "--name", "ghost"])
 
     assert args.func(args) == 3
     err = capsys.readouterr().err
-    assert "error: no such box: box ghost is not deployed" in err
-    assert "try: fal dev up --name ghost" in err
+    assert "error: no such sandbox: sandbox ghost is not deployed" in err
+    assert "try: fal sandbox up --name ghost" in err
 
 
 def _grpc_error(code_name, details):
@@ -391,7 +400,7 @@ def test_ssh_proxy_maps_an_undeployed_box_to_exit_3(monkeypatch):
         box_cli, "get_box", lambda *a, **k: (_ for _ in ()).throw(error)
     )
     monkeypatch.setattr(box_cli, "_cleanup_on_hangup", lambda: None)
-    args = parse_args(["dev", "ssh-proxy", "--name", "ghost"])
+    args = parse_args(["sandbox", "ssh-proxy", "--name", "ghost"])
 
     assert args.func(args) == 3
 
@@ -404,7 +413,7 @@ def test_ssh_proxy_maps_logged_out_to_exit_4(monkeypatch):
 
     monkeypatch.setattr(box_cli, "get_box", fail)
     monkeypatch.setattr(box_cli, "_cleanup_on_hangup", lambda: None)
-    args = parse_args(["dev", "ssh-proxy", "--name", "ghost"])
+    args = parse_args(["sandbox", "ssh-proxy", "--name", "ghost"])
 
     assert args.func(args) == 4
 
@@ -416,7 +425,7 @@ def test_ssh_proxy_ended_by_ssh_exits_0(monkeypatch):
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(box_cli, "warn_if_foreign", lambda *a: None)
     monkeypatch.setattr(box_cli, "_cleanup_on_hangup", lambda: None)
-    args = parse_args(["dev", "ssh-proxy", "--name", "demo"])
+    args = parse_args(["sandbox", "ssh-proxy", "--name", "demo"])
 
     assert args.func(args) == 0
 
@@ -432,8 +441,8 @@ def test_a_destroy_of_a_missing_box_exits_3_with_fixes(monkeypatch):
 
     with pytest.raises(DevError) as caught:
         box_cli.cmd_destroy(args)
-    assert caught.value.code == 3 and caught.value.title == "no such box"
-    assert ("fal dev list", "see your boxes") in caught.value.fixes
+    assert caught.value.code == 3 and caught.value.title == "no such sandbox"
+    assert ("fal sandbox list", "see your sandboxes") in caught.value.fixes
 
 
 def test_ctrl_c_exits_130(monkeypatch, capsys):
@@ -441,7 +450,7 @@ def test_ctrl_c_exits_130(monkeypatch, capsys):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(box_cli, "cmd_status", interrupted)
-    args = parse_args(["dev", "status"])
+    args = parse_args(["sandbox", "status"])
 
     assert args.func(args) == 130
     assert "interrupted" in capsys.readouterr().err
@@ -451,21 +460,21 @@ def test_ctrl_c_exits_130(monkeypatch, capsys):
 
 
 def test_a_failure_under_json_prints_an_error_object_and_exits_non_zero(capsys):
-    args = parse_args(["dev", "hold", "500", "--json"])
+    args = parse_args(["sandbox", "hold", "500", "--json"])
 
     assert args.func(args) == 2
     out, err = capsys.readouterr()
     error = json.loads(out)["error"]
-    assert error["title"] == "fal dev hold"
+    assert error["title"] == "fal sandbox hold"
     assert "at most 168 hours" in error["message"]
     assert error["fixes"] == [
-        {"command": "fal dev hold 168", "why": "the longest hold"}
+        {"command": "fal sandbox hold 168", "why": "the longest hold"}
     ]
-    assert "error: fal dev hold:" in err
+    assert "error: fal sandbox hold:" in err
 
 
 def test_a_failure_without_json_prints_nothing_on_stdout(capsys):
-    args = parse_args(["dev", "hold", "500"])
+    args = parse_args(["sandbox", "hold", "500"])
 
     args.func(args)
     assert capsys.readouterr().out == ""
@@ -498,7 +507,7 @@ class _Box:
 def _run(monkeypatch, command, box, *argv):
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(box_cli, "_confirm_down", lambda box, args: None)
-    args = parse_args(["dev", command, *argv])
+    args = parse_args(["sandbox", command, *argv])
     console, out = _console()
     err, errors = _console()
     args.console, args.err = console, err
@@ -570,7 +579,7 @@ def test_up_json_prints_the_result_and_the_checklist_stays_on_stderr(
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: Box())
     monkeypatch.setattr(box_cli, "_cleanup_on_hangup", lambda: None)
     monkeypatch.setattr(summary, "snapshot", lambda box: snap)
-    args = parse_args(["dev", "up", "--json", "--yes"])
+    args = parse_args(["sandbox", "up", "--json", "--yes"])
     console, out = _console()
     args.console = console
 
@@ -583,7 +592,7 @@ def test_up_json_prints_the_result_and_the_checklist_stays_on_stderr(
 
 
 def test_up_json_with_dash_is_a_usage_error(capsys):
-    args = parse_args(["dev", "up", "--json", "--dash"])
+    args = parse_args(["sandbox", "up", "--json", "--dash"])
 
     assert args.func(args) == 2
     assert "--dash keeps running" in capsys.readouterr().err
@@ -596,7 +605,7 @@ def test_status_json_prints_only_json_on_stdout(monkeypatch, capsys):
     import fal.dev.cli.dash as dash
 
     monkeypatch.setattr(dash, "payload", lambda box, snap: json.dumps({"a": 1}))
-    args = parse_args(["dev", "status", "--json"])
+    args = parse_args(["sandbox", "status", "--json"])
 
     box_cli.cmd_status(args)
     out, err = capsys.readouterr()
@@ -612,7 +621,7 @@ def test_list_json_prints_only_json_on_stdout(monkeypatch, capsys):
         lambda *a, **k: SimpleNamespace(runs_as="troy", fal_team=None),
     )
     monkeypatch.setattr(box_cli, "SyncServerlessClient", lambda **k: None)
-    args = parse_args(["dev", "list", "--json"])
+    args = parse_args(["sandbox", "list", "--json"])
 
     box_cli.cmd_list(args)
     out, err = capsys.readouterr()
@@ -644,7 +653,7 @@ def test_the_command_wrapper_gives_handlers_a_stderr_console(monkeypatch):
         seen["err"] = args.err
 
     monkeypatch.setattr(box_cli, "cmd_status", handler)
-    args = parse_args(["dev", "status"])
+    args = parse_args(["sandbox", "status"])
     args.func(args)
 
     assert seen["err"].stderr is True
@@ -696,7 +705,7 @@ def test_a_long_error_wraps_inside_the_panel_on_the_stderr_console():
     )
     message = "invalid choice: 'stauts' (choose from up, shell, exec, cp, status, dash)"
 
-    error_panel.show(DevError(message, title="fal dev"), console)
+    error_panel.show(DevError(message, title="fal sandbox"), console)
     error_panel.warn(message, console)
 
     lines = out.getvalue().splitlines()
@@ -711,7 +720,7 @@ def test_destroy_json_prints_one_result_object(monkeypatch):
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(box_cli.state, "forget_box", lambda *a: None)
     monkeypatch.setattr(box_cli.state, "forget_name", lambda *a: None)
-    args = parse_args(["dev", "destroy", "--name", "demo", "--yes", "--json"])
+    args = parse_args(["sandbox", "destroy", "--name", "demo", "--yes", "--json"])
     console, out = _console()
     err, errors = _console()
     args.console, args.err = console, err

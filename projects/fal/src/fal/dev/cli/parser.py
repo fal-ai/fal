@@ -1,4 +1,4 @@
-"""Every `fal dev` argument definition.
+"""Every `fal sandbox` argument definition.
 
 `fal` builds all parsers on each run, so this module imports nothing heavy. A
 command's handler (`cmd_<name>` in box.py, dash.py or view.py) is only imported
@@ -30,8 +30,8 @@ EXPERIMENTAL = "(experimental) "
 UP_TIMEOUT = 1800
 PROXY_START_TIMEOUT = 900
 
-NAME_HELP = "Box name (default: this folder's box)"
-TEAM_HELP = "Team the box runs as (remembered per box)"
+NAME_HELP = "Sandbox name (default: this folder's sandbox)"
+TEAM_HELP = "Team the sandbox runs as (remembered per sandbox)"
 SSH_CONFIG_TEAM_HELP = (
     "Write --team into the entry's ProxyCommand. Nothing is remembered until "
     "ssh-proxy runs."
@@ -46,55 +46,56 @@ YES_DOWN_HELP = (
     "without a terminal)."
 )
 YES_DESTROY_HELP = (
-    "Skip typing the box name to confirm the delete (needed without a "
+    "Skip typing the sandbox name to confirm the delete (needed without a "
     "terminal). Requires --name."
 )
-VERBOSE_HELP = "Show more detail, such as the account the box runs as."
+VERBOSE_HELP = "Show more detail, such as the account the sandbox runs as."
 JSON_HELP = "Print the result as one JSON object on stdout (errors too)."
 
 # Each dashboard refresh is a runner exec; faster only loads the box and the API.
 MIN_INTERVAL = 1.0
 
 EXEC_DESCRIPTION = """\
-Run one command on the box: fal dev exec -- nvidia-smi
+Run one command on the sandbox: fal sandbox exec -- nvidia-smi
 
 The words after -- run as one program, not through a shell, so pipes, && and ;
 need bash -c. Output streams as it arrives (use python -u for python).
 """
 
 DASH_DESCRIPTION = (
-    "Live dashboard for a running box: GPU, idle shutdown, connections, /work and "
+    "Live dashboard for a running sandbox: GPU, idle shutdown, connections, /work and "
     "recent logs. Keys: s shell, h hold, d down, q quit. Watching "
-    "does not keep the box awake."
+    "does not keep the sandbox awake."
 )
 
 ENV_NOTE = (
     "--secret passes a team secret by name (create it with `fal secrets set`); "
-    "values are never shown. --set-env values are stored in the box's settings, "
+    "values are never shown. --set-env values are stored in the sandbox's settings, "
     "so use --secret for anything sensitive."
 )
 
 STARSHIP_HELP = (
-    "Use your local starship prompt on the box (copies your starship.toml into "
-    "the box's settings, so keep secrets out of it). Not remembered across deploys."
+    "Use your local starship prompt on the sandbox (copies your starship.toml into "
+    "the sandbox's settings, so keep secrets out of it). Not remembered across deploys."
 )
 
 NAME_RULES = (
-    "Which box and team\n"
-    "  Box:   --name, else the box this folder last used (remembered once the\n"
-    f"         box exists), else ${config.ENV_DEFAULT_NAME}, else your OS username\n"
-    "         (lowercased, other characters become dashes, 40 characters at\n"
-    f"         most). Names use lowercase letters, digits and dashes; the app is\n"
-    f"         {config.APP_PREFIX}<name>.\n"
-    "  Team:  --team, else the team remembered for the box, else your personal\n"
-    "         account. `fal account set` never applies to a box. Under an API key\n"
-    "         the key's own account is used and --team is ignored.\n"
-    f"  State is kept in ~/.fal/dev on this machine."
+    "Which sandbox and team\n"
+    "  Sandbox:  --name, else the sandbox this folder last used (remembered once\n"
+    f"            it exists), else ${config.ENV_DEFAULT_NAME}, else your OS username\n"
+    "            (lowercased, other characters become dashes, 40 characters at\n"
+    "            most). Names use lowercase letters, digits and dashes; the app\n"
+    f"            is {config.APP_PREFIX}<name>.\n"
+    "  Team:     --team, else the team remembered for the sandbox, else your\n"
+    "            personal account. `fal account set` never applies to a sandbox.\n"
+    "            Under an API key the key's own account is used and --team is\n"
+    "            ignored.\n"
+    "  State is kept in ~/.fal/dev on this machine."
 )
 
 EXIT_CODES = (
     "Exit codes\n"
-    "  0 ok, 1 error, 2 usage, 3 box not found or stopped, 4 auth or team,\n"
+    "  0 ok, 1 error, 2 usage, 3 sandbox not found or stopped, 4 auth or team,\n"
     "  5 timeout, 130 interrupted with Ctrl-C. `exec` returns the remote\n"
     "  command's own code. With --json, a failure also prints\n"
     '  {"error": {"title", "message", "fixes"}} on stdout.'
@@ -102,9 +103,9 @@ EXIT_CODES = (
 
 QUICK_START = (
     "Quick start\n"
-    "  fal dev up           start your box (creates it the first time)\n"
-    "  fal dev shell        open a shell on it\n"
-    "  fal dev down         save /work and stop it (stops billing)"
+    "  fal sandbox up           start your sandbox (creates it the first time)\n"
+    "  fal sandbox shell        open a shell on it\n"
+    "  fal sandbox down         save /work and stop it (stops billing)"
 )
 
 
@@ -119,7 +120,7 @@ def examples(*rows: tuple[str, str], notes: str = "") -> str:
 def box_name(value: str) -> str:
     if not config.NAME_PATTERN.fullmatch(value):
         raise argparse.ArgumentTypeError(
-            f"{value!r} is not a valid box name: use lowercase letters, digits and "
+            f"{value!r} is not a valid sandbox name: use lowercase letters, digits and "
             f"dashes (set one with --name or ${config.ENV_DEFAULT_NAME})"
         )
     return value
@@ -171,7 +172,7 @@ def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> No
         metavar="NAME",
         type=env_name,
         help=(
-            "Give the box a team secret, by name (repeatable), e.g. HF_TOKEN; "
+            "Give the sandbox a team secret, by name (repeatable), e.g. HF_TOKEN; "
             f"create it with `fal secrets set`.{kept}"
         ),
     )
@@ -182,7 +183,7 @@ def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> No
         metavar="KEY=VALUE",
         type=env_pair,
         help=(
-            "Set an environment variable on the box (repeatable; not for "
+            "Set an environment variable on the sandbox (repeatable; not for "
             f"secrets).{kept}"
         ),
     )
@@ -193,14 +194,17 @@ def add_user_env_arguments(p: argparse.ArgumentParser, *, removable: bool) -> No
         action="append",
         default=[],
         metavar="NAME",
-        help="Stop giving the box this secret (repeatable). The secret itself stays.",
+        help=(
+            "Stop giving the sandbox this secret (repeatable). The secret itself "
+            "stays."
+        ),
     )
     p.add_argument(
         "--unset-env",
         action="append",
         default=[],
         metavar="KEY",
-        help="Stop setting this environment variable on the box (repeatable).",
+        help="Stop setting this environment variable on the sandbox (repeatable).",
     )
 
 
@@ -212,7 +216,7 @@ def interval(value: str) -> float:
 
 
 class DevParser(FalClientParser):
-    """A `fal dev` parser: its own usage and a `try:` fix on a parse error."""
+    """A `fal sandbox` parser: its own usage and a `try:` fix on a parse error."""
 
     def error(self, message):
         _parse_error(self, message)
@@ -274,6 +278,10 @@ def _command(
         err = _stderr_console()
         if args is not None:
             args.err = err
+            # ssh-proxy is spoken to by ssh entries written before the rename;
+            # a note there would land in every ssh session's output.
+            if getattr(args, LEGACY_FLAG, False) and handler != "ssh_proxy":
+                err.print(LEGACY_NOTE, highlight=False)
         implementation = importlib.import_module(f"fal.dev.cli.{module}")
         try:
             return getattr(implementation, f"cmd_{handler}")(args)
@@ -338,11 +346,11 @@ def _not_deployed(exc: Exception) -> DevError | None:
     name = app.removeprefix(config.APP_PREFIX) if app else None
     flag = f" --name {name}" if name else ""
     return DevError(
-        f"box {name} is not deployed" if name else "this box is not deployed",
-        title="no such box",
+        f"sandbox {name} is not deployed" if name else "this sandbox is not deployed",
+        title="no such sandbox",
         fixes=[
-            (f"fal dev up{flag}", "create and start it"),
-            ("fal dev list", "see your boxes"),
+            (f"fal sandbox up{flag}", "create and start it"),
+            ("fal sandbox list", "see your sandboxes"),
         ],
         code=EXIT_NO_BOX,
     )
@@ -381,14 +389,14 @@ def _add_take_over(parser: argparse.ArgumentParser) -> None:
         "--take-over",
         action="store_true",
         help=(
-            "Deploy over a box that another owner created. Without it a deploy "
+            "Deploy over a sandbox that another owner created. Without it a deploy "
             "refuses; owners are recorded on each deploy."
         ),
     )
 
 
 def _unreachable(exc: Exception) -> DevError | None:
-    """A connect failure that no `fal dev` call wrapped, with host and proxy."""
+    """A connect failure that no `fal sandbox` call wrapped, with host and proxy."""
     from urllib.error import HTTPError, URLError
     from urllib.parse import urlsplit
 
@@ -505,7 +513,7 @@ def _preview_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Show image and video results inline in the terminal (default: on "
-            "when it is a terminal; $FAL_DEV_PREVIEW=kitty|iterm|sixel|blocks|off "
+            "when it is a terminal; $FAL_SANDBOX_PREVIEW=kitty|iterm|sixel|blocks|off "
             "forces a protocol)."
         ),
     )
@@ -549,7 +557,7 @@ def _project_flags(parser, *, up: bool = False) -> None:
         default=None,
         help=(
             "Run the project's service privately. A served project may set "
-            "idle_timeout in fal.devbox.toml for request-idle shutdown."
+            "idle_timeout in fal.sandbox.toml for request-idle shutdown."
         ),
     )
     parser.add_argument(
@@ -575,18 +583,19 @@ def _add_box_commands(subparsers, parents) -> None:
 
     p = add_box(
         "deploy",
-        "Build the image and (re)deploy your box as a private app. Ends open shells.",
+        "Build the image and (re)deploy your sandbox as a private app. Ends open "
+        "shells.",
         description=(
-            "Build the image and (re)deploy your box as a private app. Ends open "
+            "Build the image and (re)deploy your sandbox as a private app. Ends open "
             f"shells.\n\n{ENV_NOTE}"
         ),
         epilog=examples(
-            ("fal dev deploy", "redeploy with the current settings"),
+            ("fal sandbox deploy", "redeploy with the current settings"),
             (
-                "fal dev deploy --machine-type GPU-H100",
-                "switch the machine type (restarts the box)",
+                "fal sandbox deploy --machine-type GPU-H100",
+                "switch the machine type (restarts the sandbox)",
             ),
-            ("fal dev deploy --secret HF_TOKEN", "give the box a secret"),
+            ("fal sandbox deploy --secret HF_TOKEN", "give the sandbox a secret"),
         ),
     )
     _project_flags(p)
@@ -606,7 +615,7 @@ def _add_box_commands(subparsers, parents) -> None:
         type=positive_int,
         default=None,
         help=(
-            "GPUs per box (default: app setting or 1). Capped by "
+            "GPUs per sandbox (default: app setting or 1). Capped by "
             f"${config.ENV_MAX_GPUS}; a client-side guardrail, not enforcement."
         ),
     )
@@ -615,11 +624,12 @@ def _add_box_commands(subparsers, parents) -> None:
         type=positive_int,
         default=None,
         help=(
-            "Minutes without input or GPU use before the box stops itself "
-            f"(default: {config.DEFAULT_IDLE_MINUTES}); CPU boxes count input only. "
-            "A GPU box "
+            "Minutes without input or GPU use before the sandbox stops itself "
+            f"(default: {config.DEFAULT_IDLE_MINUTES}); CPU sandboxes count input "
+            "only. "
+            "A GPU sandbox "
             "whose GPUs cannot be queried never stops itself: stop it with "
-            "`fal dev down`."
+            "`fal sandbox down`."
         ),
     )
     p.add_argument("--no-save", action="store_true", help=no_save_help)
@@ -627,7 +637,7 @@ def _add_box_commands(subparsers, parents) -> None:
         "--claude",
         action="store_true",
         help=(
-            "Run `claude remote-control` on the box, to use it from the Claude app "
+            "Run `claude remote-control` on the sandbox, to use it from the Claude app "
             "(not remembered)."
         ),
     )
@@ -635,7 +645,7 @@ def _add_box_commands(subparsers, parents) -> None:
     p.add_argument(
         "--dockerfile",
         help=(
-            "Build the box from your own Dockerfile. It replaces the default "
+            "Build the sandbox from your own Dockerfile. It replaces the default "
             "image, so start from a copy of the default Dockerfile "
             "(fal/dev/remote/Dockerfile). Remembered on this machine for later "
             "deploys; `--dockerfile default` goes back to the default image."
@@ -648,7 +658,7 @@ def _add_box_commands(subparsers, parents) -> None:
         "--team-data",
         action="store_true",
         help=(
-            "Mount the team-shared /data instead of the box's own volume (not "
+            "Mount the team-shared /data instead of the sandbox's own volume (not "
             "remembered: pass it on every deploy)."
         ),
     )
@@ -658,19 +668,28 @@ def _add_box_commands(subparsers, parents) -> None:
         "box",
         [*parents, box_up],
         "up",
-        "Start the box (deploying it the first time) and wait until ready.",
+        "Start the sandbox (deploying it the first time) and wait until ready.",
         epilog=examples(
-            ("fal dev up", "start this folder's box"),
-            ("fal dev up --dry-run", "preview fal.devbox.toml or a single fal app"),
-            ("fal dev up --app demo --serve", "start the app on a private box"),
-            ("fal dev up --sandbox Dockerfile", "start a Python container workspace"),
-            ("fal dev up --name demo", "start (or create) a box named demo"),
-            ("fal dev up --machine-type GPU-H100", "start it on another machine type"),
-            ("fal dev up --json", "print the result as JSON (scripts)"),
+            ("fal sandbox up", "start this folder's sandbox"),
+            (
+                "fal sandbox up --dry-run",
+                "preview fal.sandbox.toml or a single fal app",
+            ),
+            ("fal sandbox up --app demo --serve", "start the app on a private sandbox"),
+            (
+                "fal sandbox up --sandbox Dockerfile",
+                "start a Python container workspace",
+            ),
+            ("fal sandbox up --name demo", "start (or create) a sandbox named demo"),
+            (
+                "fal sandbox up --machine-type GPU-H100",
+                "start it on another machine type",
+            ),
+            ("fal sandbox up --json", "print the result as JSON (scripts)"),
             notes=(
                 "Starting takes a few minutes. --secret, --set-env and --starship "
-                "apply only when up creates the box; to change them later use "
-                "`fal dev deploy`."
+                "apply only when up creates the sandbox; to change them later use "
+                "`fal sandbox deploy`."
             ),
         ),
     )
@@ -679,15 +698,15 @@ def _add_box_commands(subparsers, parents) -> None:
         "--machine-type",
         type=config.machine_type_name,
         help=(
-            "Switch the machine type of a stopped box; it stays until changed "
-            f"again (default: the box's current type, else {config.DEFAULT_GPU} "
-            f"for a new box). Limited by ${config.ENV_ALLOWED_MACHINES}."
+            "Switch the machine type of a stopped sandbox; it stays until changed "
+            f"again (default: the sandbox's current type, else {config.DEFAULT_GPU} "
+            f"for a new sandbox). Limited by ${config.ENV_ALLOWED_MACHINES}."
         ),
     )
     p.add_argument(
         "--dash",
         action="store_true",
-        help="Open the live dashboard (fal dev dash) once the box is ready.",
+        help="Open the live dashboard (fal sandbox dash) once the sandbox is ready.",
     )
     p.add_argument("--starship", action="store_true", help=STARSHIP_HELP)
     add_user_env_arguments(p, removable=False)
@@ -699,7 +718,7 @@ def _add_box_commands(subparsers, parents) -> None:
         action="store_true",
         help=(
             "Show the whole deploy log after the run, not its last lines on "
-            "failure, and the account the box runs as."
+            "failure, and the account the sandbox runs as."
         ),
     )
     _add_json(p)
@@ -708,19 +727,19 @@ def _add_box_commands(subparsers, parents) -> None:
         type=positive_int,
         default=UP_TIMEOUT,
         help=(
-            "Seconds to wait for the box to be ready (default: %(default)s; the "
+            "Seconds to wait for the sandbox to be ready (default: %(default)s; the "
             "first deploy builds the image)."
         ),
     )
 
     p = add_box(
         "down",
-        f"Save {config.LOCAL_WORK}, then stop the box. /data is kept.",
+        f"Save {config.LOCAL_WORK}, then stop the sandbox. /data is kept.",
         epilog=examples(
-            ("fal dev down", f"save {config.LOCAL_WORK}, then stop the box"),
-            ("fal dev down --no-save", "stop without saving"),
-            ("fal dev down --yes", "stop even if the GPU is busy"),
-            ("fal dev down --json", "print the result as JSON"),
+            ("fal sandbox down", f"save {config.LOCAL_WORK}, then stop the sandbox"),
+            ("fal sandbox down --no-save", "stop without saving"),
+            ("fal sandbox down --yes", "stop even if the GPU is busy"),
+            ("fal sandbox down --json", "print the result as JSON"),
         ),
     )
     p.add_argument("--no-save", action="store_true", help=no_save_help)
@@ -728,57 +747,65 @@ def _add_box_commands(subparsers, parents) -> None:
     _add_json(p)
     p = add_box(
         "status",
-        "Show the box's state, machine, uptime and hold.",
+        "Show the sandbox's state, machine, uptime and hold.",
         epilog=examples(
-            ("fal dev status", "one line: state, machine, uptime, hold"),
-            ("fal dev status --json", "the full snapshot for scripts"),
-            ("fal dev status --name demo", "another box"),
+            ("fal sandbox status", "one line: state, machine, uptime, hold"),
+            ("fal sandbox status --json", "the full snapshot for scripts"),
+            ("fal sandbox status --name demo", "another sandbox"),
         ),
     )
     p.add_argument(
         "--json",
         action="store_true",
-        help="Print the same snapshot as `fal dev dash --json` and exit.",
+        help="Print the same snapshot as `fal sandbox dash --json` and exit.",
     )
     p = add(
         subparsers,
         "box",
         parents,
         "list",
-        "List the dev boxes of your account or team.",
+        "List the sandboxes of your account or team.",
         team_help=(
-            "List this team's boxes (default: your personal account). Not "
+            "List this team's sandboxes (default: your personal account). Not "
             "remembered: pass it each time."
         ),
         epilog=examples(
-            ("fal dev list", "your boxes, running first"),
-            ("fal dev list --team acme", "a team's boxes"),
-            ("fal dev list --all --json", "every box, for scripts"),
+            ("fal sandbox list", "your sandboxes, running first"),
+            ("fal sandbox list --team acme", "a team's sandboxes"),
+            ("fal sandbox list --all --json", "every sandbox, for scripts"),
             notes=(
-                "Running boxes come first, then the rest by how recently this "
-                "machine used them. The box of this folder is highlighted."
+                "Running sandboxes come first, then the rest by how recently this "
+                "machine used them. The sandbox of this folder is highlighted."
             ),
         ),
     )
     p.add_argument(
         "--all",
         action="store_true",
-        help="Show every stopped box, not just the 10 most recent.",
+        help="Show every stopped sandbox, not just the 10 most recent.",
     )
     p.add_argument(
         "--json",
         action="store_true",
-        help="Print a JSON list, one object per box (all of them).",
+        help="Print a JSON list, one object per sandbox (all of them).",
     )
     p = add_box(
         "destroy",
-        "Delete the box's app. Its /data volume is kept: there is no delete API yet.",
+        "Delete the sandbox's app. Its /data volume is kept: there is no delete API "
+        "yet.",
         epilog=examples(
-            ("fal dev destroy", "delete this folder's box (asks you to type its name)"),
-            ("fal dev destroy --name demo --yes", "delete demo without asking"),
-            ("fal dev destroy --name demo --yes --json", "print the result as JSON"),
+            (
+                "fal sandbox destroy",
+                "delete this folder's sandbox (asks you to type its name)",
+            ),
+            ("fal sandbox destroy --name demo --yes", "delete demo without asking"),
+            (
+                "fal sandbox destroy --name demo --yes --json",
+                "print the result as JSON",
+            ),
             notes=(
-                "--yes needs --name, so a remembered box is never deleted by accident."
+                "--yes needs --name, so a remembered sandbox is never deleted by "
+                "accident."
             ),
         ),
     )
@@ -786,14 +813,15 @@ def _add_box_commands(subparsers, parents) -> None:
     _add_json(p)
     add_box(
         "shell",
-        "Open an interactive shell on the box.",
+        "Open an interactive shell on the sandbox.",
         epilog=examples(
-            ("fal dev shell", "a shell on this folder's box"),
-            ("fal dev shell --name demo", "a shell on another box"),
+            ("fal sandbox shell", "a shell on this folder's sandbox"),
+            ("fal sandbox shell --name demo", "a shell on another sandbox"),
         ),
         description=(
-            "Open an interactive shell on a running box (start it with `fal dev up`). "
-            "Put your shell setup in ~/.devboxrc on the box; it survives restarts."
+            "Open an interactive shell on a running sandbox (start it with `fal "
+            "sandbox up`). "
+            "Put your shell setup in ~/.devboxrc on the sandbox; it survives restarts."
         ),
     )
 
@@ -802,17 +830,20 @@ def _add_box_commands(subparsers, parents) -> None:
         "agent",
         [*parents, box],
         "login",
-        "Sign the box's coding agent in, so the box shows in the Claude app.",
+        "Sign the sandbox's coding agent in, so the sandbox shows in the Claude app.",
         description=(
-            "Starts the agent's sign-in on the box, prints its link, and types "
+            "Starts the agent's sign-in on the sandbox, prints its link, and types "
             "the code you paste back into it, as the dashboard's Sign in card "
             "does. Claude Code's Remote Control needs this full sign-in: a "
-            "CLAUDE_CODE_OAUTH_TOKEN secret is limited to inference. The box "
+            "CLAUDE_CODE_OAUTH_TOKEN secret is limited to inference. The sandbox "
             "must be deployed with --claude."
         ),
         epilog=examples(
-            ("fal dev login claude", "sign in and list the box in the Claude app"),
-            ("fal dev login claude --status", "show the sign-in state"),
+            (
+                "fal sandbox login claude",
+                "sign in and list the sandbox in the Claude app",
+            ),
+            ("fal sandbox login claude --status", "show the sign-in state"),
         ),
     )
     p.add_argument("agent", choices=["claude"], help="The agent to sign in.")
@@ -826,14 +857,17 @@ def _add_box_commands(subparsers, parents) -> None:
 
     p = add_box(
         "exec",
-        "Run one command on the box: fal dev exec -- nvidia-smi",
+        "Run one command on the sandbox: fal sandbox exec -- nvidia-smi",
         description=EXEC_DESCRIPTION,
         epilog=examples(
-            ("fal dev exec -- nvidia-smi", "run one command and print its output"),
-            ("fal dev exec -- bash -c 'df -h && ls /work'", "use a shell for pipes"),
-            ("echo hi | fal dev exec -i -- cat", "forward piped input"),
+            ("fal sandbox exec -- nvidia-smi", "run one command and print its output"),
+            (
+                "fal sandbox exec -- bash -c 'df -h && ls /work'",
+                "use a shell for pipes",
+            ),
+            ("echo hi | fal sandbox exec -i -- cat", "forward piped input"),
             notes=(
-                "Needs a running box. Exit code: the command's own; 75 means the "
+                "Needs a running sandbox. Exit code: the command's own; 75 means the "
                 "output may be incomplete (run it again)."
             ),
         ),
@@ -850,11 +884,11 @@ def _add_box_commands(subparsers, parents) -> None:
 
     p = add_box(
         "logs",
-        "Follow the box's logs.",
+        "Follow the sandbox's logs.",
         epilog=examples(
-            ("fal dev logs", "last 20 lines, then follow"),
-            ("fal dev logs -n 100 --no-follow", "last 100 lines, then exit"),
-            ("fal dev logs --all", "the latest runner's whole log"),
+            ("fal sandbox logs", "last 20 lines, then follow"),
+            ("fal sandbox logs -n 100 --no-follow", "last 100 lines, then exit"),
+            ("fal sandbox logs --all", "the latest runner's whole log"),
             notes=(
                 "The platform keeps only the last 23 hours of start times, so --all "
                 "cannot reach a runner older than that."
@@ -895,9 +929,9 @@ def _add_box_commands(subparsers, parents) -> None:
         "--off clears the hold.",
         epilog=(
             "examples:\n"
-            "  fal dev hold 4       keep the box up for 4 hours\n"
-            "  fal dev hold --off   let idle shutdown apply again\n"
-            f"\n{activity} Stopping the box clears a hold; a shorter hold never "
+            "  fal sandbox hold 4       keep the sandbox up for 4 hours\n"
+            "  fal sandbox hold --off   let idle shutdown apply again\n"
+            f"\n{activity} Stopping the sandbox clears a hold; a shorter hold never "
             "replaces a longer one."
         ),
     )
@@ -906,14 +940,17 @@ def _add_box_commands(subparsers, parents) -> None:
         type=_hold_hours,
         nargs="?",
         help=(
-            "How long to keep the box up regardless of activity: hours (2, 0.5) "
+            "How long to keep the sandbox up regardless of activity: hours (2, 0.5) "
             "or a duration (30m, 2h)."
         ),
     )
     p.add_argument(
         "--off",
         action="store_true",
-        help="Clear the hold so idle shutdown applies again. The box keeps running.",
+        help=(
+            "Clear the hold so idle shutdown applies again. The sandbox keeps "
+            "running."
+        ),
     )
     _add_json(p)
 
@@ -923,8 +960,8 @@ def _add_box_commands(subparsers, parents) -> None:
         team_help=SSH_CONFIG_TEAM_HELP,
         epilog=(
             "examples:\n"
-            "  fal dev ssh-config               print the entry\n"
-            "  fal dev ssh-config --install     add it to ~/.ssh/config, then: "
+            "  fal sandbox ssh-config               print the entry\n"
+            "  fal sandbox ssh-config --install     add it to ~/.ssh/config, then: "
             "ssh devbox-<name>\n"
             "--host (the fal API host, as for every fal command) is written into "
             "the entry's ProxyCommand, so ssh reaches the same environment. "
@@ -936,23 +973,26 @@ def _add_box_commands(subparsers, parents) -> None:
     p.add_argument(
         "--install",
         action="store_true",
-        help="Add or replace this box's entry in ~/.ssh/config instead of printing.",
+        help=(
+            "Add or replace this sandbox's entry in ~/.ssh/config instead of "
+            "printing."
+        ),
     )
     p = add_box(
         "cp",
-        "Copy files between this laptop and the box; ':' marks the box side. "
-        "Starts a stopped box.",
+        "Copy files between this laptop and the sandbox; ':' marks the sandbox side. "
+        "Starts a stopped sandbox.",
         epilog=(
             "examples:\n"
-            "  fal dev cp :/work/out.mp4 .      download a file\n"
-            "  fal dev cp -r ./data :/data/x    upload a folder\n"
+            "  fal sandbox cp :/work/out.mp4 .      download a file\n"
+            "  fal sandbox cp -r ./data :/data/x    upload a folder\n"
             "A folder copied onto an existing folder lands inside it. Each call "
             "opens its own connection (about 6 s), so copy a folder rather than "
             "many files."
         ),
     )
-    p.add_argument("src", help="Source: a local path, or :path on the box.")
-    p.add_argument("dst", help="Destination: a local path, or :path on the box.")
+    p.add_argument("src", help="Source: a local path, or :path on the sandbox.")
+    p.add_argument("dst", help="Destination: a local path, or :path on the sandbox.")
     p.add_argument(
         "-r",
         "--recursive",
@@ -961,11 +1001,12 @@ def _add_box_commands(subparsers, parents) -> None:
     )
     p = add_box(
         "ssh-proxy",
-        "Used by the ssh-config entry, not for direct use; starts a stopped box.",
+        "Used by the ssh-config entry, not for direct use; starts a stopped sandbox.",
         description=(
-            "The ProxyCommand that the `fal dev ssh-config` entry runs: it carries "
-            "the ssh connection over the box and starts a stopped box first. It is "
-            "not for direct use (stdout is the ssh connection); run `fal dev "
+            "The ProxyCommand that the `fal sandbox ssh-config` entry runs: it carries "
+            "the ssh connection over the sandbox and starts a stopped sandbox first. "
+            "It is "
+            "not for direct use (stdout is the ssh connection); run `fal sandbox "
             "ssh-config --install` and use ssh."
         ),
     )
@@ -974,7 +1015,7 @@ def _add_box_commands(subparsers, parents) -> None:
         type=positive_int,
         default=PROXY_START_TIMEOUT,
         help=(
-            "Seconds to wait for a stopped box to start (default: %(default)s; "
+            "Seconds to wait for a stopped sandbox to start (default: %(default)s; "
             "no image build, unlike `up`)."
         ),
     )
@@ -987,13 +1028,13 @@ def _add_dash_command(subparsers, parents) -> None:
         "dash",
         parents,
         "dash",
-        "Live dashboard for a running dev box.",
+        "Live dashboard for a running sandbox.",
         description=DASH_DESCRIPTION,
         extra_parents=(box,),
         epilog=examples(
-            ("fal dev dash", "live view of this folder's box (q quits)"),
-            ("fal dev dash --once", "print one frame and exit"),
-            ("fal dev dash --json", "the raw status for scripts"),
+            ("fal sandbox dash", "live view of this folder's sandbox (q quits)"),
+            ("fal sandbox dash --once", "print one frame and exit"),
+            ("fal sandbox dash --json", "the raw status for scripts"),
         ),
     )
     p.add_argument(
@@ -1018,14 +1059,14 @@ def _add_view_command(subparsers, parents) -> None:
         extra_parents=(_preview_parser(),),
         team_help=argparse.SUPPRESS,
         epilog=examples(
-            ("fal dev view fox.png", "a local file"),
-            ("fal dev view https://example.com/clip.mp4", "a URL"),
+            ("fal sandbox view fox.png", "a local file"),
+            ("fal sandbox view https://example.com/clip.mp4", "a URL"),
         ),
     )
     p.add_argument("files", nargs="+", help="Image or video files, or URLs.")
 
 
-# `fal dev --help` lists commands in the order of a session; plumbing comes last.
+# `fal sandbox --help` lists commands in the order of a session; plumbing comes last.
 COMMAND_ORDER = (
     "up",
     "shell",
@@ -1062,7 +1103,7 @@ def _epilog() -> str:
     import textwrap
 
     animation = textwrap.fill(
-        "Waits animate on a terminal; set FAL_DEV_NO_ANIMATION=1 for plain "
+        "Waits animate on a terminal; set FAL_SANDBOX_NO_ANIMATION=1 for plain "
         "status lines.",
         78,
     )
@@ -1072,18 +1113,39 @@ def _epilog() -> str:
     )
 
 
+# The command's name before the rename. It still works, but is left out of
+# `fal --help`, and each run prints LEGACY_NOTE to stderr.
+COMMAND = "sandbox"
+LEGACY_COMMAND = "dev"
+LEGACY_FLAG = "legacy_dev_command"
+LEGACY_NOTE = "note: `fal dev` is now `fal sandbox`; the old name still works for now."
+
+
 def add_parser(main_subparsers, parents) -> None:
-    dev_help = (
-        f"{EXPERIMENTAL}Personal dev boxes (CPU or GPU): a persistent box you shell "
-        "or SSH into."
+    sandbox_help = (
+        f"{EXPERIMENTAL}Personal sandboxes (CPU or GPU): a persistent sandbox you "
+        "shell or SSH into."
     )
     parser = main_subparsers.add_parser(
-        "dev",
-        description=dev_help,
+        COMMAND,
+        description=sandbox_help,
         epilog=_epilog(),
-        help=dev_help,
+        help=sandbox_help,
         parents=parents,
     )
+    _add_commands(parser, parents)
+    # No help=: argparse then leaves it out of the command list.
+    legacy = main_subparsers.add_parser(
+        LEGACY_COMMAND,
+        description=f"{LEGACY_NOTE}\n\n{sandbox_help}",
+        epilog=_epilog(),
+        parents=parents,
+    )
+    legacy.set_defaults(**{LEGACY_FLAG: True})
+    _add_commands(legacy, parents)
+
+
+def _add_commands(parser, parents) -> None:
     # This parser is built by `fal`, so its errors are routed here.
     parser.error = functools.partial(_parse_error, parser)
     subparsers = parser.add_subparsers(

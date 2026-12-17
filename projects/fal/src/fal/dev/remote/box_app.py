@@ -1,6 +1,6 @@
 """A persistent GPU dev box running as a fal serverless app.
 
-One app per developer (`devbox-<name>`), deployed and driven by `fal dev`. Its
+One app per developer (`devbox-<name>`), deployed and driven by `fal sandbox`. Its
 endpoints are only a wake-up call and the agent sign-in routes; the app
 exists so that `min_concurrency=1` keeps one GPU runner alive that you shell into.
 
@@ -34,8 +34,8 @@ from fal.container import ContainerImage
 from fal.dev import config
 from fal.dev.remote import agent_login, signals, ssh_setup
 
-# Evaluated on your laptop during `fal dev deploy` (see config.py) and shipped
-# with the app (fal itself ships by value). Always deploy through `fal dev deploy`,
+# Evaluated on your laptop during `fal sandbox deploy` (see config.py) and shipped
+# with the app (fal itself ships by value). Always deploy through `fal sandbox deploy`,
 # not `fal deploy`.
 BOX_NAME = os.environ.get(config.ENV_NAME, "default")
 IDLE_MINUTES = int(os.environ.get(config.ENV_IDLE_MINUTES, config.DEFAULT_IDLE_MINUTES))
@@ -154,9 +154,9 @@ def _prepare_user_env() -> None:
     """Make your secrets and variables part of the box's environment.
 
     They go into this process's environment (for Claude sessions, via
-    `_user_env`) and into a root-only file that shells, `fal dev exec` and ssh
+    `_user_env`) and into a root-only file that shells, `fal sandbox exec` and ssh
     sessions source, since those do not all inherit this process's environment.
-    A second file lists the names alone, for `fal dev status`.
+    A second file lists the names alone, for `fal sandbox status`.
     """
     try:
         env = {k: os.environ[k] for k in SECRET_NAMES if k in os.environ}
@@ -182,7 +182,7 @@ def _write_private(path: Path, text: str) -> None:
 
 
 def _held() -> bool:
-    """True while a `fal dev hold` is in effect."""
+    """True while a `fal sandbox hold` is in effect."""
     return (signals.hold_until(config.HOLD_FILE) or 0) > time.time()
 
 
@@ -203,7 +203,7 @@ def _gpu_activity() -> str | None:
         if _gpu_failures == GPU_FAILURES_BEFORE_WARNING:
             _warn(
                 f"GPU status is unknown ({error}), so idle shutdown is off until "
-                "it can be read. Run `fal dev down` when done."
+                "it can be read. Run `fal sandbox down` when done."
             )
         return "GPU status unknown"
     if _gpu_failures >= GPU_FAILURES_BEFORE_WARNING:
@@ -217,7 +217,7 @@ def _claude_server() -> None:
 
     It runs in server mode, so new sessions can be started from the app. It needs
     a full Claude login (the token secret is refused), so it waits for one, from
-    the dashboard or `fal dev login claude`; a new login restarts it at once. It
+    the dashboard or `fal sandbox login claude`; a new login restarts it at once. It
     exits on its own after a long network outage, so it is restarted.
     """
     # Its folder is under /work: anything written there before the restore would
@@ -274,7 +274,7 @@ def _claude_server() -> None:
             elif not CLAUDE_LOGIN.signed_in():
                 _warn(
                     "Claude Code is not signed in: sign in from the dashboard or "
-                    "with `fal dev login claude`"
+                    "with `fal sandbox login claude`"
                 )
                 CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
                 continue
@@ -304,7 +304,7 @@ def _claude_server() -> None:
                     ):
                         _warn(
                             "claude remote-control exits right away; see "
-                            "`fal dev logs`, or sign in again"
+                            "`fal sandbox logs`, or sign in again"
                         )
                         CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
                         CLAUDE_RESTART.clear()
@@ -380,7 +380,7 @@ def _check_admin_key() -> None:
     if client is None:
         _warn(
             f"{config.ADMIN_KEY_SECRET} is not set, so idle shutdown is off. "
-            "Run `fal dev down` when done."
+            "Run `fal sandbox down` when done."
         )
         return
     try:
@@ -407,7 +407,7 @@ def _scale_to_zero() -> bool:
 
 
 def _publish_idle_state(last_active: float, reasons: list[str]) -> None:
-    """Write the watchdog's view for `fal dev dash`, which cannot see all of it."""
+    """Write the watchdog's view for `fal sandbox dash`, which cannot see all of it."""
     state = {
         "last_active": last_active,
         "idle_minutes": IDLE_MINUTES,
@@ -467,7 +467,7 @@ def _idle_watchdog() -> None:
                 retry_min = SHUTDOWN_RETRY_SECONDS // 60
                 _warn(
                     f"idle shutdown failed, retrying every {retry_min} min. "
-                    "Run `fal dev down` when done"
+                    "Run `fal sandbox down` when done"
                 )
                 # Count as idle again SHUTDOWN_RETRY_SECONDS from now.
                 last_active = now - IDLE_MINUTES * 60 + SHUTDOWN_RETRY_SECONDS
@@ -849,7 +849,7 @@ class DevBox(fal.App):
     # The box's own volume replaces the team-shared /data.
     volumes = {config.VOLUME_MOUNT: fal.Volume(VOLUME)} if VOLUME else None
 
-    # Scaled to 1 by `fal dev up`, to 0 by `fal dev down` or the idle watchdog.
+    # Scaled to 1 by `fal sandbox up`, to 0 by `fal sandbox down` or the idle watchdog.
     min_concurrency = 0
     max_concurrency = 1
     # How long the runner lingers after min_concurrency drops to 0.
@@ -880,7 +880,8 @@ class DevBox(fal.App):
         )
 
     def teardown(self) -> None:
-        # Last chance on a graceful stop; `fal dev down` and the watchdog save first.
+        # Last chance on a graceful stop; `fal sandbox down` and the watchdog save
+        # first.
         # A runner stopped before it restored /work has nothing to save; it still
         # releases a lease it took, so the next runner need not wait for it to go stale.
         # Not a final save: teardown cannot keep the runner up, so a copy taken
@@ -909,7 +910,7 @@ class DevBox(fal.App):
 
     @fal.endpoint("/agent/{agent}/{action}")
     async def agent(self, agent: str, action: str, request: Request) -> Response:
-        """Sign the box's coding agent in: the dashboard and `fal dev login`."""
+        """Sign the box's coding agent in: the dashboard and `fal sandbox login`."""
         try:
             token = Path(config.BOX_TOKEN_FILE).read_text().strip()
         except OSError:
@@ -922,11 +923,11 @@ class DevBox(fal.App):
         ):
             detail = {
                 "error": (
-                    "on a team, or on a box deployed with an API key, sign the "
-                    "agent in with `fal dev login claude` (team admins)"
+                    "on a team, or on a sandbox deployed with an API key, sign "
+                    "the agent in with `fal sandbox login claude` (team admins)"
                     if TEAM_BOX
                     else "sign in to fal (dashboard or `fal auth login`); "
-                    "an API key cannot sign the box's agent in"
+                    "an API key cannot sign the sandbox's agent in"
                 )
             }
             return Response(json.dumps(detail).encode(), 403, media_type=JSON_TYPE)

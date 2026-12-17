@@ -1,6 +1,6 @@
 """A personal, persistent dev box: a private fal app kept at one runner while in use.
 
-`fal dev deploy` deploys remote/box_app.py as `devbox-<name>`; `up` and `down`
+`fal sandbox deploy` deploys remote/box_app.py as `devbox-<name>`; `up` and `down`
 scale it between one runner and none. Its files live on /data, so they survive
 restarts: the box's own team-owned volume (`devbox-<name>`) mounted at /data, or
 with --team-data the team-shared /data.
@@ -244,7 +244,7 @@ def derive_state(
 ) -> tuple[str, RunnerInfo | None]:
     """The box's state code and its newest runner that is up or on its way.
 
-    One rule for `Box.state()` and `fal dev list`, so they cannot disagree.
+    One rule for `Box.state()` and `fal sandbox list`, so they cannot disagree.
     `live` is the code for a box with a live runner (default: `live_code(app)`).
     """
     if app is None:
@@ -296,7 +296,7 @@ class Box:
         self.start_cancelled: bool | None = None
         # Whether the last `start` found a runner already up; None before any start.
         self.was_live: bool | None = None
-        # `fal dev up` sets this to show its steps: messages and deploy logs then
+        # `fal sandbox up` sets this to show its steps: messages and deploy logs then
         # go to it instead of stderr.
         self.progress: Steps | None = None
         self.volume_created = False
@@ -498,22 +498,22 @@ class Box:
         if not live:
             if any(r.state not in FINAL_STATES for r in runners):
                 raise DevError(
-                    f"the box is starting, not ready yet: {self.app}",
-                    title="the box is not ready",
-                    fixes=[("fal dev status", "see how far it is")],
+                    f"the sandbox is starting, not ready yet: {self.app}",
+                    title="the sandbox is not ready",
+                    fixes=[("fal sandbox status", "see how far it is")],
                     code=EXIT_NO_BOX,
                 )
             raise DevError(
-                f"box {self.name} is stopped",
-                title="the box is stopped",
-                fixes=[(f"fal dev up --name {self.name}", "start it")],
+                f"sandbox {self.name} is stopped",
+                title="the sandbox is stopped",
+                fixes=[(f"fal sandbox up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
         if armed and not self.armed() and not self._request_idle():
             raise DevError(
-                f"box {self.name} is shutting down",
-                title="the box is shutting down",
-                fixes=[(f"fal dev up --name {self.name}", "start it again")],
+                f"sandbox {self.name} is shutting down",
+                title="the sandbox is shutting down",
+                fixes=[(f"fal sandbox up --name {self.name}", "start it again")],
                 code=EXIT_NO_BOX,
             )
         return live[0].runner_id
@@ -564,7 +564,7 @@ class Box:
                 if not (expired and retry):
                     reason = exc.details() if isinstance(exc, grpc.RpcError) else exc
                     raise DevError(
-                        f"could not run a command on the box: {reason}"
+                        f"could not run a command on the sandbox: {reason}"
                     ) from exc
         return code, out.getvalue().decode(errors="replace")
 
@@ -615,7 +615,8 @@ class Box:
             return None
         log(f"saving {config.LOCAL_WORK} ...")
         guidance = (
-            "the box is still running and the save may still be in progress. Retry, "
+            "the sandbox is still running and the save may still be in progress. "
+            "Retry, "
             "or to stop anyway and lose changes since the last save, add --no-save"
         )
         output = ""
@@ -659,8 +660,8 @@ class Box:
         if entry is None:
             self._say(
                 f"warning: the {config.ADMIN_KEY_SECRET} secret is not set, "
-                "so this box will not shut itself down when idle. "
-                "Remember to run: fal dev down"
+                "so this sandbox will not shut itself down when idle. "
+                "Remember to run: fal sandbox down"
             )
         elif entry.default_exposed is not False:
             self._say(
@@ -682,7 +683,7 @@ class Box:
             raise DevError(
                 f"no such secret: {', '.join(missing)}. Secrets belong to the team; "
                 f"create one with: fal secrets set {missing[0]}=<value>, or stop "
-                f"asking for it with: fal dev deploy --unset-secret {missing[0]}",
+                f"asking for it with: fal sandbox deploy --unset-secret {missing[0]}",
                 title="unknown secret",
             )
 
@@ -720,14 +721,15 @@ class Box:
             dockerfile = remembered["dockerfile"]
             if not Path(dockerfile).is_file():
                 raise DevError(
-                    f"the box's Dockerfile is gone: {dockerfile}. Pass --dockerfile "
+                    f"the sandbox's Dockerfile is gone: {dockerfile}. Pass "
+                    "--dockerfile "
                     f"<path>, or --dockerfile {DEFAULT_IMAGE} for the default image"
                 )
         python = sys.version_info[:2]
         if not dockerfile and not SUPPORTED_PYTHON[0] <= python <= SUPPORTED_PYTHON[1]:
             low, high = (".".join(map(str, v)) for v in SUPPORTED_PYTHON)
             raise DevError(
-                "the box runs your Python version, and the default image supports "
+                "the sandbox runs your Python version, and the default image supports "
                 f"Python {low} to {high}; run fal with one of those, or pass "
                 "--dockerfile"
             )
@@ -768,18 +770,22 @@ class Box:
             try:
                 stopped = self.stop()
             except BaseException:
-                self._say("the box may be stopping; start it again with: fal dev up")
+                self._say(
+                    "the sandbox may be stopping; start it again with: fal sandbox up"
+                )
                 raise
             if not stopped:
                 raise DevError(
-                    "the box is still shutting down; run `fal dev deploy` again, "
-                    "then `fal dev up`"
+                    "the sandbox is still shutting down; run `fal sandbox deploy` "
+                    "again, "
+                    "then `fal sandbox up`"
                 )
         elif app and not self.wait_until_stopped(config.LEASE_WAIT_SECONDS):
             # A runner stopped moments ago may still be saving /work; the new
             # revision must start from that save.
             raise DevError(
-                "the box is still saving and shutting down; run `fal dev deploy` "
+                "the sandbox is still saving and shutting down; run `fal sandbox "
+                "deploy` "
                 "again in a few minutes"
             )
         current = app.machine_types[0] if app and app.machine_types else None
@@ -824,7 +830,8 @@ class Box:
         except BaseException:
             if not was_stopped:
                 self._say(
-                    "the box was stopped for the deploy; start it with: fal dev up"
+                    "the sandbox was stopped for the deploy; start it with: fal "
+                    "sandbox up"
                 )
             raise
         if was_stopped and not self.stop():
@@ -832,7 +839,7 @@ class Box:
             # not keep it.
             self._say(
                 "the deploy's check runner is still shutting down; "
-                "if it lingers, run: fal dev down"
+                "if it lingers, run: fal sandbox down"
             )
         self._owner, self._owner_read = self.owner_identity(), True
         self._finish("build")  # a deploy that logged nothing still built
@@ -851,9 +858,12 @@ class Box:
                 account=self.account.team or "",
             )
         next_step = (
-            "Start it with: fal dev up"
+            "Start it with: fal sandbox up"
             if was_stopped
-            else "The box is restarting on the new image; check with: fal dev status"
+            else (
+                "The sandbox is restarting on the new image; check with: fal sandbox "
+                "status"
+            )
         )
         storage = f"volume {volume}" if volume else "the team-shared /data"
         machine = (
@@ -894,11 +904,14 @@ class Box:
             return volume
         except VolumeAccountNotEligibleError as exc:
             raise DevError(
-                f"This account cannot use volumes ({exc}). Project boxes require "
-                "volumes. Classic boxes can opt into shared storage with --team-data."
+                f"This account cannot use volumes ({exc}). Project sandboxes require "
+                "volumes. Classic sandboxes can opt into shared storage with "
+                "--team-data."
             ) from exc
         self.volume_created = True
-        self._say(f"created volume {volume} for the box at {mount}. It starts empty.")
+        self._say(
+            f"created volume {volume} for the sandbox at {mount}. It starts empty."
+        )
         return volume
 
     def wait_until_ready(
@@ -931,10 +944,10 @@ class Box:
             if RunnerState.CRASH_BACKOFF in states:
                 raise DevError(
                     "setup() or the image failed, and the platform is retrying it",
-                    title="the box failed to start",
+                    title="the sandbox failed to start",
                     fixes=[
-                        ("fal dev logs --all", "see why"),
-                        ("fal dev down", "if it is still retrying"),
+                        ("fal sandbox logs --all", "see why"),
+                        ("fal sandbox down", "if it is still retrying"),
                     ],
                 )
             pending = sorted(s.value.lower() for s in states - FINAL_STATES)
@@ -981,27 +994,29 @@ class Box:
                     stopped = False
                 self.start_cancelled = bool(stopped)
                 if not stopped:
-                    self._say("the box may still be starting; run: fal dev down")
+                    self._say(
+                        "the sandbox may still be starting; run: fal sandbox down"
+                    )
                 elif timed_out and self.poll_error is not None:
                     self._say(
-                        f"stopped box {self.app}: could not reach it after "
+                        f"stopped sandbox {self.app}: could not reach it after "
                         f"{self.poll_failures} failed polls"
                     )
         if runner is not None:
             self._finish("runner")
         if runner is None:
-            fixes = [(f"fal dev up --timeout {timeout * 2}", "wait longer")]
+            fixes = [(f"fal sandbox up --timeout {timeout * 2}", "wait longer")]
             if machine_type and machine_type != "GPU-RTXPRO6000":
                 fixes.append(
-                    ("fal dev up --machine-type GPU-RTXPRO6000", "another GPU type")
+                    ("fal sandbox up --machine-type GPU-RTXPRO6000", "another GPU type")
                 )
             if self.start_cancelled:
-                outcome = "the start was cancelled and the box scaled back to 0"
+                outcome = "the start was cancelled and the sandbox scaled back to 0"
             elif was_live:
-                outcome = "the box was already up and is still running"
+                outcome = "the sandbox was already up and is still running"
             else:
-                outcome = "the box may still be starting, and billing"
-                fixes.insert(0, ("fal dev down", "make sure it stops"))
+                outcome = "the sandbox may still be starting, and billing"
+                fixes.insert(0, ("fal sandbox down", "make sure it stops"))
             unreachable = (
                 f"; the last readiness poll could not connect ({self.poll_error}), "
                 f"{self.poll_failures} failed in all"
@@ -1042,8 +1057,9 @@ class Box:
             ]
             if ignored:
                 self._say(
-                    f"warning: {', '.join(ignored)} ignored: the box already exists. "
-                    "Apply them with: fal dev deploy (it restarts the box)"
+                    f"warning: {', '.join(ignored)} ignored: the sandbox already "
+                    "exists. "
+                    "Apply them with: fal sandbox deploy (it restarts the sandbox)"
                 )
         if not exists:
             if self.progress is None:
@@ -1064,8 +1080,8 @@ class Box:
         live = newest_live(self.runners())
         if live and machine_type and live[0].machine_type != machine_type:
             raise DevError(
-                f"the box is running on {live[0].machine_type}. "
-                f"Run `fal dev down` first to switch to {machine_type}."
+                f"the sandbox is running on {live[0].machine_type}. "
+                f"Run `fal sandbox down` first to switch to {machine_type}."
             )
         self.check_admin_key()
         return self.start(timeout, machine_type, on_wait)
@@ -1075,8 +1091,9 @@ class Box:
         saved = None if no_save else self.save_work()
         if not self.stop():
             raise DevError(
-                "a runner is still shutting down; check again with `fal dev status` "
-                "or rerun `fal dev down`"
+                "a runner is still shutting down; check again with `fal sandbox "
+                "status` "
+                "or rerun `fal sandbox down`"
             )
         return saved
 
@@ -1092,7 +1109,7 @@ class Box:
             # No watchdog reads the hold file on a project runner, so nothing would
             # ever scale the box back down.
             raise DevError(
-                "hold is not supported on project boxes; they stop when idle. "
+                "hold is not supported on project sandboxes; they stop when idle. "
                 "Remove idle_timeout from the project config and redeploy instead",
                 code=EXIT_USAGE,
             )
@@ -1100,8 +1117,8 @@ class Box:
         if not live:
             raise DevError(
                 f"{self.app} is not running",
-                title="the box is not running",
-                fixes=[("fal dev up", "start it")],
+                title="the sandbox is not running",
+                fixes=[("fal sandbox up", "start it")],
                 code=EXIT_NO_BOX,
             )
         # Re-arm the box in case the watchdog has just started shutting it down.
@@ -1128,8 +1145,8 @@ class Box:
         if not live:
             raise DevError(
                 f"{self.app} is not running",
-                title="the box is not running",
-                fixes=[("fal dev up", "start it")],
+                title="the sandbox is not running",
+                fixes=[("fal sandbox up", "start it")],
                 code=EXIT_NO_BOX,
             )
         # Exits HOLD_KEPT_EXIT when no hold was in effect (missing or expired file).
@@ -1177,7 +1194,7 @@ class Box:
         Returns the killed runner ids and whether the app still existed.
         """
         if not self.app.startswith(config.APP_PREFIX):
-            raise DevError(f"refusing to delete {self.app!r}: not a dev box")
+            raise DevError(f"refusing to delete {self.app!r}: not a sandbox")
         return _delete_app(self.app, self.host, self.account.fal_team)
 
     def ssh_proxy(self, timeout: int) -> int:
@@ -1197,7 +1214,9 @@ class Box:
             raise DevError("ssh needs an interactive shell, which Windows lacks")
         project = saved_project(self)
         if project and not project.get("ssh"):
-            raise DevError("Enable ssh = true in [features] and run fal dev deploy.")
+            raise DevError(
+                "Enable ssh = true in [features] and run fal sandbox deploy."
+            )
 
         # Editors give up on a failed connect, so ride out brief fal API errors.
         for attempt in range(3):
@@ -1221,7 +1240,10 @@ class Box:
             else:
                 runner_id = state.runner.runner_id
         else:
-            log(f"fal dev: starting box {self.app} (about {COLD_START_MINUTES} min)")
+            log(
+                f"fal sandbox: starting sandbox {self.app} (about {COLD_START_MINUTES} "
+                "min)"
+            )
             runner_id = self.start(timeout).runner_id
         sshd_log = posixpath.join(posixpath.dirname(config.SSHD_CONFIG), "sshd.log")
         # Authorize this laptop's keys on every connect: nothing else installs them,
@@ -1252,7 +1274,8 @@ class Box:
         if not out.ready:
             sys.stderr.write(out.seen.decode(errors="replace"))
             raise DevError(
-                "could not start SSH on the box (redeploy it with `fal dev deploy`): "
+                "could not start SSH on the sandbox (redeploy it with `fal sandbox "
+                "deploy`): "
                 f"exit {code}"
             )
         return code
@@ -1270,7 +1293,7 @@ def ssh_config(
     `note` is one comment line placed above the ProxyCommand.
     """
     alias = config.app_name(name)
-    proxy = f"{shlex.quote(fal_command)} dev ssh-proxy --name {name}"
+    proxy = f"{shlex.quote(fal_command)} sandbox ssh-proxy --name {name}"
     if host:
         proxy += f" --host {shlex.quote(host)}"
     if team:
@@ -1285,8 +1308,8 @@ def ssh_config(
     lines += [
         f"    ProxyCommand {proxy}",
         # Comment lines stay under 100 columns.
-        "    # A stopped box starts on connect (~3 min, hence ConnectTimeout).",
-        "    # Connecting also authorizes your ~/.ssh public keys on the box.",
+        "    # A stopped sandbox starts on connect (~3 min, hence ConnectTimeout).",
+        "    # Connecting also authorizes your ~/.ssh public keys on the sandbox.",
         "    # ControlMaster: one connection serves the next ones (each new one "
         "costs ~6 s).",
         "    ConnectTimeout 960",
@@ -1300,7 +1323,10 @@ def ssh_config(
 
 
 def ssh_config_markers(name: str) -> tuple[str, str]:
-    """The comment lines that fence a box's block in ~/.ssh/config."""
+    """The comment lines that fence a box's block in ~/.ssh/config.
+
+    Still "fal dev": entries installed before the rename must keep matching.
+    """
     return f"# >>> fal dev {name} >>>", f"# <<< fal dev {name} <<<"
 
 
@@ -1324,11 +1350,11 @@ def install_ssh_config(path: Path, name: str, entry: str) -> tuple[str, Path | N
     stop = current.find(end, start) if start >= 0 else -1
     if (start >= 0) != (stop >= 0) or (start < 0 and end in current):
         raise DevError(
-            f"{path} has only one of the fal dev markers for {name}",
+            f"{path} has only one of the ssh config markers for {name}",
             title="ssh config needs a hand edit",
             fixes=[
                 (f"open {path}", f"remove the half {begin} / {end} block"),
-                (f"fal dev ssh-config --name {name}", "print the entry to paste"),
+                (f"fal sandbox ssh-config --name {name}", "print the entry to paste"),
             ],
         )
     if start >= 0 and stop >= 0:

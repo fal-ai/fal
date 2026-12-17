@@ -1,4 +1,4 @@
-"""Names and settings shared by `fal dev` on your laptop and on the box.
+"""Names and settings shared by `fal sandbox` on your laptop and on the box.
 
 Standard library only: the dashboard's probe imports this file on the box.
 """
@@ -35,14 +35,16 @@ GPU_BUSY_PCT = 10
 # the key the runtime gives an app is not allowed to scale apps.
 ADMIN_KEY_SECRET = "DEVBOX_ADMIN_KEY"
 
-# Default box name when --name is not given (else your OS username).
-ENV_DEFAULT_NAME = "FAL_DEV_NAME"
+# Settings read from the environment; fal.dev.envvars also reads their old
+# FAL_DEV_* names. The default sandbox name when --name is not given (else your
+# OS username).
+ENV_DEFAULT_NAME = "FAL_SANDBOX_NAME"
 
 # Guardrails for teams sharing one account. The owner is stamped on each deploy
 # as a revision annotation, which the next deployer reads back from the app's
-# metadata. FAL_DEV_OWNER overrides who you are (for CI, or to test the guard).
+# metadata. FAL_SANDBOX_OWNER overrides who you are (for CI, or to test the guard).
 OWNER_ANNOTATION = "devbox_owner"
-ENV_OWNER = "FAL_DEV_OWNER"
+ENV_OWNER = "FAL_SANDBOX_OWNER"
 
 
 # The names (never values) of the secrets a box lists, so the dashboard can tell
@@ -66,13 +68,14 @@ def box_annotations(owner: str, secrets: list[str] | None = None) -> dict[str, s
 
 
 # Client-side limits on deploy: a comma list of machine types, and a GPU count.
-ENV_ALLOWED_MACHINES = "FAL_DEV_ALLOWED_MACHINES"
-ENV_MAX_GPUS = "FAL_DEV_MAX_GPUS"
+ENV_ALLOWED_MACHINES = "FAL_SANDBOX_ALLOWED_MACHINES"
+ENV_MAX_GPUS = "FAL_SANDBOX_MAX_GPUS"
+ENV_CONNECT_TIMEOUT = "FAL_SANDBOX_CONNECT_TIMEOUT"
 
-# Written by the box at start; `fal dev ssh-proxy` runs `sshd -i` with it.
+# Written by the box at start; `fal sandbox ssh-proxy` runs `sshd -i` with it.
 SSHD_CONFIG = "/tmp/devbox-ssh/sshd_config"
 
-# `fal dev deploy` passes its settings to box_app.py through these environment
+# `fal sandbox deploy` passes its settings to box_app.py through these environment
 # variables, because fal evaluates the app's module and class attributes on the
 # machine that runs the deploy.
 ENV_NAME = "DEVBOX_NAME"
@@ -95,9 +98,9 @@ ENV_VOLUME = "DEVBOX_VOLUME"
 ENV_SECRETS = "DEVBOX_SECRETS"
 ENV_USER_ENV = "DEVBOX_USER_ENV"
 # Written by the box at start (root only): `export NAME='value'` for every secret
-# and variable above. New shells, `fal dev exec` and ssh sessions source it.
+# and variable above. New shells, `fal sandbox exec` and ssh sessions source it.
 USER_ENV_FILE = "/tmp/devbox-user-env"
-# The names in that file, as JSON, for `fal dev status` and `fal dev dash`.
+# The names in that file, as JSON, for `fal sandbox status` and `fal sandbox dash`.
 USER_ENV_NAMES_FILE = "/tmp/devbox-user-env.json"
 ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -118,7 +121,7 @@ HOLD_FILE = "/tmp/devbox-hold-until"
 SAVE_STAMP = "/tmp/devbox-save-stamp"
 # Shown by every new shell when idle shutdown cannot work.
 WARNING_FILE = "/tmp/devbox-idle-shutdown-warning"
-# The idle watchdog's state each tick, for `fal dev dash`.
+# The idle watchdog's state each tick, for `fal sandbox dash`.
 IDLE_STATE_FILE = "/tmp/fal-dev-idle.json"
 WATCHDOG_INTERVAL_SECONDS = 60
 MAX_HOLD_HOURS = 168
@@ -131,10 +134,10 @@ HOLD_KEPT_EXIT = 3
 LOCAL_WORK = "/work"
 SNAPSHOT_FILE = "work.tar.zst"
 SAVE_INTERVAL_MINUTES = 15
-# Written by the box at start; `fal dev down` and `fal dev deploy` run it first.
+# Written by the box at start; `fal sandbox down` and `fal sandbox deploy` run it first.
 SAVE_COMMAND = "/usr/local/bin/devbox-save"
 # Present until this runner owns the lease and has restored /work; `devbox-save`
-# exits SAVE_PENDING_EXIT meanwhile, so `fal dev down` saves on the runner that
+# exits SAVE_PENDING_EXIT meanwhile, so `fal sandbox down` saves on the runner that
 # still has /work.
 WORK_PENDING_FILE = "/tmp/devbox-work-pending"
 SAVE_PENDING_EXIT = 75
@@ -155,7 +158,7 @@ LEASE_CONFIRM_SECONDS = 3
 # A snapshot that fails to read is retried before saves are turned off.
 RESTORE_ATTEMPTS = 3
 RESTORE_RETRY_SECONDS = 10
-# How long `fal dev deploy` waits for a stopping runner; longer than the app's
+# How long `fal sandbox deploy` waits for a stopping runner; longer than the app's
 # termination grace period, so it can finish its save.
 LEASE_WAIT_SECONDS = 360
 
@@ -165,7 +168,7 @@ LEASE_WAIT_SECONDS = 360
 BOX_TOKEN_FILE = "/tmp/devbox-hot-token"
 BOX_TOKEN_HEADER = "X-Devbox-Hot-Token"
 
-# What `fal dev dash` runs on the box: probe.py, with the files it imports.
+# What `fal sandbox dash` runs on the box: probe.py, with the files it imports.
 PROBE_DIR = "/usr/local/lib/devbox-probe"
 PROBE_END = "__fal_dev_dash_end__"
 # What the dashboard's probe command prints when probe.py is not installed.

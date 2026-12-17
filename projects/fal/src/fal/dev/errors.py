@@ -1,4 +1,4 @@
-"""The error type `fal dev` raises for failures it can explain to the user."""
+"""The error type `fal sandbox` raises for failures it can explain to the user."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ EXIT_INTERRUPTED = 130
 
 
 class DevError(Exception):
-    """A `fal dev` failure; the message is shown to the user as is.
+    """A `fal sandbox` failure; the message is shown to the user as is.
 
     `title` names the failure in a few words (the command's name when it has
     none), and `fixes` are (command, why) pairs to try next; the CLI shows both

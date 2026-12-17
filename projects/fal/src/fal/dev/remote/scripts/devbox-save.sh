@@ -1,6 +1,6 @@
 #!/bin/bash
 # Saves $WORK to $SNAPSHOT.
-# The box runs it every $INTERVAL min and before it stops; `fal dev down` runs it
+# The box runs it every $INTERVAL min and before it stops; `fal sandbox down` runs it
 # too. --force saves even without changes. --final is for a save before the
 # runner stops: files changing while they are read fail it instead of passing.
 # When the snapshot could not be restored, saves go beside it; --overwrite

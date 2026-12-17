@@ -1,4 +1,4 @@
-"""Sign the box's coding agent in, from the dashboard or `fal dev login`.
+"""Sign the box's coding agent in, from the dashboard or `fal sandbox login`.
 
 Claude Code's `claude auth login` prints a URL, then waits for the code that
 the browser shows after sign-in. It runs in a tmux session on the box; this

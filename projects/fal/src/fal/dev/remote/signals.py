@@ -11,9 +11,9 @@ import subprocess
 import time
 from typing import Any
 
-# First line of the script `fal dev exec` runs; marks a running exec command.
+# First line of the script `fal sandbox exec` runs; marks a running exec command.
 EXEC_TAG = "# fal-dev-exec"
-# Cancelling `fal dev exec` leaves its command running, so an exec older than this
+# Cancelling `fal sandbox exec` leaves its command running, so an exec older than this
 # no longer counts as activity: a forgotten job must not keep the box up forever.
 EXEC_MAX_AGE_SECONDS = 6 * 3600
 
@@ -57,7 +57,7 @@ def last_tty_input():
 def ssh_sessions():
     """How many SSH clients (Cursor, VS Code, a terminal) are connected.
 
-    `fal dev ssh-proxy` runs one `sshd -i` per connection and no sshd daemon
+    `fal sandbox ssh-proxy` runs one `sshd -i` per connection and no sshd daemon
     runs otherwise, so a session is an sshd process whose parent is not an sshd.
     sshd renames itself (`sshd: root@notty`), so this matches the name, not the
     flags. It drops clients that stop answering (a sleeping laptop) within a few
@@ -95,7 +95,7 @@ def _process_age(proc_root, pid):
 
 
 def exec_commands(proc_root="/proc"):
-    """How many `fal dev exec` commands are running: shells run with EXEC_TAG.
+    """How many `fal sandbox exec` commands are running: shells run with EXEC_TAG.
 
     Commands that started more than EXEC_MAX_AGE_SECONDS ago are not counted.
     """
@@ -502,7 +502,7 @@ def newest_mtime(pattern):
 
 
 def hold_until(path):
-    """When `fal dev hold` keeps the box up until (epoch seconds), None if no hold."""
+    """When `fal sandbox hold` keeps the box up until (epoch seconds), else None."""
     try:
         with open(path) as f:
             return num(f.read().strip())

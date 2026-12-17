@@ -1,4 +1,4 @@
-"""Developer-experience behavior of the `fal dev` box commands."""
+"""Developer-experience behavior of the `fal sandbox` box commands."""
 
 from __future__ import annotations
 
@@ -134,9 +134,9 @@ def test_logs_follow_header_says_how_to_stop(monkeypatch):
 
 
 def test_logs_flags_parse():
-    args = parse_args(["dev", "logs", "-n", "50", "--no-follow", "--full", "--all"])
+    args = parse_args(["sandbox", "logs", "-n", "50", "--no-follow", "--full", "--all"])
     assert (args.tail, args.no_follow, args.full, args.all) == (50, True, True, True)
-    assert parse_args(["dev", "logs"]).tail is None
+    assert parse_args(["sandbox", "logs"]).tail is None
 
 
 # --- hold -------------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_hold_success_says_until_when_and_how_to_clear(monkeypatch):
     cli.cmd_hold(args)
     text = out.getvalue()
     assert "idle shutdown held until " in text and "(4h)" in text
-    assert "fal dev hold --off to clear" in text
+    assert "fal sandbox hold --off to clear" in text
     assert "next stops" not in text
 
 
@@ -166,17 +166,17 @@ def test_hold_success_says_until_when_and_how_to_clear(monkeypatch):
     "text, hours", [("2", 2.0), ("0.5", 0.5), ("30m", 0.5), ("2h", 2.0), ("90M", 1.5)]
 )
 def test_hold_takes_hours_or_a_duration(text, hours):
-    assert parse_args(["dev", "hold", text]).hours == pytest.approx(hours)
+    assert parse_args(["sandbox", "hold", text]).hours == pytest.approx(hours)
 
 
 def test_hold_rejects_a_bad_duration_with_the_accepted_forms(capsys):
     with pytest.raises(BaseException):
-        parse_args(["dev", "hold", "soon"])
+        parse_args(["sandbox", "hold", "soon"])
     assert "use hours (2, 0.5) or 30m, 2h" in capsys.readouterr().err
 
 
 def test_hold_over_the_cap_names_the_cap(monkeypatch):
-    monkeypatch.setattr(cli, "get_box", lambda args: pytest.fail("no box needed"))
+    monkeypatch.setattr(cli, "get_box", lambda args: pytest.fail("no sandbox needed"))
     console, _ = _console()
     args = _hold_args(console)
     args.hours = 500.0
@@ -185,7 +185,7 @@ def test_hold_over_the_cap_names_the_cap(monkeypatch):
 
 
 def test_a_negative_hold_is_rejected(monkeypatch):
-    monkeypatch.setattr(cli, "get_box", lambda args: pytest.fail("no box needed"))
+    monkeypatch.setattr(cli, "get_box", lambda args: pytest.fail("no sandbox needed"))
     console, _ = _console()
     args = _hold_args(console)
     args.hours = -1.0
@@ -197,7 +197,7 @@ def test_hold_help_has_examples_the_cap_and_what_a_stop_does():
     from fal.cli.parser import FalParserExit
 
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "hold", "--help"])
+        parse_args(["sandbox", "hold", "--help"])
 
 
 # --- down -------------------------------------------------------------------
@@ -240,7 +240,7 @@ def test_down_names_the_box_and_what_was_saved(monkeypatch):
     assert code is None
     assert "stopped demo" in text
     assert "/work saved (4.0K)" in text
-    assert "start again: fal dev up" in text
+    assert "start again: fal sandbox up" in text
 
 
 def test_down_says_when_work_was_not_saved(monkeypatch):
@@ -252,7 +252,7 @@ def test_down_says_when_work_was_not_saved(monkeypatch):
         SimpleNamespace(no_save=True, yes=True, name="demo", console=console, host=None)
     )
     assert "/work NOT saved (--no-save)" in out.getvalue()
-    assert "start again: fal dev up --name demo" in out.getvalue()
+    assert "start again: fal sandbox up --name demo" in out.getvalue()
 
 
 def test_down_interrupted_exits_130(monkeypatch):
@@ -267,7 +267,7 @@ def test_down_interrupted_exits_130(monkeypatch):
         no_save=False, yes=True, name=None, console=console, host=None
     )
     assert cli.cmd_down(args) == 130
-    assert "fal dev status" in out.getvalue()
+    assert "fal sandbox status" in out.getvalue()
 
 
 # --- destroy ----------------------------------------------------------------
@@ -283,7 +283,7 @@ def test_destroy_confirmation_lists_delete_keep_and_recreate():
     assert "will delete: the app devbox-demo and 1 runner(s)" in lines
     assert "will keep:" in lines and "devbox-demo" in lines
     assert "snapshot" in lines and "cannot be deleted yet" in lines
-    assert "recreate with: fal dev up --name demo" in lines
+    assert "recreate with: fal sandbox up --name demo" in lines
 
 
 # --- up ---------------------------------------------------------------------
@@ -339,7 +339,7 @@ def test_up_warns_about_flags_ignored_by_an_existing_box(monkeypatch):
     monkeypatch.setattr(guard, "check_limits", lambda machine_type: None)
     box.up(60, None, secrets=["A"], set_env={"B": "1"})
     assert any(
-        "--secret, --set-env ignored" in m and "fal dev deploy" in m for m in said
+        "--secret, --set-env ignored" in m and "fal sandbox deploy" in m for m in said
     )
 
 
@@ -348,7 +348,7 @@ def test_up_help_has_the_exit_codes_and_the_default_machine():
 
     for command in ("up", "down"):
         with pytest.raises(FalParserExit):
-            parse_args(["dev", command, "--help"])
+            parse_args(["sandbox", command, "--help"])
 
 
 # --- status -----------------------------------------------------------------
@@ -451,7 +451,7 @@ def test_list_orders_running_first_then_recent_and_summarizes(monkeypatch):
 def test_list_caps_stopped_boxes_but_keeps_this_folders(monkeypatch):
     rows = [_row("run", "RUNNING")] + [_row(f"s{i:02d}", "STOPPED") for i in range(15)]
     text = _list(monkeypatch, rows, mine="s14")
-    assert "showing 11 of 15 stopped (all: fal dev list --all)" in text
+    assert "showing 11 of 15 stopped (all: fal sandbox list --all)" in text
     assert "s14  <- this folder" in text
     assert "1 running, 15 stopped" in text
     full = _list(monkeypatch, rows, mine="s14", **{})
@@ -473,15 +473,15 @@ def test_list_all_shows_every_box(monkeypatch):
     cli.cmd_list(
         SimpleNamespace(team=None, host=None, json=False, all=True, console=console)
     )
-    assert "s14" in out.getvalue() and "fal dev list --all" not in out.getvalue()
+    assert "s14" in out.getvalue() and "fal sandbox list --all" not in out.getvalue()
 
 
 def test_list_team_help_does_not_claim_it_is_remembered():
     from fal.cli.parser import FalParserExit
 
-    assert parse_args(["dev", "list", "--all"]).all is True
+    assert parse_args(["sandbox", "list", "--all"]).all is True
     with pytest.raises(FalParserExit):
-        parse_args(["dev", "list", "--help"])
+        parse_args(["sandbox", "list", "--help"])
 
 
 # --- cp ---------------------------------------------------------------------
@@ -492,7 +492,7 @@ def _cp(monkeypatch, argv, tmp_path):
     monkeypatch.setattr(cli, "_run_scp", lambda argv: 0)
     monkeypatch.setattr(cli, "_proxy_fal", lambda: ("fal", None))
     console, out = _console()
-    args = parse_args(["dev", "cp", *argv, "--name", "b"])
+    args = parse_args(["sandbox", "cp", *argv, "--name", "b"])
     args.console = console
     cli.cmd_cp(args)
     return out.getvalue()
@@ -503,7 +503,7 @@ def test_cp_says_it_is_connecting_and_ends_the_same_way_both_ways(
 ):
     (tmp_path / "f").write_text("x" * 21)
     up = _cp(monkeypatch, [str(tmp_path / "f"), ":/work/x"], tmp_path)
-    assert up.index("connecting to the box") < up.index("uploaded")
+    assert up.index("connecting to the sandbox") < up.index("uploaded")
     assert "uploaded 21 B to :/work/x (" in up
     dest = tmp_path / "out"
     dest.mkdir()
@@ -530,9 +530,9 @@ def test_uploaded_path_follows_a_trailing_slash():
 
 
 def test_exit_127_note_depends_on_the_machine():
-    assert "this is a CPU box" in execute.not_found_note("M")
-    assert execute.not_found_note("GPU-H100") == "(command not found on the box)"
-    assert execute.not_found_note(None) == "(command not found on the box)"
+    assert "this is a CPU sandbox" in execute.not_found_note("M")
+    assert execute.not_found_note("GPU-H100") == "(command not found on the sandbox)"
+    assert execute.not_found_note(None) == "(command not found on the sandbox)"
 
 
 def test_exec_adds_the_note_on_127(monkeypatch, capsys):
@@ -548,7 +548,10 @@ def test_exec_adds_the_note_on_127(monkeypatch, capsys):
         command=["--", "nvidia-smi"], parser=MagicMock(), console=None
     )
     assert cli.cmd_exec(args) == 127
-    assert "command not found on the box; this is a CPU box" in capsys.readouterr().err
+    assert (
+        "command not found on the sandbox; this is a CPU sandbox"
+        in capsys.readouterr().err
+    )
 
 
 def test_exec_stdin_flag_reaches_the_session(monkeypatch):
@@ -591,7 +594,7 @@ def test_exec_stdin_over_the_cap_points_at_cp(monkeypatch):
     )
     with pytest.raises(DevError) as caught:
         execute.run(None, "r1", ["cat"], MagicMock(), stdin=True)
-    assert caught.value.fixes[0][0].startswith("fal dev cp")
+    assert caught.value.fixes[0][0].startswith("fal sandbox cp")
 
 
 def test_exec_stdin_needs_piped_input(monkeypatch):
@@ -599,7 +602,7 @@ def test_exec_stdin_needs_piped_input(monkeypatch):
     args = SimpleNamespace(command=["cat"], stdin=True, parser=MagicMock())
     with pytest.raises(DevError, match="nothing is piped in") as caught:
         cli.cmd_exec(args)
-    assert ("fal dev shell", "an interactive session") in caught.value.fixes
+    assert ("fal sandbox shell", "an interactive session") in caught.value.fixes
     assert caught.value.code == 2
 
 
@@ -607,7 +610,7 @@ def test_a_stopped_box_says_so_for_exec_and_shell():
     with pytest.raises(DevError) as caught:
         make_box([]).require_runner()
     assert str(caught.value).endswith(" is stopped")
-    assert caught.value.fixes[0][0].startswith("fal dev up --name ")
+    assert caught.value.fixes[0][0].startswith("fal sandbox up --name ")
 
 
 # --- ssh-config -------------------------------------------------------------
@@ -656,7 +659,7 @@ def test_install_refuses_a_half_block_and_leaves_the_file_alone(tmp_path):
     )
     path.write_text(original)
 
-    with pytest.raises(DevError, match="only one of the fal dev markers"):
+    with pytest.raises(DevError, match="only one of the ssh config markers"):
         install_ssh_config(path, "demo", ssh_config("demo", "fal"))
     assert path.read_text() == original
 
@@ -675,8 +678,8 @@ def test_install_adds_replaces_and_is_idempotent(tmp_path):
     text = path.read_text()
     assert text.count("# >>> fal dev demo >>>") == 1
     assert text.startswith("Host other\n    User me\n")
-    assert "/x/fal dev ssh-proxy" in text and "ProxyCommand fal dev" not in text
-    assert "ProxyCommand fal dev" in backup.read_text()
+    assert "/x/fal sandbox ssh-proxy" in text and "ProxyCommand fal sandbox" not in text
+    assert "ProxyCommand fal sandbox" in backup.read_text()
 
 
 def test_install_appends_to_a_file_without_a_trailing_newline(tmp_path):
@@ -691,7 +694,7 @@ def test_install_flag_parses_and_cmd_installs(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(cli, "_proxy_fal", lambda: ("fal", None))
     console, out = _console()
-    args = parse_args(["dev", "ssh-config", "--install", "--name", "demo"])
+    args = parse_args(["sandbox", "ssh-config", "--install", "--name", "demo"])
     args.console = console
     cli.cmd_ssh_config(args)
     assert "# >>> fal dev demo >>>" in (tmp_path / ".ssh" / "config").read_text()

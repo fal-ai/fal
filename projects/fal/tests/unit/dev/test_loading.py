@@ -26,7 +26,8 @@ def test_import_is_free():
     # Only what `fal` itself loads: no rich.live or rich.panel for a wait.
     code = (
         "import sys, fal; before = set(sys.modules); import fal.dev.loading; "
-        "new = set(sys.modules) - before - {'fal.dev', 'fal.dev.loading'}; "
+        "new = set(sys.modules) - before; "
+        "new -= {'fal.dev', 'fal.dev.envvars', 'fal.dev.loading'}; "
         "assert not new, sorted(new)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
@@ -134,7 +135,9 @@ def test_animation_switches():
     assert not loading.animation_enabled(io.StringIO(), env)
     assert not loading.animation_enabled(_Tty(), {**env, "NO_COLOR": "1"})
     assert not loading.animation_enabled(_Tty(), {"TERM": "dumb"})
-    assert not loading.animation_enabled(_Tty(), {**env, "FAL_DEV_NO_ANIMATION": "1"})
+    assert not loading.animation_enabled(
+        _Tty(), {**env, "FAL_SANDBOX_NO_ANIMATION": "1"}
+    )
     latin = _Tty()
     latin.encoding = "latin-1"
     assert not loading.animation_enabled(latin, env)

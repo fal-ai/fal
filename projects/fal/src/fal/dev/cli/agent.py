@@ -1,4 +1,4 @@
-"""`fal dev login`: sign the box's coding agent in, the same way the dashboard does."""
+"""`fal sandbox login`: sign the box's coding agent in, as the dashboard does."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ CODE_ATTEMPTS = 3
 
 def _check(status: int, info: dict) -> dict:
     if status != 200:
-        raise DevError(info.get("error") or f"the box answered {status}")
+        raise DevError(info.get("error") or f"the sandbox answered {status}")
     if info.get("state") == "error":
         raise DevError(info.get("message") or "sign-in failed")
     return info
@@ -55,7 +55,9 @@ def cmd_login(args):
     if info["state"] not in ("connected", "signed_in") or args.force:
         info = _check(*agent.call("start"))
         if info.get("state") != "waiting_for_code":
-            raise DevError(f"no sign-in link from the box (state: {info.get('state')})")
+            raise DevError(
+                f"no sign-in link from the sandbox (state: {info.get('state')})"
+            )
         err.print("Open this link on any device and sign in:")
         # Plain print: the URL must not wrap or pick up markup.
         print(info["url"], flush=True)
@@ -83,7 +85,7 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
             return info
         err.print(escape(info.get("message") or "That code was not accepted."))
     agent.call("cancel")
-    raise DevError("no accepted code; run `fal dev login claude` again")
+    raise DevError("no accepted code; run `fal sandbox login claude` again")
 
 
 def _line(info: dict) -> str:

@@ -1,4 +1,4 @@
-"""`fal dev cp`: copy files between this laptop and the box with scp.
+"""`fal sandbox cp`: copy files between this laptop and the box with scp.
 
 scp runs over the same ssh-proxy as `ssh`, so a stopped box is started on
 connect. The box is authenticated by the fal API (the proxy is an exec stream
@@ -44,10 +44,10 @@ def plan(src: str, dst: str) -> CopyPlan:
     src_remote, dst_remote = src.startswith(":"), dst.startswith(":")
     if src_remote == dst_remote:
         raise DevError(
-            "exactly one side must be on the box, marked with a ':' prefix",
+            "exactly one side must be on the sandbox, marked with a ':' prefix",
             fixes=[
-                ("fal dev cp :/work/out.mp4 .", "download"),
-                ("fal dev cp ./data :/data/x", "upload"),
+                ("fal sandbox cp :/work/out.mp4 .", "download"),
+                ("fal sandbox cp ./data :/data/x", "upload"),
             ],
             code=EXIT_USAGE,
         )
@@ -55,7 +55,7 @@ def plan(src: str, dst: str) -> CopyPlan:
     remote = remote[1:]
     if not remote:
         raise DevError(
-            "the path after ':' is empty; use ':/path' on the box", code=EXIT_USAGE
+            "the path after ':' is empty; use ':/path' on the sandbox", code=EXIT_USAGE
         )
     if not local:
         raise DevError("the local path is empty", code=EXIT_USAGE)

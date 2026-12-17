@@ -251,7 +251,7 @@ def test_start_stops_the_box_and_says_so_when_never_reachable(monkeypatch, capsy
     box.stop.assert_called_once()
     assert box.start_cancelled is True
     err = capsys.readouterr().err
-    assert "stopped box devbox-demo: could not reach it after" in err
+    assert "stopped sandbox devbox-demo: could not reach it after" in err
     assert "failed polls" in err
 
 

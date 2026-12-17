@@ -1,4 +1,4 @@
-"""Status probe that `fal dev dash` runs on the box, once per refresh.
+"""Status probe that `fal sandbox dash` runs on the box, once per refresh.
 
 Standard library only, run by the box's python3 from the directory box_app.py
 installs it in, next to config.py and signals.py. It prints one JSON document,
@@ -179,7 +179,7 @@ def probe(workspace, check_dirty):
         "claude_running": signals.tmux_session(config.CLAUDE_TMUX_SESSION),
         "work": _work(workspace, check_dirty),
         # Older CLIs reject a probe without hot.running and then skip the
-        # busy-GPU warning before `fal dev down`; hot reload is gone, so it is
+        # busy-GPU warning before `fal sandbox down`; hot reload is gone, so it is
         # always off.
         "hot": {"running": False},
     }

@@ -1,4 +1,4 @@
-"""The dev boxes of an account: what `fal dev list` shows."""
+"""The dev boxes of an account: what `fal sandbox list` shows."""
 
 from __future__ import annotations
 

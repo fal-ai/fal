@@ -1,4 +1,4 @@
-"""`fal dev exec`: run one command on the box without ever losing its output.
+"""`fal sandbox exec`: run one command on the box without ever losing its output.
 
 The runner exec stream can end right after the command exits and drop output
 still in flight, with an exit code of 0. So the command runs under a wrapper that
@@ -73,8 +73,8 @@ def wrap(command: list[str], stdin_bytes: int | None = None) -> tuple[list[str],
 def not_found_note(machine_type: str | None) -> str:
     """The line after exit 127: the command is missing on the box, not on the laptop."""
     if machine_type and not config.is_gpu(machine_type):
-        return "(command not found on the box; this is a CPU box)"
-    return "(command not found on the box)"
+        return "(command not found on the sandbox; this is a CPU sandbox)"
+    return "(command not found on the sandbox)"
 
 
 def _partial_marker(data: bytes, marker: bytes) -> int:
@@ -148,7 +148,7 @@ def run(
         if len(data) > MAX_STDIN_BYTES:
             raise DevError(
                 f"-i forwards at most {MAX_STDIN_BYTES // (1024 * 1024)} MiB of input",
-                fixes=[("fal dev cp FILE :/work/", "copy a large file instead")],
+                fixes=[("fal sandbox cp FILE :/work/", "copy a large file instead")],
             )
         with _stdin_from(data):
             return _run(client, runner_id, command, console, stdout, stderr, data)
@@ -200,7 +200,8 @@ def _run(client, runner_id, command, console, stdout, stderr, data) -> int:
         return out.code or 0
     console.print(
         "[red]Error:[/] the output may be incomplete: the connection ended before "
-        "the command's end marker arrived. Run it again, or use `fal dev ssh-config` "
+        "the command's end marker arrived. Run it again, or use `fal sandbox "
+        "ssh-config` "
         "and ssh."
     )
     return TRUNCATED_EXIT

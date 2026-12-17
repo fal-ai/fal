@@ -1,4 +1,4 @@
-"""Live terminal dashboard for a running dev box: `fal dev dash`.
+"""Live terminal dashboard for a running dev box: `fal sandbox dash`.
 
 Each refresh costs one exec round trip: `remote/probe.py` runs on the box and
 returns everything as one JSON document. Runner state and logs are polled less
@@ -107,7 +107,8 @@ def parse_probe(output: str) -> dict:
     """The probe's JSON document from exec output that may carry other lines."""
     if config.PROBE_MISSING in output:
         raise ValueError(
-            "this box predates the dashboard probe; redeploy with: fal dev deploy"
+            "this sandbox predates the dashboard probe; redeploy with: fal sandbox "
+            "deploy"
         )
     text = output.split(config.PROBE_END, 1)[0]
     lines = [line for line in text.splitlines() if line.startswith("{")]
@@ -115,13 +116,13 @@ def parse_probe(output: str) -> dict:
         raise ValueError(f"no status in the probe output: {text.strip()[-300:]!r}")
     probe = clean(json.loads(lines[-1]))
     if "probe_error" in probe:
-        raise ValueError(f"the probe failed on the box: {probe['probe_error']}")
+        raise ValueError(f"the probe failed on the sandbox: {probe['probe_error']}")
     for key, subkeys in PROBE_KEYS.items():
         value = probe.get(key, MISSING)
         if value is MISSING or (subkeys and not subkeys <= value.keys()):
             raise ValueError(
-                "the box's probe is from another fal version; "
-                "redeploy with: fal dev deploy"
+                "the sandbox's probe is from another fal version; "
+                "redeploy with: fal sandbox deploy"
             )
     return probe
 
@@ -309,7 +310,7 @@ class IdleWarning:
         self.warned = True
         minutes = max(1, round(remaining / 60))
         return (
-            f"idle: this box stops itself in about {minutes} min and saves /work; "
+            f"idle: this sandbox stops itself in about {minutes} min and saves /work; "
             f"press h to hold it {HOLD_HOURS:g}h"
         )
 

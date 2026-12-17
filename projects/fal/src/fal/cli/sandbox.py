@@ -1,4 +1,7 @@
-"""`fal dev`: personal GPU dev boxes (experimental). Lives in `fal.dev`."""
+"""`fal sandbox` (and its old name `fal dev`): personal sandboxes (experimental).
+
+Lives in `fal.dev`.
+"""
 
 
 def add_parser(main_subparsers, parents):

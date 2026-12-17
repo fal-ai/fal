@@ -1,4 +1,4 @@
-"""`fal dev login`: a thin client of the box's /agent routes, like the dashboard."""
+"""`fal sandbox login`: a thin client of the box's /agent routes, like the dashboard."""
 
 from __future__ import annotations
 
@@ -53,9 +53,11 @@ def read_token(box: Box, runner_id: str) -> str:
     code, out = box.run(runner_id, ["sh", "-c", command])
     token = out.strip().splitlines()[-1] if out.strip() else ""
     if code != 0 and "No such file" not in out:
-        raise DevError(f"could not read the box's token: {out.strip() or code}")
+        raise DevError(f"could not read the sandbox's token: {out.strip() or code}")
     if not TOKEN_PATTERN.fullmatch(token):
-        raise DevError("this box has no token yet; redeploy it with: fal dev deploy")
+        raise DevError(
+            "this sandbox has no token yet; redeploy it with: fal sandbox deploy"
+        )
     with contextlib.suppress(OSError):  # the cache is only a speedup
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.touch(mode=0o600)
