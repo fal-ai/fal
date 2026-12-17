@@ -6,7 +6,7 @@ import os
 import threading
 from base64 import b64encode
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -215,6 +215,13 @@ class FalV2TokenManager:
             if self._token.is_expired(offset=valid_for):
                 self._refresh_token()
             return self._token
+
+    def invalidate(self) -> None:
+        """Force the next `get_token` call to fetch a new token."""
+        with self._lock:
+            self._token = replace(
+                self._token, expires_at=datetime.min.replace(tzinfo=timezone.utc)
+            )
 
     def _refresh_token(self) -> None:
         auth = _require_auth_credentials()
