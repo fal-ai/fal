@@ -70,10 +70,20 @@ REQUESTED_APP_TYPE = "sandbox"
 SANDBOX_TAG = "_fal-type:sandbox"
 
 
-def box_annotations(owner: str, secrets: list[str] | None = None) -> dict[str, str]:
+# Stamped on project sandboxes so any machine can tell them from classic ones
+# without this folder's local state.
+KIND_ANNOTATION = "devbox_kind"
+KIND_PROJECT = "project"
+
+
+def box_annotations(
+    owner: str, secrets: list[str] | None = None, kind: str | None = None
+) -> dict[str, str]:
     # Annotations are client-writable. Only the controller can grant a
     # protected type and the associated scheduling policy.
     annotations = {OWNER_ANNOTATION: owner, "requested_app_type": REQUESTED_APP_TYPE}
+    if kind:
+        annotations[KIND_ANNOTATION] = kind
     if secrets:
         annotations[SECRETS_ANNOTATION] = ",".join(secrets)
     return annotations

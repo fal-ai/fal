@@ -483,15 +483,13 @@ class Box:
             for tag in tags
         )
 
-    def stored_owner(self, attempts: int = 3) -> str | None:
-        """The owner stamped on the box's current deployment; None if there is none.
+    def _stored_annotations(self, attempts: int = 3) -> dict | None:
+        """The live app's deployment annotations; None if the app is not there.
 
         Read from the app's metadata over REST, so any machine sees it. Raises
         DevError when the lookup fails: a guard that cannot look must not pass.
         """
         import openapi_fal_rest.api.applications.app_metadata as app_metadata
-
-        from fal.dev.guard import clean
 
         namespace = self.account.team
         if not namespace:
@@ -516,9 +514,21 @@ class Box:
             raise DevError(
                 f"could not read who owns {self.app} (HTTP {int(response.status_code)})"
             )
-        annotations = response.parsed.additional_properties.get("annotations")
+        return response.parsed.additional_properties.get("annotations") or {}
+
+    def stored_owner(self, attempts: int = 3) -> str | None:
+        """The owner stamped on the box's current deployment; None if there is none."""
+        from fal.dev.guard import clean
+
+        annotations = self._stored_annotations(attempts)
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
+
+    def stored_kind(self) -> str | None:
+        """`project` for a project sandbox, read from the live app; else None."""
+        annotations = self._stored_annotations()
+        kind = annotations.get(config.KIND_ANNOTATION) if annotations else None
+        return kind if isinstance(kind, str) else None
 
     def check_is_sandbox(self, owner: str | None) -> None:
         """Refuse a `sandbox-<name>` app with no owner stamp: not one of ours.
@@ -540,17 +550,19 @@ class Box:
             code=EXIT_USAGE,
         )
 
-    def ensure_sandbox(self) -> None:
+    def ensure_sandbox(self, fresh: bool = False) -> None:
         """`check_is_sandbox` before acting on the app, remembered once it passed.
 
         Every command that scales, stops or runs code on the app goes through
-        here, so a team's own `sandbox-<name>` app is never touched.
+        here, so a team's own `sandbox-<name>` app is never touched. `fresh`
+        ignores the remembered pass and asks the live app: for a command that
+        destroys it, since an alias can be deleted and reused after the pass.
         """
         if config.prefix_of(self.app) != config.APP_PREFIX or not self.account.team:
             return
         # Remembered per account: another team may own an app of the same name.
         stamp = f"{self.account.team}/{self.app}"
-        if state.load_box(self.app, self.host).get("stamped") == stamp:
+        if not fresh and state.load_box(self.app, self.host).get("stamped") == stamp:
             return
         owner = self.stored_owner()
         self.check_is_sandbox(owner)
@@ -1199,7 +1211,74 @@ class Box:
                 f"Run `fal sandbox down` first to switch to {machine_type}."
             )
         self.check_admin_key()
-        return self.start(timeout, machine_type, on_wait)
+        runner = self.start(timeout, machine_type, on_wait)
+        self.wait_work_restored(runner.runner_id, timeout)
+        return runner
+
+    def wait_work_restored(self, runner_id: str, timeout: float) -> bool:
+        """Wait until the runner has restored /work, or given up on it.
+
+        A runner is "ready" before its snapshot is unpacked, so reporting ready
+        then would hand over an empty /work. True once restored; False, with a
+        warning, when the snapshot could not be restored (the box is usable and
+        saves go beside it). Raises if it is still restoring after `timeout`.
+        """
+        script = (
+            f"if [ -f {config.WORK_PENDING_FILE} ]; then echo pending; "
+            f"elif [ -f {config.SAVES_BLOCKED_FILE} ]; then echo blocked; "
+            "else echo restored; fi"
+        )
+        deadline = time.time() + timeout
+        announced = False
+        # The runner touches the pending marker in setup(), before it is ready, so
+        # a ready runner with no marker has nothing to restore.
+        while True:
+            try:
+                _, output = self.run(
+                    runner_id,
+                    ["sh", "-c", script],
+                    timeout=min(RUN_TIMEOUT_SECONDS, max(1.0, deadline - time.time())),
+                )
+                status = output.strip().splitlines()[-1] if output.strip() else ""
+            except DevError:
+                # A runner that just came up may not accept a command yet, but one
+                # that is gone never will: say so instead of waiting it out.
+                try:
+                    gone = not newest_live(self.runners())
+                except Exception:
+                    gone = False
+                if gone:
+                    raise DevError(
+                        f"the sandbox runner stopped while {config.LOCAL_WORK} was "
+                        "being restored",
+                        title="the sandbox stopped",
+                        fixes=[("fal sandbox logs --all", "see why")],
+                    ) from None
+                status = "pending"
+            if status == "restored":
+                return True
+            if status == "blocked":
+                self._say(
+                    f"warning: {config.LOCAL_WORK} could not be restored from its "
+                    "snapshot; it is kept, and saves go beside it. See "
+                    "`fal sandbox logs` and `sandbox-save --overwrite`"
+                )
+                return False
+            if time.time() >= deadline:
+                raise DevError(
+                    f"the sandbox is up and billing, but {config.LOCAL_WORK} is "
+                    f"still being restored after {timeout}s",
+                    title=f"{config.LOCAL_WORK} is not restored yet",
+                    fixes=[
+                        (f"fal sandbox up --timeout {int(timeout) * 2}", "wait longer"),
+                        ("fal sandbox down --no-save", "stop it without saving"),
+                    ],
+                    code=EXIT_TIMEOUT,
+                )
+            if not announced:
+                self._say(f"restoring {config.LOCAL_WORK} ...")
+                announced = True
+            time.sleep(POLL_SECONDS)
 
     def down(self, no_save: bool = False) -> str | None:
         """Save /work (unless `no_save`) and stop; the save's report, if it ran."""
@@ -1302,6 +1381,8 @@ class Box:
         """
         if config.box_name_of(self.app) is None:
             raise DevError(f"refusing to delete {self.app!r}: not a sandbox")
+        # The remembered pass may predate a reused alias: ask the live app now.
+        self.ensure_sandbox(fresh=True)
         return _delete_app(self.app, self.host, self.account.fal_team)
 
     def ssh_proxy(self, timeout: int) -> int:

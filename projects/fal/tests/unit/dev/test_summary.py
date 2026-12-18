@@ -282,6 +282,9 @@ class _DownBox(FakeDashBox):
     def runners(self):
         return [make_runner("runner-abc")]
 
+    def stored_kind(self):
+        return None
+
     def down(self, no_save):
         self.downs.append(no_save)
 

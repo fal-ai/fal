@@ -210,6 +210,9 @@ class _DownBox:
     def __init__(self, saved):
         self.saved = saved
 
+    def stored_kind(self):
+        return None
+
     def down(self, no_save):
         return None if no_save else self.saved
 

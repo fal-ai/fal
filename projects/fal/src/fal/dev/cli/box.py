@@ -517,7 +517,7 @@ def cmd_down(args):
     err = err_console(args)
     _confirm_down(box, args)
     try:
-        project = project_box.saved_project(box)
+        project = project_box.stopping_project(box, args.no_save)
         saved = box.down(args.no_save or bool(project))
     except KeyboardInterrupt:
         err.print(
@@ -528,7 +528,10 @@ def cmd_down(args):
     _record_use(box, args)
     if project:
         kept = [config.VOLUME_MOUNT]
-        if project["persistent"]:
+        if project.get("remote"):
+            # Read from the server: whether /work persists is not known here.
+            kept.append(f"{config.LOCAL_WORK} if persistent")
+        elif project.get("persistent"):
             kept.append(config.LOCAL_WORK)
         if _json(args):
             emit_json(

@@ -504,6 +504,9 @@ class _Box:
     def stored_owner(self):
         return "troy"
 
+    def stored_kind(self):
+        return None
+
     def check_is_sandbox(self, owner):
         return None
 

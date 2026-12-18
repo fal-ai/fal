@@ -918,6 +918,7 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     box = make_box(deployed=False)
     box.deploy = MagicMock(return_value="deployed")
     box.start = MagicMock()
+    box.wait_work_restored = MagicMock()
     box.check_admin_key = MagicMock()
     box.runners = MagicMock(return_value=[])
 

@@ -31,6 +31,33 @@ def saved_project(box) -> dict:
     return {}
 
 
+def stopping_project(box, no_save: bool = False) -> dict:
+    """The project record to stop a box by: local state, else the live app's kind.
+
+    With no local state (another machine, a cleared state dir) a project sandbox
+    would be taken for a classic one, whose stop saves /work with a script it
+    lacks and then leaves it running and billing. The server knows the kind; if
+    it cannot be read, refuse rather than guess.
+    """
+    saved = saved_project(box)
+    if saved:
+        return saved
+    if no_save:
+        # The stop is the same for both kinds: never block it on a lookup.
+        return {}
+    try:
+        kind = box.stored_kind()
+    except DevError as exc:
+        raise DevError(
+            f"could not tell whether {box.name} is a project or a classic sandbox "
+            f"({exc}); it was not stopped and may still be billing. Retry "
+            "`fal sandbox down`, or pass --no-save to stop it without the lookup."
+        ) from exc
+    if kind == config.KIND_PROJECT:
+        return {"source": None, "persistent": False, "remote": True}
+    return {}
+
+
 def selection(args) -> Project | None:
     if getattr(args, "agent_dockerfile", None) or getattr(args, "classic", False):
         if getattr(args, "app", None) or getattr(args, "dockerfile", None):
