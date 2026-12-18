@@ -1,14 +1,75 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime
+from http import HTTPStatus
 from typing import TYPE_CHECKING, List, Optional
+from urllib.parse import quote
 
-from fal.sdk import AliasInfo, FalServerlessClient, RunnerInfo
+import httpx
+
+from fal.sdk import AliasInfo, FalServerlessClient, RunnerInfo, construct_alias
 
 from ._metrics import _get_metrics, _normalize_gpu_counts
+from .api import FalServerlessError
 
 if TYPE_CHECKING:
     from .client import SyncServerlessClient
+
+
+def invalidate_checkpoints(
+    client: SyncServerlessClient,
+    app_name: str | None = None,
+    *,
+    environment_name: str | None = None,
+) -> int:
+    if app_name is None:
+        if environment_name is not None:
+            raise ValueError("environment_name requires app_name")
+        alias = os.environ.get("FAL_APP_ALIAS", "")
+        owner = os.environ.get("FAL_USER_ID", "")
+        if not alias or not owner:
+            raise ValueError("FAL_APP_ALIAS and FAL_USER_ID are required")
+    elif not app_name:
+        raise ValueError("app_name must not be empty")
+    else:
+        alias = construct_alias(app_name, environment_name)
+    rest_client = client._create_rest_client()
+    if app_name is not None:
+        from .deploy import _get_user
+
+        owner = _get_user(rest_client).username
+    with httpx.Client(
+        base_url=rest_client.base_url,
+        headers=rest_client.get_headers(),
+        timeout=rest_client.get_timeout(),
+        verify=rest_client.verify_ssl,
+        follow_redirects=rest_client.follow_redirects,
+    ) as http:
+        path = (
+            f"/applications/{quote(owner, safe='')}"
+            f"/{quote(alias, safe='')}/checkpoints/invalidate"
+        )
+        response = http.post(path)
+    if response.status_code != HTTPStatus.OK:
+        try:
+            detail = response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        message = detail if isinstance(detail, str) else response.text
+        raise FalServerlessError(
+            f"Failed to invalidate checkpoints: {response.status_code} {message}"
+        )
+    invalid = "Failed to invalidate checkpoints: invalid checkpoint_generation"
+    try:
+        generation = response.json()["checkpoint_generation"]
+    except (ValueError, KeyError, TypeError):
+        raise FalServerlessError(invalid)
+    if not isinstance(generation, int) or isinstance(generation, bool):
+        raise FalServerlessError(invalid)
+    if generation <= 0:
+        raise FalServerlessError(invalid)
+    return generation
 
 
 def list_apps(

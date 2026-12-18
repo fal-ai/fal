@@ -165,6 +165,18 @@ class AppsNamespace:
             self.client, app_name, force=force, environment_name=environment_name
         )
 
+    def invalidate_checkpoints(
+        self,
+        app_name: str | None = None,
+        *,
+        environment_name: str | None = None,
+    ) -> int:
+        return apps_api.invalidate_checkpoints(
+            self.client,
+            app_name,
+            environment_name=environment_name,
+        )
+
     def gpus(self, app_name: str) -> dict:
         """Get GPU usage for a single application.
 
