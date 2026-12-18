@@ -149,11 +149,8 @@ def _user_env_names():
 
 
 def _unprefixed(line):
-    """A warning line without the box's prefix, the new one or `devbox: `."""
-    for prefix in config.LOG_PREFIXES:
-        if line.startswith(prefix):
-            return line[len(prefix) :]
-    return line
+    """A warning line without the box's prefix."""
+    return line.removeprefix(config.LOG_PREFIX)
 
 
 def probe(workspace, check_dirty):
@@ -180,7 +177,7 @@ def probe(workspace, check_dirty):
             "last_claude_activity": signals.claude_activity(claude_dir) or None,
         },
         "idle_state": _idle_state(),
-        "admin_key_set": any(os.environ.get(n) for n in config.ADMIN_KEY_SECRETS),
+        "admin_key_set": bool(os.environ.get(config.ADMIN_KEY_SECRET)),
         "user_env": _user_env_names(),
         "warnings": warnings,
         "claude_running": signals.tmux_session(config.CLAUDE_TMUX_SESSION),

@@ -64,12 +64,16 @@ def test_owner_strings_are_made_printable_and_bounded():
     assert len(guard.clean("a" * 500)) == guard.OWNER_MAX
 
 
-def test_an_unnamed_account_is_not_checked_but_says_so():
+@pytest.mark.parametrize("deployed", [True, False])
+@pytest.mark.parametrize("take_over", [False, True])
+def test_an_unnamed_account_cannot_update_a_sandbox(take_over, deployed):
+    # Not an existing app (not provably a sandbox), nor a new one (unmanageable).
     box = _box("alex")
     box.account = Account(None, False, via_key=True)
-    box._say = MagicMock()
-    guard.check_owner(box, take_over=False)
-    assert "not checked" in box._say.call_args.args[0]
+    if not deployed:
+        box.client.apps.list.return_value = []
+    with pytest.raises(DevError, match="account has no name"):
+        guard.check_owner(box, take_over=take_over)
 
 
 def test_the_warning_lookup_makes_one_attempt():
@@ -120,16 +124,8 @@ def test_suggested_name_is_a_valid_box_name():
     assert config.NAME_PATTERN.fullmatch(guard.suggested_name("x" * 60, "dev"))
 
 
-def _legacy(box):
-    """The box as an older `devbox-` app, deployed before owners were stamped."""
-    box.app = "devbox-demo"
-    box.client.apps.list.return_value[0].alias = "devbox-demo"
-    return box
-
-
-@pytest.mark.parametrize("stored", [None, "", "me"])
-def test_owner_check_passes_for_new_legacy_or_own_boxes(stored):
-    guard.check_owner(_legacy(_box(stored)), take_over=False)
+def test_owner_check_passes_for_own_boxes():
+    guard.check_owner(_box("me"), take_over=False)
 
 
 def test_owner_check_passes_for_a_new_box_with_no_app_yet():
@@ -204,14 +200,22 @@ def test_warning_for_a_teammates_box_appears_once():
     assert "alex" in box._say.call_args.args[0]
 
 
-def test_take_over_proceeds_when_the_owner_cannot_be_read():
+def test_take_over_proceeds_for_a_new_box_when_the_owner_cannot_be_read():
     box = _box("alex")
+    box.client.apps.list.return_value = []
     box.stored_owner = MagicMock(side_effect=DevError("endpoint down"))
     box._say = MagicMock()
     guard.check_owner(box, take_over=True)
     assert "could not read" in box._say.call_args.args[0]
     with pytest.raises(DevError, match="endpoint down"):
         guard.check_owner(box, take_over=False)
+
+
+def test_take_over_does_not_replace_an_app_whose_stamp_cannot_be_read():
+    box = _box("alex")
+    box.stored_owner = MagicMock(side_effect=DevError("endpoint down"))
+    with pytest.raises(DevError, match="endpoint down"):
+        guard.check_owner(box, take_over=True)
 
 
 def test_a_recent_lookup_is_not_repeated():
@@ -288,7 +292,7 @@ def test_deploy_checks_limits_before_creating_anything(monkeypatch):
 
 def test_deploy_checks_the_current_machine_when_none_is_given(monkeypatch):
     monkeypatch.setenv(config.ENV_ALLOWED_MACHINES, "GPU-A100")
-    box = _legacy(_box(None))  # the existing app is on GPU-H100
+    box = _box("me")  # the existing app is on GPU-H100
     with pytest.raises(DevError, match="GPU-H100 is not allowed"):
         box.deploy()
 

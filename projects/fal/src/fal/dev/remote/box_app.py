@@ -1,6 +1,6 @@
 """A persistent GPU dev box running as a fal serverless app.
 
-One app per developer (`sandbox-<name>`, or `devbox-<name>` for an older box),
+One app per developer (`sandbox-<name>`),
 deployed and driven by `fal sandbox`. Its endpoints are only a wake-up call and
 the agent sign-in routes; the app exists so that `min_concurrency=1` keeps one
 GPU runner alive that you shell into.
@@ -50,7 +50,7 @@ VOLUME = os.environ.get(config.ENV_VOLUME) or None
 SECRET_NAMES = [
     name
     for name in (os.environ.get(config.ENV_SECRETS) or "").split(",")
-    if name and name not in config.ADMIN_KEY_SECRETS
+    if name and name != config.ADMIN_KEY_SECRET
 ]
 USER_ENV = json.loads(os.environ.get(config.ENV_USER_ENV) or "{}")
 
@@ -129,9 +129,8 @@ SAVE_SCRIPT = (SCRIPTS / "sandbox-save.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
 BASHRC_ENV_BLOCK = (SCRIPTS / "bashrc_env.sh").read_text()
 SSHD_TEMPLATE = (SCRIPTS / "sshd_config").read_text()
-# Your shell setup, in the workspace and linked from ~; older boxes have the old one.
+# Your shell setup, in the workspace and linked from ~.
 RC_FILE = ".sandboxrc"
-LEGACY_RC_FILE = ".devboxrc"
 
 
 def _fill(template: str, **values: object) -> str:
@@ -158,7 +157,7 @@ def _user_env() -> dict[str, str]:
     Only a speed bump: everything on the box runs as root and can read the app's
     environment from /proc, so the box is one trust domain.
     """
-    return {k: v for k, v in os.environ.items() if k not in config.ADMIN_KEY_SECRETS}
+    return {k: v for k, v in os.environ.items() if k != config.ADMIN_KEY_SECRET}
 
 
 def _prepare_user_env() -> None:
@@ -172,8 +171,7 @@ def _prepare_user_env() -> None:
     try:
         env = {k: os.environ[k] for k in SECRET_NAMES if k in os.environ}
         env.update(USER_ENV)
-        for name in config.ADMIN_KEY_SECRETS:
-            env.pop(name, None)
+        env.pop(config.ADMIN_KEY_SECRET, None)
         os.environ.update(env)
         _write_private(Path(config.USER_ENV_FILE), config.user_env_script(env))
         names = {
@@ -235,7 +233,7 @@ def _claude_server() -> None:
     # Its folder is under /work: anything written there before the restore would
     # be moved aside and never saved.
     WORK_READY.wait()
-    workdir = _claude_workdir()
+    workdir = config.CLAUDE_WORKDIR
     CLAUDE_LOGIN.workdir = workdir
     session = config.CLAUDE_TMUX_SESSION
     # No pre-created session: after a restart it tries to reconnect the previous
@@ -348,30 +346,10 @@ def _admin_client() -> SyncServerlessClient | None:
 
     The key the runtime gives the app is not allowed to scale apps.
     """
-    admin_key = next(
-        (os.environ[n] for n in config.ADMIN_KEY_SECRETS if os.environ.get(n)), None
-    )
+    admin_key = os.environ.get(config.ADMIN_KEY_SECRET)
     if not admin_key:
         return None
     return SyncServerlessClient(api_key=admin_key)
-
-
-def _admin_key_name() -> str:
-    """The secret the watchdog's key came from: the new name, else the old one."""
-    return next(
-        (n for n in config.ADMIN_KEY_SECRETS if os.environ.get(n)),
-        config.ADMIN_KEY_SECRET,
-    )
-
-
-def _claude_workdir() -> str:
-    """Where Claude sessions start: the old folder on a box that already has it.
-
-    Claude Code keys its session history by folder, so moving it would hide them.
-    """
-    if Path(config.LEGACY_CLAUDE_WORKDIR).is_dir():
-        return config.LEGACY_CLAUDE_WORKDIR
-    return config.CLAUDE_WORKDIR
 
 
 def _scale_self(min_concurrency: int) -> str | None:
@@ -400,11 +378,7 @@ def _clear_warning(prefix: str) -> None:
     if not WARNING_FILE.exists():
         return
     lines = WARNING_FILE.read_text().splitlines(keepends=True)
-    kept = [
-        line
-        for line in lines
-        if not any(line.startswith(p + prefix) for p in config.LOG_PREFIXES)
-    ]
+    kept = [line for line in lines if not line.startswith(config.LOG_PREFIX + prefix)]
     if kept != lines:
         WARNING_FILE.write_text("".join(kept))
 
@@ -422,13 +396,14 @@ def _check_admin_key() -> None:
         aliases = {app.alias for app in client.apps.list()}
     except Exception as exc:
         _warn(
-            f"{_admin_key_name()} is invalid or could not be checked ({exc}); "
+            f"{config.ADMIN_KEY_SECRET} is invalid or could not be checked ({exc}); "
             "idle shutdown may not work."
         )
         return
     if APP_NAME not in aliases:
         _warn(
-            f"{_admin_key_name()} belongs to another team, " "so idle shutdown is off."
+            f"{config.ADMIN_KEY_SECRET} belongs to another team, "
+            "so idle shutdown is off."
         )
 
 
@@ -619,9 +594,8 @@ def _release_lease() -> None:
 
 
 def _install_save_script() -> None:
-    new, *old = config.SAVE_COMMANDS
     _install_script(
-        new,
+        config.SAVE_COMMAND,
         _fill(
             SAVE_SCRIPT,
             WORK=LOCAL_WORK,
@@ -636,11 +610,6 @@ def _install_save_script() -> None:
             SAVES_BLOCKED=SAVES_BLOCKED,
         ),
     )
-    # The old name stays: `fal sandbox down` calls it, and your habits may too.
-    for alias in old:
-        link = Path(alias)
-        link.unlink(missing_ok=True)
-        link.symlink_to(new)
 
 
 def _extract_snapshot(into: Path) -> str | None:
@@ -791,16 +760,12 @@ def _prepare_home() -> None:
             link.unlink(missing_ok=True)
             link.symlink_to(target)
 
-    # Easy to find: the real file lives with the box on /data. A box made before
-    # the rename keeps its ~/.devboxrc too; shells source both.
+    # Easy to find: the real file lives with the box on /data.
     (WORKSPACE / RC_FILE).touch()
-    for rc in (RC_FILE, LEGACY_RC_FILE):
-        if not (WORKSPACE / rc).exists():
-            continue
-        rc_link = home / rc
-        if rc_link.is_symlink() or not rc_link.exists():
-            rc_link.unlink(missing_ok=True)
-            rc_link.symlink_to(WORKSPACE / rc)
+    rc_link = home / RC_FILE
+    if rc_link.is_symlink() or not rc_link.exists():
+        rc_link.unlink(missing_ok=True)
+        rc_link.symlink_to(WORKSPACE / RC_FILE)
 
     bashrc = home / ".bashrc"
     existing = bashrc.read_text() if bashrc.exists() else ""
@@ -812,7 +777,7 @@ def _prepare_home() -> None:
             WORK=LOCAL_WORK,
             CLAUDE_DIR=CLAUDE_CONFIG_DIR,
             USER_ENV_FILE=config.USER_ENV_FILE,
-            ADMIN_KEY=" ".join(config.ADMIN_KEY_SECRETS),
+            ADMIN_KEY=config.ADMIN_KEY_SECRET,
         )
         existing = f"{env_block}\n{existing}"
         bashrc.write_text(existing)
@@ -830,7 +795,7 @@ def _prepare_home() -> None:
 
 
 def _sshd_config(host_key: Path) -> str:
-    return ssh_setup.config_text(SSHD_TEMPLATE, host_key, config.ADMIN_KEY_SECRETS)
+    return ssh_setup.config_text(SSHD_TEMPLATE, host_key, [config.ADMIN_KEY_SECRET])
 
 
 def _prepare_ssh() -> None:
@@ -865,7 +830,7 @@ class Sandbox(fal.App):
     num_gpus = int(os.environ.get(config.ENV_NUM_GPUS, config.DEFAULT_NUM_GPUS))
     # Opt in to the watchdog's key, set with --not-exposed-by-default so that only
     # apps listing it receive it, and to the secrets you listed (--secret).
-    secrets = [*config.ADMIN_KEY_SECRETS, *SECRET_NAMES]
+    secrets = [config.ADMIN_KEY_SECRET, *SECRET_NAMES]
     # The box's own volume replaces the team-shared /data.
     volumes = {config.VOLUME_MOUNT: fal.Volume(VOLUME)} if VOLUME else None
 

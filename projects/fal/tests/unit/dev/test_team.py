@@ -34,14 +34,10 @@ def dev_state(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(team, "key_account", lambda: None)
     monkeypatch.setattr(team, "accounts", lambda: ACCOUNTS)
-    # These tests are about the account; which app the name means is tested
-    # in test_sandbox_names.
+    # These tests are about the account; the sandbox check is tested elsewhere.
     from fal.dev.box import Box
 
     monkeypatch.setattr(Box, "ensure_sandbox", lambda self: None)
-    monkeypatch.setattr(
-        "fal.dev.box.resolve_app", lambda client, name: f"sandbox-{name}"
-    )
 
 
 def _args(name="demo", team=None, host="api.example"):
@@ -126,12 +122,21 @@ def test_a_key_that_cannot_read_its_account_is_unnamed(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "error", [_failed_lookup(500), _failed_lookup(403, b"nope"), URLError("offline")]
+    "error", [_failed_lookup(500), _failed_lookup(403, b"nope"), OSError("offline")]
 )
 def test_other_failures_to_read_the_key_account_are_errors(monkeypatch, error):
     _key_lookup(monkeypatch, error)
 
     with pytest.raises(DevError, match="could not read the API key's account"):
+        key_account()
+
+
+def test_a_connect_failure_reading_the_key_account_is_left_to_the_error_handler(
+    monkeypatch,
+):
+    _key_lookup(monkeypatch, URLError("offline"))
+
+    with pytest.raises(URLError):
         key_account()
 
 
@@ -415,7 +420,7 @@ def test_a_confirmation_is_remembered_for_the_box_and_team(monkeypatch):
     assert not asked
 
     _confirm(MagicMock(), account=Account("blue", False))
-    _confirm(MagicMock(), app="devbox-other")
+    _confirm(MagicMock(), app="sandbox-other")
     assert len(asked) == 2
 
 

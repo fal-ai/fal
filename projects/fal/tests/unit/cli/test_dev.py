@@ -34,6 +34,11 @@ def _run(monkeypatch, module, handler, argv):
     return seen[0]
 
 
+def test_there_is_no_fal_dev_command():
+    with pytest.raises(FalParserExit):
+        parse_args(["dev", "list"])
+
+
 def test_dev_deploy_defaults(monkeypatch):
     args = _run(monkeypatch, "box", "update", ["sandbox", "update"])
 
@@ -189,7 +194,7 @@ def _runner(runner_id, state, uptime):
 
 @pytest.fixture
 def fake_box(monkeypatch):
-    box = MagicMock(app="devbox-k", host=None)
+    box = MagicMock(app="sandbox-k", host=None)
     box.require_runner.return_value = "r1"
     monkeypatch.setattr(box_commands, "get_box", lambda args: box)
     return box
@@ -249,7 +254,7 @@ def test_dev_logs_follow_the_live_runner(monkeypatch, fake_box):
 def test_dev_logs_on_a_stopped_box_points_at_all(fake_box):
     from fal.dev.errors import DevError
 
-    fake_box.require_runner.side_effect = DevError("devbox-k is not running.")
+    fake_box.require_runner.side_effect = DevError("sandbox-k is not running.")
     args = parse_args(["sandbox", "logs"])
     args.console = MagicMock()
 
@@ -326,7 +331,7 @@ def test_dev_ssh_config_proxy_keeps_the_host_and_team(monkeypatch, capsys):
 
 
 def _named_box(exists):
-    box = MagicMock(app="devbox-typo")
+    box = MagicMock(app="sandbox-typo")
     box.name = "typo"
     box.app_info.return_value = MagicMock() if exists else None
     return box
@@ -420,7 +425,7 @@ def test_ssh_proxy_leaves_dev_errors_to_the_error_panel(monkeypatch):
     from fal.dev.errors import DevError
 
     box = MagicMock()
-    box.ssh_proxy.side_effect = DevError("devbox-k did not start")
+    box.ssh_proxy.side_effect = DevError("sandbox-k did not start")
     monkeypatch.setattr(box_commands, "get_box", lambda *a, **k: box)
     monkeypatch.setattr(box_commands, "_cleanup_on_hangup", lambda: None)
 
@@ -461,9 +466,9 @@ def test_dev_list_status_and_destroy_parse(monkeypatch):
         parse_args(["sandbox", "delete", "--keep-data"])
 
 
-def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
+def _destroy_box(monkeypatch, exists=True, app="sandbox-gone"):
     box = MagicMock(app=app, host=None)
-    box.name = app.removeprefix("devbox-")
+    box.name = app.removeprefix("sandbox-")
     box.volume = app
     box.app_info.return_value = MagicMock() if exists else None
     box.delete.return_value = (["r1", "r2"], True)
@@ -489,17 +494,17 @@ def test_delete_with_yes_deletes_forgets_and_says_the_volume_is_kept(
 ):
     box = _destroy_box(monkeypatch)
     args = _destroy_args(yes=True)
-    state.update_box("devbox-gone", args.host, team="t")
+    state.update_box("sandbox-gone", args.host, team="t")
     state.update(tmp_path, args.host, name="gone")
 
     box_commands.cmd_delete(args)
 
     box.delete.assert_called_once()
-    assert state.load_box("devbox-gone", args.host) == {}
+    assert state.load_box("sandbox-gone", args.host) == {}
     assert "name" not in state.load(tmp_path, args.host)
     said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
     assert "killed 2 runner" in said
-    assert "volume devbox-gone is kept (no delete API yet)" in said
+    assert "volume sandbox-gone is kept (no delete API yet)" in said
     assert "fal sandbox up --name gone" in said
 
 
@@ -637,10 +642,10 @@ def test_list_prints_json_with_the_remembered_box(monkeypatch):
     from fal.dev import inventory
 
     row = inventory.BoxRow(
-        "a", "devbox-a", "STOPPED", "GPU-H100", None, None, True, "devbox-a"
+        "a", "sandbox-a", "STOPPED", "GPU-H100", None, None, True, "sandbox-a"
     )
     other = inventory.BoxRow(
-        "b", "devbox-b", "STOPPED", None, None, None, True, "devbox-b"
+        "b", "sandbox-b", "STOPPED", None, None, None, True, "sandbox-b"
     )
     monkeypatch.setattr(inventory, "list_boxes", lambda *a, **k: [row, other])
     monkeypatch.setattr(box_commands, "SyncServerlessClient", MagicMock())

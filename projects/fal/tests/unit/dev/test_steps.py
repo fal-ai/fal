@@ -357,7 +357,7 @@ def test_box_deploy_walks_the_steps_in_order(monkeypatch, tmp_path):
     steps, clock, _ = make()
     box = box_module.Box.__new__(box_module.Box)
     box.progress = steps
-    box.name, box.app, box.volume_created = "voice", "devbox-voice", False
+    box.name, box.app, box.volume_created = "voice", "sandbox-voice", False
     box.host = None
     seen = []
 
@@ -377,7 +377,7 @@ def test_box_deploy_walks_the_steps_in_order(monkeypatch, tmp_path):
     box.account = SimpleNamespace(team="t", personal=True)
     box.stored_owner = lambda: None
     box.owner_identity = lambda: "me"
-    box.ensure_volume = lambda: "devbox-voice"
+    box.ensure_volume = lambda: "sandbox-voice"
     box.stop = lambda: True
     box.wait_until_stopped = lambda timeout: True
     box.scale = lambda *a: None

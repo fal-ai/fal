@@ -16,11 +16,7 @@ from fal.cli.parser import RefAction
 from fal.dev.errors import DevError
 
 CONFIG_NAME = "fal.sandbox.toml"
-# The name before the rename: still read, with a hint, when no fal.sandbox.toml
-# is beside it. Its [devbox] table is accepted in either file.
-LEGACY_CONFIG_NAME = "fal.devbox.toml"
 TABLE = "sandbox"
-LEGACY_TABLE = "devbox"
 _REMOVED_KEYS = {
     "serve": "a sandbox is a workspace. Run the app with fal run or fal deploy.",
     "idle_timeout": (
@@ -126,14 +122,8 @@ def resolve_project(
 def _find_config(directory: Path) -> Path | None:
     for candidate in _ancestors_to_boundary(directory):
         path = candidate / CONFIG_NAME
-        legacy = candidate / LEGACY_CONFIG_NAME
         if path.is_file():
-            if legacy.is_file():
-                _warn(f"{legacy} is ignored: {CONFIG_NAME} beside it is used")
             return path
-        if legacy.is_file():
-            _warn(f"{legacy}: rename it to {CONFIG_NAME}")
-            return legacy
     return None
 
 
@@ -165,15 +155,10 @@ def _read_config(path: Path) -> dict[str, dict[str, Any]]:
         raise DevError(f"could not read {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise DevError(f"{path} must contain TOML tables")
-    unknown = set(data) - {TABLE, LEGACY_TABLE, "features"}
+    unknown = set(data) - {TABLE, "features"}
     if unknown:
         raise DevError(f"unknown table in {path.name}: {sorted(unknown)[0]}")
-    if TABLE in data and LEGACY_TABLE in data:
-        raise DevError(
-            f"{path.name} has both [{TABLE}] and [{LEGACY_TABLE}]; keep [{TABLE}]"
-        )
-    table = LEGACY_TABLE if LEGACY_TABLE in data else TABLE
-    devbox = _table(data, table, path)
+    devbox = _table(data, TABLE, path)
     features = _table(data, "features", path)
     if devbox.get("serve") is False:
         # The old default, written out by some folders; it means what we do now.
@@ -181,12 +166,12 @@ def _read_config(path: Path) -> dict[str, dict[str, Any]]:
     for key, hint in _REMOVED_KEYS.items():
         if key in devbox:
             raise DevError(f"{key} is no longer supported in {path.name}: {hint}")
-    _validate_keys(devbox, {"app", "dockerfile", "machine_type", "persistent"}, table)
+    _validate_keys(devbox, {"app", "dockerfile", "machine_type", "persistent"}, TABLE)
     _validate_keys(features, {"ssh", "hot_reload"}, "features")
     _validate_string(devbox, "app")
     _validate_string(devbox, "dockerfile")
     _validate_string(devbox, "machine_type")
-    _validate_bool(devbox, "persistent", table)
+    _validate_bool(devbox, "persistent", TABLE)
     _validate_bool(features, "ssh", "features")
     if "hot_reload" in features:
         # Files written for the old hot reload feature keep loading.

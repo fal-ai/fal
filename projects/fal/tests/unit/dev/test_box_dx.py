@@ -210,6 +210,9 @@ class _DownBox:
     def __init__(self, saved):
         self.saved = saved
 
+    def stored_kind(self):
+        return None
+
     def down(self, no_save):
         return None if no_save else self.saved
 
@@ -228,7 +231,7 @@ def _down(monkeypatch, saved, **fields):
 def test_down_never_calls_a_save_beside_the_snapshot_saved(monkeypatch):
     code, text = _down(
         monkeypatch,
-        "devbox-save: saved /work (4.0K) to /data/w.tar.zst.unrestored-me; "
+        "sandbox-save: saved /work (4.0K) to /data/w.tar.zst.unrestored-me; "
         "/data/w.tar.zst could not be restored, so it is kept",
     )
     assert "/work saved" not in text
@@ -236,7 +239,7 @@ def test_down_never_calls_a_save_beside_the_snapshot_saved(monkeypatch):
 
 
 def test_down_names_the_box_and_what_was_saved(monkeypatch):
-    code, text = _down(monkeypatch, "devbox-save: saved /work (4.0K) in 1s")
+    code, text = _down(monkeypatch, "sandbox-save: saved /work (4.0K) in 1s")
     assert code is None
     assert "stopped demo" in text
     assert "/work saved (4.0K)" in text
@@ -408,13 +411,13 @@ def test_status_line_hides_your_own_owner_and_shows_someone_elses():
 def _row(name, state_, **kw):
     return BoxRow(
         name=name,
-        app=f"devbox-{name}",
+        app=f"sandbox-{name}",
         state=state_,
         machine_type="M",
         uptime_seconds=None,
         hold_until=None,
         hold_known=True,
-        volume=f"devbox-{name}",
+        volume=f"sandbox-{name}",
         **kw,
     )
 
@@ -439,8 +442,8 @@ def _list(monkeypatch, rows, mine=None, **fields):
 
 def test_list_orders_running_first_then_recent_and_summarizes(monkeypatch):
     rows = [_row("a", "STOPPED"), _row("b", "STOPPED"), _row("c", "RUNNING")]
-    state.update_box("devbox-b", None, last_used_at=time.time())
-    state.update_box("devbox-a", None, last_used_at=time.time() - 1000)
+    state.update_box("sandbox-b", None, last_used_at=time.time())
+    state.update_box("sandbox-a", None, last_used_at=time.time() - 1000)
     ordered = cli._ordered(rows, None)
     assert [r.name for r in ordered] == ["c", "b", "a"]
     text = _list(monkeypatch, rows)
@@ -654,7 +657,7 @@ def test_proxy_command_uses_bare_fal_only_for_the_same_install(monkeypatch, tmp_
 def test_install_refuses_a_half_block_and_leaves_the_file_alone(tmp_path):
     path = tmp_path / "config"
     original = (
-        "# >>> fal dev demo >>>\nHost sandbox-demo\n\nHost important\n    User me\n"
+        "# >>> fal sandbox demo >>>\nHost sandbox-demo\n\nHost important\n    User me\n"
     )
     path.write_text(original)
 
@@ -667,7 +670,7 @@ def test_install_adds_replaces_and_is_idempotent(tmp_path):
     path = tmp_path / ".ssh" / "config"
     first = ssh_config("demo", "fal")
     assert install_ssh_config(path, "demo", first) == ("added", None)
-    assert path.read_text().startswith("# >>> fal dev demo >>>\nHost sandbox-demo")
+    assert path.read_text().startswith("# >>> fal sandbox demo >>>\nHost sandbox-demo")
     assert install_ssh_config(path, "demo", first) == ("unchanged", None)
 
     path.write_text("Host other\n    User me\n\n" + path.read_text())
@@ -675,7 +678,7 @@ def test_install_adds_replaces_and_is_idempotent(tmp_path):
     action, backup = install_ssh_config(path, "demo", second)
     assert action == "updated" and backup is not None
     text = path.read_text()
-    assert text.count("# >>> fal dev demo >>>") == 1
+    assert text.count("# >>> fal sandbox demo >>>") == 1
     assert text.startswith("Host other\n    User me\n")
     assert "/x/fal sandbox ssh-proxy" in text and "ProxyCommand fal sandbox" not in text
     assert "ProxyCommand fal sandbox" in backup.read_text()
@@ -686,7 +689,9 @@ def test_install_appends_to_a_file_without_a_trailing_newline(tmp_path):
     path.write_text("Host other\n    User me")
     action, backup = install_ssh_config(path, "demo", ssh_config("demo", "fal"))
     assert action == "added" and backup.read_text() == "Host other\n    User me"
-    assert path.read_text().startswith("Host other\n    User me\n\n# >>> fal dev demo")
+    assert path.read_text().startswith(
+        "Host other\n    User me\n\n# >>> fal sandbox demo"
+    )
 
 
 def test_install_flag_parses_and_cmd_installs(monkeypatch, tmp_path):
@@ -699,6 +704,6 @@ def test_install_flag_parses_and_cmd_installs(monkeypatch, tmp_path):
     args = parse_args(["sandbox", "ssh-config", "--install", "--name", "demo"])
     args.console = console
     cli.cmd_ssh_config(args)
-    assert "# >>> fal dev demo >>>" in (tmp_path / ".ssh" / "config").read_text()
+    assert "# >>> fal sandbox demo >>>" in (tmp_path / ".ssh" / "config").read_text()
     assert "connect with: ssh sandbox-demo" in out.getvalue()
     json.dumps({})

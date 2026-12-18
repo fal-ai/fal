@@ -184,7 +184,7 @@ def prepare_box(
         deployment_strategy="recreate",
         attach_to_deployment=None,
         message=None,
-        annotations=config.box_annotations(owner),
+        annotations=config.box_annotations(owner, kind=config.KIND_PROJECT),
     )
     return replace(
         source,

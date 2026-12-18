@@ -8,10 +8,18 @@ def isolate_fal_config(monkeypatch, tmp_path):
     # Subprocesses must inherit the same isolation as in-process credential lookup.
     monkeypatch.setenv("FAL_CONFIG_PATH", str(tmp_path / "fal-config.toml"))
     monkeypatch.delenv("FAL_PROFILE", raising=False)
-    # `fal sandbox` settings, under the new and the old names, from your shell.
+    # `fal sandbox` settings from your shell.
     for name in list(os.environ):
-        if name.startswith(("FAL_SANDBOX_", "FAL_DEV_")):
+        if name.startswith("FAL_SANDBOX_"):
             monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def reset_grpc_env_proxy(monkeypatch):
+    # `fal sandbox` commands switch this module global on for the process.
+    from fal import _proxy
+
+    monkeypatch.setattr(_proxy, "_grpc_env_proxy", False)
 
 
 ACCOUNTS = [

@@ -1,6 +1,5 @@
 import re
 import runpy
-import subprocess
 
 import pytest
 
@@ -234,8 +233,8 @@ def test_bashrc_default_prompt_shows_box_gpu_path_and_branch(tmp_path):
 
     text = _bashrc()
     assert "PS1=" in text
-    # The prompt is set before .devboxrc, so a user's PS1 there wins.
-    assert text.index("PS1=") < text.index('.devboxrc"')
+    # The prompt is set before .sandboxrc, so a user's PS1 there wins.
+    assert text.index("PS1=") < text.index('.sandboxrc"')
 
     nvidia = tmp_path / "nvidia-smi"
     nvidia.write_text(
@@ -390,9 +389,9 @@ def test_box_environment_reaches_non_interactive_shells(tmp_path):
     assert "HISTFILE" not in _bashrc()
 
 
-def test_login_notice_points_at_devboxrc_and_warns_about_cold_data():
+def test_login_notice_points_at_sandboxrc_and_warns_about_cold_data():
     text = _bashrc()
-    assert "~/.devboxrc" in text
+    assert "~/.sandboxrc" in text
     assert "cold after a restart" in text
 
 
@@ -420,27 +419,6 @@ def test_prepare_home_links_only_sandboxrc_on_a_new_box(monkeypatch, tmp_path):
     assert not (tmp_path / "ws" / ".devboxrc").exists()
 
 
-def test_prepare_home_keeps_an_old_devboxrc_and_bash_sources_both(
-    monkeypatch, tmp_path
-):
-    module, home = _home_module(monkeypatch, tmp_path)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    (ws / ".devboxrc").write_text("export OLD_RC=1\n")
-
-    module["_prepare_home"]()
-    (ws / ".sandboxrc").write_text("export NEW_RC=1\n")
-
-    assert (home / ".devboxrc").readlink() == ws / ".devboxrc"
-    assert (home / ".sandboxrc").readlink() == ws / ".sandboxrc"
-    block = (home / ".bashrc").read_text()
-    script = f"set -u; PS1=; {block}\necho $OLD_RC$NEW_RC"
-    shell = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=False
-    )
-    assert shell.stdout.strip().endswith("11"), shell.stderr
-
-
 def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     module = runpy.run_path(str(BOX_APP))
     glb = module["_prepare_home"].__globals__
@@ -466,7 +444,7 @@ def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     assert (home / ".sandboxrc").exists()
 
 
-def _user_env_module(monkeypatch, tmp_path, secrets="HF_TOKEN,DEVBOX_ADMIN_KEY"):
+def _user_env_module(monkeypatch, tmp_path, secrets="HF_TOKEN,FAL_SANDBOX_ADMIN_KEY"):
     """box_app loaded with secrets and variables, writing its files under tmp_path."""
     import os
 
@@ -487,7 +465,7 @@ def test_box_app_lists_the_secrets_you_chose_after_the_admin_key(monkeypatch, tm
     module = _user_env_module(monkeypatch, tmp_path)
 
     # The admin key is listed once, whatever --secret said.
-    assert module["Sandbox"].secrets == [*config.ADMIN_KEY_SECRETS, "HF_TOKEN"]
+    assert module["Sandbox"].secrets == [config.ADMIN_KEY_SECRET, "HF_TOKEN"]
     assert module["USER_ENV"] == {"FOO": 'it\'s "bar"\nbaz'}
 
 
@@ -496,7 +474,7 @@ def test_box_app_without_user_env_keeps_only_the_admin_key(monkeypatch):
     monkeypatch.delenv(config.ENV_USER_ENV, raising=False)
 
     secrets = runpy.run_path(str(BOX_APP))["Sandbox"].secrets
-    assert secrets == list(config.ADMIN_KEY_SECRETS)
+    assert secrets == [config.ADMIN_KEY_SECRET]
 
 
 def test_user_processes_get_your_secrets_but_never_the_admin_key(monkeypatch, tmp_path):

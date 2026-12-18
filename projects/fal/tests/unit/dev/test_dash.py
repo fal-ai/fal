@@ -142,7 +142,7 @@ def test_idle_view_has_no_countdown_before_the_first_watchdog_tick():
 def test_idle_view_detects_watchdog_off():
     probe = _probe(
         admin_key_set=False,
-        warnings=["DEVBOX_ADMIN_KEY is not set, so idle shutdown is off."],
+        warnings=["FAL_SANDBOX_ADMIN_KEY is not set, so idle shutdown is off."],
     )
     assert idle_view(probe, NOW).watchdog == "off"
 
@@ -223,7 +223,9 @@ def test_probe_script_reads_box_state(tmp_path):
     hold = tmp_path / "hold"
     hold.write_text("9999999999\n")
     warning = tmp_path / "warning"
-    warning.write_text("devbox: DEVBOX_ADMIN_KEY is not set, idle shutdown is off.\n")
+    warning.write_text(
+        "sandbox: FAL_SANDBOX_ADMIN_KEY is not set, idle shutdown is off.\n"
+    )
     overrides = {
         "LOCAL_WORK": work,
         "SAVE_STAMP": stamp,
@@ -253,7 +255,9 @@ def test_probe_script_reads_box_state(tmp_path):
     assert probe["activity"]["held"] is True
     assert probe["activity"]["last_claude_activity"]
     assert probe["admin_key_set"] is False
-    assert probe["warnings"] == ["DEVBOX_ADMIN_KEY is not set, idle shutdown is off."]
+    assert probe["warnings"] == [
+        "FAL_SANDBOX_ADMIN_KEY is not set, idle shutdown is off."
+    ]
     assert probe["claude_running"] is False
     assert probe["idle_state"] is None
     assert probe["work"]["snapshot"]["size"] == 2048
