@@ -28,7 +28,6 @@ from fal.dev import copy as file_copy
 from fal.dev.box import (
     FINAL_STATES,
     install_ssh_config,
-    installed_ssh_alias,
     newest_first,
     newest_live,
     ssh_config,
@@ -116,8 +115,8 @@ def cmd_update(args):
         )
     message = box.deploy(
         machine_type=args.machine_type,
-        num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,
-        idle_minutes=args.idle_minutes or config.DEFAULT_IDLE_MINUTES,
+        num_gpus=args.num_gpus,
+        idle_minutes=args.idle_minutes,
         claude=args.claude,
         no_save=args.no_save,
         dockerfile=args.agent_dockerfile,
@@ -493,8 +492,7 @@ def _save_report(output: str | None) -> str:
     import re
 
     text = " ".join((output or "").split())
-    for prefix in ("sandbox-save:", "devbox-save:"):
-        text = text.removeprefix(prefix)
+    text = text.removeprefix("sandbox-save:")
     text = text.strip()
     # Not a save to the snapshot: say exactly what happened.
     if "could not be restored" in text or text.startswith("nothing to save"):
@@ -518,7 +516,7 @@ def cmd_down(args):
     err = err_console(args)
     _confirm_down(box, args)
     try:
-        project = project_box.saved_project(box)
+        project = project_box.stopping_project(box, args.no_save)
         saved = box.down(args.no_save or bool(project))
     except KeyboardInterrupt:
         err.print(
@@ -529,7 +527,10 @@ def cmd_down(args):
     _record_use(box, args)
     if project:
         kept = [config.VOLUME_MOUNT]
-        if project["persistent"]:
+        if project.get("remote"):
+            # Read from the server: whether /work persists is not known here.
+            kept.append(f"{config.LOCAL_WORK} if persistent")
+        elif project.get("persistent"):
             kept.append(config.LOCAL_WORK)
         if _json(args):
             emit_json(
@@ -1158,27 +1159,16 @@ def _proxy_fal() -> tuple[str, str | None]:
     return absolute, f"absolute path to this fal: {reason}"
 
 
-def _ssh_entry(name: str, args, alias: str | None = None) -> str:
+def _ssh_entry(name: str, args) -> str:
     command, note = _proxy_fal()
-    return ssh_config(name, command, args.host, args.team, note, alias)
-
-
-def _ssh_alias(args, name: str, path: Path) -> str:
-    """The ssh host for box `name`: its app name, `devbox-<name>` for an older box.
-
-    Offline, the host of an entry already installed, so a reinstall keeps it.
-    """
-    try:
-        return get_box(args, quiet=True, remember=False, remember_team=False).app
-    except Exception:
-        return installed_ssh_alias(path, name) or config.app_name(name)
+    return ssh_config(name, command, args.host, args.team, note)
 
 
 def cmd_ssh_config(args):
     name = resolve_name(args)
     path = Path.home() / ".ssh" / "config"
-    alias = _ssh_alias(args, name, path)
-    entry = _ssh_entry(name, args, alias)
+    alias = config.app_name(name)
+    entry = _ssh_entry(name, args)
     if not getattr(args, "install", False):
         print(entry)
         return

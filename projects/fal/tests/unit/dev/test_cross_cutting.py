@@ -348,7 +348,7 @@ def test_a_box_that_was_never_deployed_exits_3_with_up_as_the_fix(monkeypatch, c
             return grpc.StatusCode.NOT_FOUND
 
         def details(self):
-            return "Application {'user': 'u', 'name': 'devbox-ghost'} not found"
+            return "Application {'user': 'u', 'name': 'sandbox-ghost'} not found"
 
     def fail(args):
         raise NotFound()
@@ -379,7 +379,7 @@ def _grpc_error(code_name, details):
     "code_name, details",
     [
         ("NOT_FOUND", "Runner r-1 not found"),
-        ("INTERNAL", "Application {'user': 'u', 'name': 'devbox-ghost'} not found"),
+        ("INTERNAL", "Application {'user': 'u', 'name': 'sandbox-ghost'} not found"),
     ],
 )
 def test_other_grpc_errors_are_not_called_undeployed(code_name, details):
@@ -390,7 +390,7 @@ def test_other_grpc_errors_are_not_called_undeployed(code_name, details):
 
 def test_ssh_proxy_maps_an_undeployed_box_to_exit_3(monkeypatch):
     error = _grpc_error(
-        "NOT_FOUND", "Application {'user': 'u', 'name': 'devbox-ghost'} not found"
+        "NOT_FOUND", "Application {'user': 'u', 'name': 'sandbox-ghost'} not found"
     )
     monkeypatch.setattr(
         box_cli, "get_box", lambda *a, **k: (_ for _ in ()).throw(error)
@@ -429,7 +429,7 @@ def test_ssh_proxy_ended_by_ssh_exits_0(monkeypatch):
 def test_a_destroy_of_a_missing_box_exits_3_with_fixes(monkeypatch):
     box = SimpleNamespace(
         name="gone",
-        app="devbox-gone",
+        app="sandbox-gone",
         app_info=lambda: None,
     )
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
@@ -504,6 +504,9 @@ class _Box:
     def stored_owner(self):
         return "troy"
 
+    def stored_kind(self):
+        return None
+
     def check_is_sandbox(self, owner):
         return None
 
@@ -526,7 +529,7 @@ def test_down_json_prints_one_result_object(monkeypatch):
     _, out, err = _run(
         monkeypatch,
         "down",
-        _Box("devbox-save: saved /work (4.0K) in 1s"),
+        _Box("sandbox-save: saved /work (4.0K) in 1s"),
         "--json",
     )
 
@@ -631,7 +634,7 @@ def test_list_json_prints_only_json_on_stdout(monkeypatch, capsys):
 
 
 def test_down_status_chatter_goes_to_stderr_not_stdout(monkeypatch):
-    _, out, err = _run(monkeypatch, "down", _Box("devbox-save: saved /work (4.0K)"))
+    _, out, err = _run(monkeypatch, "down", _Box("sandbox-save: saved /work (4.0K)"))
 
     assert out == ""
     assert "stopped demo" in err and "/work saved (4.0K)" in err

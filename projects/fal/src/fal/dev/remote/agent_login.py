@@ -34,11 +34,11 @@ TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 URL_PATTERN = re.compile(r"https://\S+/oauth/authorize\S*")
 LINK_PATTERN = re.compile(r"https://claude\.ai/code\S*")
 # The banner `claude remote-control` shows once the machine is registered.
-READY_PATTERN = re.compile(r"\bReady ·")
+READY_PATTERN = re.compile(r"\bReady \u00b7")
 # The question `claude remote-control` asks on its first run.
 CONSENT_PROMPT = "Enable Remote Control? (y/n)"
 # The question with nothing typed after it (a box border may follow).
-CONSENT_ASKING = re.compile(re.escape(CONSENT_PROMPT) + r"[\s│|]*$")
+CONSENT_ASKING = re.compile(re.escape(CONSENT_PROMPT) + r"[\s\u2502|]*$")
 # `claude auth login` asks again, rather than exiting, when a code is malformed.
 CODE_PROMPT = "Paste code here if prompted"
 # Printable, no spaces: what the sign-in page shows.

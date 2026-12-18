@@ -61,6 +61,7 @@ def test_prepare_sdk_workspace_replaces_target_and_isolates_runtime(monkeypatch)
     assert prepared.app_data.annotations == {
         "devbox_owner": "troy",
         "requested_app_type": "sandbox",
+        "devbox_kind": "project",
     }
     assert prepared.app_data.reset_scale is True
     assert prepared.loaded.function is not source.loaded.function

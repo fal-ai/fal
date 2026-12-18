@@ -55,7 +55,7 @@ def _row(app, runners: list | None, live: str | None = None) -> BoxRow:
         hold_until=None,
         # Only a running box's hold is read; for the others, "no hold" is a guess.
         hold_known=state not in {"UNKNOWN", "RUNNING"},
-        volume=config.volume_name(name, config.prefix_of(app.alias)),
+        volume=config.volume_name(name),
     )
 
 
@@ -87,7 +87,7 @@ def list_boxes(
     *,
     holds: bool = True,
 ) -> list[BoxRow]:
-    """Every `sandbox-*` and older `devbox-*` app of the account, by name.
+    """Every `sandbox-*` app of the account, by name.
 
     One app listing for all boxes, then a runner lookup only for boxes that are
     up or starting, and, for running ones, a read of their hold.
