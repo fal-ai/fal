@@ -43,6 +43,11 @@ IDLE_MINUTES = int(os.environ.get(config.ENV_IDLE_MINUTES, config.DEFAULT_IDLE_M
 CLAUDE_ENABLED = os.environ.get(config.ENV_CLAUDE) == "1"
 # On a team, only the box token (admins) may sign the agent in.
 TEAM_BOX = os.environ.get(config.ENV_TEAM_BOX) == "1"
+# The account this box is deployed under; "" when the deploying key had no name.
+ACCOUNT = os.environ.get(config.ENV_ACCOUNT) or ""
+# Set when the ADMIN key belongs to another account: it must not scale this app.
+ADMIN_KEY_REFUSED = threading.Event()
+ADMIN_KEY_VERIFIED = threading.Event()
 # The box's volume, mounted at /data; None for the team-shared /data.
 VOLUME = os.environ.get(config.ENV_VOLUME) or None
 # The fal secrets (by name) and plain variables that reach your shells and jobs.
@@ -343,11 +348,34 @@ def _admin_client() -> SyncServerlessClient | None:
     return SyncServerlessClient(api_key=admin_key)
 
 
+def _admin_account() -> str | None:
+    """The account name of the ADMIN key; None if it cannot be read."""
+    from fal.auth import current_user_info
+
+    key_id, _, key_secret = (os.environ.get(config.ADMIN_KEY_SECRET) or "").partition(
+        ":"
+    )
+    try:
+        headers = {"Authorization": f"Key {key_id}:{key_secret}"}
+        return current_user_info(headers).get("nickname")
+    except Exception:
+        return None
+
+
 def _scale_self(min_concurrency: int) -> str | None:
     """Set this box's min_concurrency with the ADMIN key; the error, if any."""
     client = _admin_client()
     if client is None:
         return f"the {config.ADMIN_KEY_SECRET} secret is not set"
+    if not ADMIN_KEY_REFUSED.is_set() and ACCOUNT and not ADMIN_KEY_VERIFIED.is_set():
+        # Re-checked on every scale until it gets an answer, so a failed read at
+        # boot does not turn the account check off for the runner's life.
+        _verify_admin_account()
+    if ADMIN_KEY_REFUSED.is_set():
+        return f"the {config.ADMIN_KEY_SECRET} secret belongs to another account"
+    if ACCOUNT and not ADMIN_KEY_VERIFIED.is_set():
+        # Never scale on an unverified key: it may own another team's same-named app.
+        return f"could not verify the team of {config.ADMIN_KEY_SECRET}"
     try:
         client.apps.scale(APP_NAME, min_concurrency=min_concurrency)
     except Exception as exc:
@@ -396,6 +424,29 @@ def _check_admin_key() -> None:
             f"{config.ADMIN_KEY_SECRET} belongs to another team, "
             "so idle shutdown is off."
         )
+    elif ACCOUNT and not _verify_admin_account():
+        # Retried on each scale; no scale happens until it succeeds.
+        _warn(
+            f"could not verify the team of {config.ADMIN_KEY_SECRET} yet; "
+            "idle shutdown waits until it can."
+        )
+
+
+def _verify_admin_account() -> bool:
+    """Compare the ADMIN key's account with the box's; False if it can't be read.
+
+    Another account may have an app of the same name: never scale that one."""
+    owner = _admin_account()
+    if owner is None:
+        return False
+    ADMIN_KEY_VERIFIED.set()
+    if owner.lower() != ACCOUNT.lower():
+        ADMIN_KEY_REFUSED.set()
+        _warn(
+            f"{config.ADMIN_KEY_SECRET} belongs to another team, "
+            "so idle shutdown is off."
+        )
+    return True
 
 
 def _scale_to_zero() -> bool:

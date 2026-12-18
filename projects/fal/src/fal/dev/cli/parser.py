@@ -268,7 +268,7 @@ def _command(
             err.print("interrupted", highlight=False)
             return EXIT_INTERRUPTED
         except Exception as exc:
-            wrapped = known_failure(exc)
+            wrapped = known_failure(exc, getattr(args, "host", None))
             if wrapped is None:
                 raise
             wrapped.__cause__ = exc
@@ -284,9 +284,12 @@ def _stderr_console():
     return Console(stderr=True, soft_wrap=True)
 
 
-def known_failure(exc: Exception) -> DevError | None:
-    """Logged out, box not deployed or host unreachable, as a DevError; else None."""
-    return _not_logged_in(exc) or _not_deployed(exc) or _unreachable(exc)
+def known_failure(exc: Exception, host: str | None = None) -> DevError | None:
+    """Logged out, box not deployed or host unreachable, as a DevError; else None.
+
+    `host` is the command's --host, which the gRPC calls went to.
+    """
+    return _not_logged_in(exc) or _not_deployed(exc) or _unreachable(exc, host)
 
 
 def _not_logged_in(exc: Exception) -> DevError | None:
@@ -340,7 +343,9 @@ def _fail(
     from fal.dev.cli import error_panel
 
     if args is not None and getattr(args, "json", False) is True:
-        args.console.print_json(error_panel.as_json(exc, command))
+        args.console.print_json(
+            error_panel.as_json(exc, command), highlight=args.console.is_terminal
+        )
     error_panel.show(exc, err, command)
     return exc.code
 
@@ -372,7 +377,7 @@ def _add_take_over(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _unreachable(exc: Exception) -> DevError | None:
+def _unreachable(exc: Exception, api_host: str | None = None) -> DevError | None:
     """A connect failure that no `fal sandbox` call wrapped, with host and proxy."""
     from urllib.error import HTTPError, URLError
     from urllib.parse import urlsplit
@@ -394,7 +399,7 @@ def _unreachable(exc: Exception) -> DevError | None:
         and callable(getattr(exc, "code", None))
         and exc.code() == grpc.StatusCode.UNAVAILABLE
     ):
-        host = flags.GRPC_HOST.partition(":")[0]
+        host = (api_host or flags.GRPC_HOST).partition(":")[0]
         if https_proxy_for(host) is None:
             # Not proxied: `fal`'s own handler already explains UNAVAILABLE.
             return None

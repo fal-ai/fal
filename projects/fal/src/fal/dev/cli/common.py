@@ -26,7 +26,8 @@ def err_console(args):
 
 def emit_json(args, data) -> None:
     """Print one result object on stdout."""
-    args.console.print_json(json.dumps(data))
+    # The console picked its colors when it was made; color only a live terminal.
+    args.console.print_json(json.dumps(data), highlight=args.console.is_terminal)
 
 
 def usage_error(args, message: str, fixes: Sequence[tuple[str, str]] = ()) -> DevError:
@@ -94,13 +95,16 @@ def get_box(
     exist. A command that `creates` the box remembers it itself, on success.
     """
     name = resolve_name(args)
-    account = resolve_account(
-        args.team, config.app_name(name), args.host, remember=remember_team
-    )
+    app = config.app_name(name)
+    account = resolve_account(args.team, app, args.host)
     if not quiet:
         announce(account, name, verbose=getattr(args, "verbose", False) is True)
     box = Box(name, host=args.host, account=account)
     box.ensure_sandbox()
+    if remember_team and args.team and not account.via_key:
+        # Only once the app is confirmed a sandbox: a failed command keeps the old team.
+        with contextlib.suppress(OSError):
+            state.update_box(app, args.host, team=account.team)
     if remember and args.name and not creates and args.name != remembered_name(args):
         # Best effort: a failed lookup leaves the folder as it was.
         with contextlib.suppress(Exception):

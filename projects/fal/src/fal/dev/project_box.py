@@ -167,7 +167,8 @@ def _project_root(root):
         os.chdir(previous)
 
 
-def deploy_project(box, project: Project, args) -> None:
+def deploy_project(box, project: Project, args) -> dict:
+    """Deploy the project; returns its saved record, even if local state failed."""
     from fal.dev.box import merge_user_env
     from fal.dev.deployment import prepare_box
 
@@ -198,6 +199,9 @@ def deploy_project(box, project: Project, args) -> None:
             raise DevError("refusing to deploy outside the private sandbox")
         host = loaded.function.options.host
         remembered = state.load_box(box.app, box.host) if existing else {}
+        if remembered.get("account", box.account.team) != box.account.team:
+            # Same name on another account: its secret names are not this team's.
+            remembered = {}
         secrets, _ = merge_user_env(
             remembered, args.secret, unset_secrets=getattr(args, "unset_secret", None)
         )
@@ -231,27 +235,37 @@ def deploy_project(box, project: Project, args) -> None:
                     "Old sandbox stopped. Check fal sandbox status before restarting."
                 )
             raise
-        state.update_box(
-            box.app,
-            box.host,
-            project={
-                "team": box.account.team,
-                "directory": directory,
-                "app": project.app,
-                "environment": loaded.function.options.environment.get("kind"),
-                "fingerprint": project.fingerprint(),
-                **describe(project),
-            },
-            env=None,
-            secrets=secrets,
-            dockerfile=None,
-        )
+        saved = {
+            "team": box.account.team,
+            "directory": directory,
+            "app": project.app,
+            "environment": loaded.function.options.environment.get("kind"),
+            "fingerprint": project.fingerprint(),
+            **describe(project),
+        }
+        # The deploy already succeeded; a state-file failure must not skip the restart.
+        try:
+            state.update_box(
+                box.app,
+                box.host,
+                project=saved,
+                env=None,
+                secrets=secrets,
+                dockerfile=None,
+                account=box.account.team or "",
+            )
+        except OSError as exc:
+            box._say(
+                f"deployed, but could not save local state ({exc}); "
+                "later commands may not recognise this sandbox"
+            )
         if running:
             box.scale(1)
         elif not box.stop():
             raise DevError(
                 "Check runner still active. Run fal sandbox down to stop it."
             )
+    return saved
 
 
 def claude_config_dir(name: str) -> str:

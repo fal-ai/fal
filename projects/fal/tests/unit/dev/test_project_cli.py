@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -122,7 +123,7 @@ def test_standalone_sandbox_preview(capsys):
     )
     args.func(args)
     result = json.loads(capsys.readouterr().out)
-    assert result["source"].endswith("/Dockerfile")
+    assert Path(result["source"]).name == "Dockerfile"
     assert result["mode"] == "workspace"
 
 
@@ -208,7 +209,10 @@ def test_workspace_commands_use_only_installed_app_environment(tmp_path):
 
     env = tmp_path / "cache" / "one"
     (env / "bin").mkdir(parents=True)
-    (env / "bin" / "python").symlink_to("/bin/echo")
+    # A script, not a /bin/echo symlink: multi-call coreutils dispatch on argv[0].
+    fake_python = env / "bin" / "python"
+    fake_python.write_text('#!/bin/sh\necho "$@"\n')
+    fake_python.chmod(0o755)
     cmd = runtime_command(
         {"environment": "virtualenv"}, ["python", "hello world", "$USER"]
     )
@@ -472,3 +476,25 @@ def test_classic_exec_wrapper_does_not_depend_on_the_users_path(tmp_path):
     cmd = runtime_command({}, ["/bin/echo", "hi"], "mybox")
     out = subprocess.check_output(cmd, text=True, env={"PATH": str(tmp_path)})
     assert out == "hi\n"
+
+
+def test_project_deploy_survives_an_unwritable_state_file(monkeypatch):
+    from fal.dev import project_box
+
+    box = make_box(deployed=False)
+    box.ensure_volume = MagicMock(side_effect=["sandbox-demo", "work-demo"])
+    box.stop = MagicMock(return_value=True)
+    box._say = MagicMock()
+    monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
+
+    def read_only(*args, **kwargs):
+        raise OSError("read-only home")
+
+    monkeypatch.setattr(state, "update_box", read_only)
+    args = parse_args(["sandbox", "update", "--name", "demo"])
+    project_box.deploy_project(box, project_box.selection(args), args)
+
+    # The check runner is stopped after the write failed, and the user is told.
+    box.stop.assert_called()
+    said = [call.args[0] for call in box._say.call_args_list]
+    assert any("could not save local state (read-only home)" in m for m in said)

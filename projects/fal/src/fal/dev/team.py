@@ -68,12 +68,10 @@ def key_account() -> Account | None:
     return Account(nickname, False, via_key=True)
 
 
-def resolve_account(
-    explicit: str | None, app: str, host: str | None, *, remember: bool = True
-) -> Account:
+def resolve_account(explicit: str | None, app: str, host: str | None) -> Account:
     """--team, else the box's remembered team, else your personal account.
 
-    A team is remembered for the box once it has proved to be one of yours.
+    The caller remembers an explicit team once the app is confirmed a sandbox.
     """
     if key := key_account():
         if explicit and explicit.lower() != (key.team or "").lower():
@@ -105,10 +103,6 @@ def resolve_account(
         if others:
             fixes.append((f"--team {others[0]}", "a team you are in"))
         raise DevError(message, title="wrong team", fixes=fixes, code=EXIT_AUTH)
-    if explicit and remember:
-        # Best effort: a read-only home must not break the command.
-        with contextlib.suppress(OSError):
-            state.update_box(app, host, team=found["nickname"])
     return Account(found["nickname"], found["is_personal"])
 
 
