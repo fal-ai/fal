@@ -178,8 +178,9 @@ def deploy_project(box, project: Project, args) -> dict:
             raise DevError("refusing to deploy outside the private sandbox")
         host = loaded.function.options.host
         remembered = state.load_box(box.app, box.host) if existing else {}
-        if remembered.get("account", box.account.team) != box.account.team:
-            # Same name on another account: its secret names are not this team's.
+        team = box.account.team
+        if not team or remembered.get("account", team) != team:
+            # As Box.deploy: another account, or a key with no name to tell them apart.
             remembered = {}
         secrets, _ = merge_user_env(
             remembered, args.secret, unset_secrets=getattr(args, "unset_secret", None)
