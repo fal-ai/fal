@@ -31,6 +31,23 @@ def test_the_wait_keeps_polling_through_verifying_until_connected():
     assert agent.calls == ["state"] * 3
 
 
+def test_the_wait_fails_when_remote_control_never_connects(monkeypatch):
+    clock = iter(range(0, 10_000, 40))
+    stub = type(
+        "T",
+        (),
+        {
+            "time": staticmethod(lambda: next(clock)),
+            "sleep": staticmethod(lambda s: None),
+        },
+    )
+    monkeypatch.setattr(cli_agent, "time", stub)
+    agent = FakeAgent(["signed_in"] * 100)
+
+    with pytest.raises(DevError, match="still signed_in"):
+        cli_agent._wait_connected(agent, {"state": "signed_in"})
+
+
 def test_the_wait_stops_on_an_error():
     agent = FakeAgent(["error"])
 

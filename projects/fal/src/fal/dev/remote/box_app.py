@@ -119,6 +119,9 @@ SCRIPTS = Path(__file__).with_name("scripts")
 SAVE_SCRIPT = (SCRIPTS / "sandbox-save.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
 HOSTNAME_SHIM = (SCRIPTS / "hostname_shim.c").read_text()
+# Root-owned and outside every directory a user or agent cleans (~/.cache, /work,
+# /data); rebuilt on each runner start, so it need not survive one.
+HOSTNAME_SHIM_DIR = Path("/opt/sandbox-hostname")
 BASHRC_ENV_BLOCK = (SCRIPTS / "bashrc_env.sh").read_text()
 SSHD_TEMPLATE = (SCRIPTS / "sshd_config").read_text()
 # Your shell setup, in the workspace and linked from ~; older boxes have the old one.
@@ -235,9 +238,7 @@ def _claude_server() -> None:
     # Sessions are started from the Claude app instead.
     # The Claude app names the machine after the hostname, a UUID on a runner.
     try:
-        shim = hostname.build(
-            HOSTNAME_SHIM, Path.home() / ".cache" / "sandbox-hostname"
-        )
+        shim = hostname.build(HOSTNAME_SHIM, HOSTNAME_SHIM_DIR)
     except Exception as exc:  # the name is cosmetic; never lose the supervisor
         print(f"[sandbox] hostname shim not built: {exc!r}", flush=True)
         shim = None

@@ -37,6 +37,8 @@ LINK_PATTERN = re.compile(r"https://claude\.ai/code\S*")
 READY_PATTERN = re.compile(r"\bReady ·")
 # The question `claude remote-control` asks on its first run.
 CONSENT_PROMPT = "Enable Remote Control? (y/n)"
+# The question with nothing typed after it (a box border may follow).
+CONSENT_ASKING = re.compile(re.escape(CONSENT_PROMPT) + r"[\s│|]*$")
 # `claude auth login` asks again, rather than exiting, when a code is malformed.
 CODE_PROMPT = "Paste code here if prompted"
 # Printable, no spaces: what the sign-in page shows.
@@ -101,7 +103,9 @@ def consent_pending(pane: str) -> bool:
     """
     lines = [line for line in pane.splitlines() if line.strip()]
     for index in range(len(lines) - 1, max(len(lines) - 4, -1), -1):
-        if CONSENT_PROMPT in lines[index]:
+        # Only the unanswered question ends in "(y/n)": an answered one has
+        # "y" after it, and must not count again when other output follows.
+        if CONSENT_ASKING.search(lines[index]):
             after = "\n".join(lines[index + 1 :])
             return not (READY_PATTERN.search(after) or LINK_PATTERN.search(after))
     return False

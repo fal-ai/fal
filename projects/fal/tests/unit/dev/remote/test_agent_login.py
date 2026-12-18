@@ -237,6 +237,17 @@ def test_ready_without_a_link_is_connected_at_once(box, tmp_path):
     assert info["link"] == agent_login.DEFAULT_LINK
 
 
+def test_an_answered_question_followed_by_other_output_is_not_asked_again(
+    box, tmp_path
+):
+    login = make(box, tmp_path)
+    box.panes["claude"] = _answered_consent_pane("Starting Remote Control...\n")
+
+    login.answer_prompts()
+
+    assert not any(c[:2] == ["tmux", "send-keys"] for c in box.calls)
+
+
 def test_a_footer_under_the_first_run_question_is_still_enabling(box, tmp_path):
     box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
     login = make(box, tmp_path)

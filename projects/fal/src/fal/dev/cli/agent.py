@@ -32,6 +32,11 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
     while info.get("state") in WAITING_STATES and time.time() < deadline:
         time.sleep(POLL_SECONDS)
         info = _check(*agent.call("state"))
+    if info.get("state") in WAITING_STATES:
+        raise DevError(
+            f"Claude Code is still {info['state']} after {CONNECT_TIMEOUT}s and not "
+            "listed in the Claude app yet. Check `fal sandbox login claude --status`."
+        )
     return info
 
 
