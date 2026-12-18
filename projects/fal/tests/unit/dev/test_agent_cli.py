@@ -342,6 +342,52 @@ def test_the_default_host_keeps_the_configured_run_host(monkeypatch):
     assert agent.base.startswith("https://run.fal.dev/me/")
 
 
+def test_a_default_port_or_scheme_does_not_count_as_a_host_override(monkeypatch):
+    from fal import flags
+
+    monkeypatch.setattr(flags, "GRPC_HOST", "api.fal.dev")
+    for host in ("api.fal.dev:443", "HTTPS://API.fal.dev/"):
+        agent = _agent_box(monkeypatch, host, run_host="run.fal.dev")
+
+        assert agent.base.startswith("https://run.fal.dev/me/")
+
+
+def test_ctrl_c_while_the_code_is_verifying_cancels_the_login(monkeypatch):
+    class Interrupting(ScriptedAgent):
+        def call(self, action, payload=None, timeout=90):
+            if action == "state":
+                self.calls.append(action)
+                raise KeyboardInterrupt
+            return super().call(action, payload, timeout)
+
+    agent = Interrupting([{"state": "verifying"}, {"state": "signed_out"}])
+    err = type("E", (), {"print": lambda self, m, **k: None})()
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+    with pytest.raises(KeyboardInterrupt):
+        cli_agent._ask_for_code(agent, err)
+
+    assert agent.calls == ["code", "state", "cancel"]
+
+
+def test_a_failed_code_call_cancels_the_login(monkeypatch):
+    class Failing(ScriptedAgent):
+        def call(self, action, payload=None, timeout=90):
+            if action == "code":
+                self.calls.append(action)
+                return 500, {"error": "boom"}
+            return super().call(action, payload, timeout)
+
+    agent = Failing([{"state": "signed_out"}])
+    err = type("E", (), {"print": lambda self, m, **k: None})()
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+    with pytest.raises(DevError, match="boom"):
+        cli_agent._ask_for_code(agent, err)
+
+    assert agent.calls == ["code", "cancel"]
+
+
 def test_a_failed_token_read_does_not_echo_the_output():
     from fal.dev import agent as agent_module
 

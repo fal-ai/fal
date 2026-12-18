@@ -110,23 +110,23 @@ def _settle(agent: AgentBox, info: dict) -> dict:
 
 def _ask_for_code(agent: AgentBox, err) -> dict:
     """Claude asks again when a code is malformed, so ask again too."""
-    for _ in range(CODE_ATTEMPTS):
-        try:
+    try:
+        for _ in range(CODE_ATTEMPTS):
             # Codes have no spaces; a pasted one can pick up wrapping.
             err.print("Paste the code it shows: ", end="")
             code = "".join(input().split())
-        except (KeyboardInterrupt, EOFError):
-            agent.call("cancel")
-            raise
-        if not code:
-            err.print("No code entered.")
-            continue
-        info = _check(*agent.call("code", {"code": code}))
-        info = _settle(agent, info)
-        if info.get("state") != "waiting_for_code":
-            return info
-        err.print(escape(info.get("message") or "That code was not accepted."))
-    agent.call("cancel")
+            if not code:
+                err.print("No code entered.")
+                continue
+            info = _check(*agent.call("code", {"code": code}))
+            info = _settle(agent, info)
+            if info.get("state") != "waiting_for_code":
+                return info
+            err.print(escape(info.get("message") or "That code was not accepted."))
+    except (KeyboardInterrupt, EOFError, DevError):
+        _cancel(agent)
+        raise
+    _cancel(agent)
     raise DevError("no accepted code; run `fal sandbox login claude` again")
 
 

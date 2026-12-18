@@ -29,6 +29,12 @@ def plain_error(body: bytes | str) -> str:
     return str(info)[:500]
 
 
+def _bare_host(host: str | None) -> str:
+    """A host without scheme, default port or trailing slash, lowercased."""
+    host = (host or "").strip().lower().split("://", 1)[-1].rstrip("/")
+    return host.removesuffix(":443")
+
+
 def _owner(box: Box) -> str:
     """The account the box's app belongs to, for its fal.run URL."""
     from fal.api.deploy import _get_user
@@ -71,8 +77,8 @@ class AgentBox:
         # An explicit --host picks its environment's fal.run, so the box token never
         # goes to another one. The parser fills in the default host, which must
         # keep the configured FAL_RUN_HOST.
-        host = box.host
-        if host and host != flags.GRPC_HOST:
+        host = _bare_host(box.host)
+        if host and host != _bare_host(flags.GRPC_HOST):
             run_host = flags.run_host_for(host)
         else:
             run_host = flags.FAL_RUN_HOST
