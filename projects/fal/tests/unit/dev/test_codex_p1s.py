@@ -214,6 +214,14 @@ def test_a_cold_ssh_connection_waits_for_work_to_be_restored(monkeypatch):
     box.wait_work_restored.assert_called_once_with("r1", 5)
 
 
+def test_a_slow_start_leaves_the_restore_wait_only_what_is_left(monkeypatch):
+    box = _ssh_box(monkeypatch)
+    clock = iter([1000.0, 1800.0])
+    monkeypatch.setattr(box_module.time, "monotonic", lambda: next(clock))
+    box.ssh_proxy(timeout=900)
+    box.wait_work_restored.assert_called_once_with("r1", 100)
+
+
 def test_ssh_proxy_refuses_a_project_sandbox_before_waking_it(monkeypatch):
     box = _ssh_box(monkeypatch, kind=config.KIND_PROJECT)
     with pytest.raises(DevError, match="project sandbox"):
