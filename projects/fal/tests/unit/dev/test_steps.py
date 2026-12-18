@@ -193,7 +193,7 @@ def test_panel_shows_header_steps_timings_and_hint():
     assert "build environment" in out and "14s" in out
     assert "typically ~1m40s" in out
     assert "Ctrl-C cancels" in out
-    assert any(0x2800 <= ord(c) <= 0x28FF for c in out)  # the dust
+    assert any(0x2800 <= ord(c) <= 0x28FF for c in out)  # the spinner
 
 
 def test_panel_marks_a_failed_step():

@@ -1,8 +1,8 @@
 """A framed step checklist for `fal sandbox up`: what will run, what is done, how long.
 
 Each step goes pending, active, then done or failed, and shows its elapsed time.
-The active step carries the glitch dust of `fal.dev.loading`, with the typical
-wait where one is known. A header names the team, the box and the machine type.
+The active step shows the typical wait where one is known. A header names the team,
+the box and the machine type.
 Deploy logs are captured rather than streamed: the last lines are kept for a
 failure (all of them with `verbose`).
 
@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 from fal.dev.loading import (
     ACCENT,
     BELL_SECONDS,
-    DUST_ROWS,
     ERROR,
     FPS,
     HEARTBEAT_SECONDS,
@@ -312,10 +311,9 @@ class Steps:
 
     def renderable(self, width: int, height: int) -> RenderableType:
         from rich.console import Group
-        from rich.padding import Padding
         from rich.text import Text
 
-        from fal.dev.loading import Dust, estimate_progress, panel
+        from fal.dev.loading import panel
 
         now = self._clock()
         label_width = max(len(s.label) for s in self.steps)
@@ -323,13 +321,8 @@ class Steps:
         head.append(f"team {self.team}", style="bold")
         head.append(f"   {self.machine}", style=f"default {MUTED}")
         parts: list = [head, Text("")]
-        room = height >= len(self.steps) + DUST_ROWS + 8
         for step in self.steps:
             parts.append(self._row(step, label_width, now - self._t0))
-            if step.state == ACTIVE and room:
-                t = self.elapsed(step.key) or 0
-                dust = Dust(t, DUST_ROWS, estimate_progress(t, step.expected))
-                parts.append(Padding(dust, (0, 0, 0, 2)))
         active = self.active
         if self.hint and active is not None and active.key in HINT_STEPS:
             parts.append(Text(self.hint, style=f"default {MUTED}"))

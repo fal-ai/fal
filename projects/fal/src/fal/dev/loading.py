@@ -1,23 +1,18 @@
-"""Glitch-dust loading states for `fal sandbox` waits.
+"""Loading states for `fal sandbox` waits.
 
-Chunky clusters of square pixels grow, flicker and fade in a panel while
-something slow happens, with the real status, the elapsed time and the typical
-duration under it. More clusters burn as the progress (a time-based guess
-unless the caller knows better) moves on; now and then a cluster's row jumps
-sideways. The status text itself is never scrambled.
+A panel with a spinner, the real status, the elapsed time and the typical
+duration while something slow happens.
 
-`Loading` runs a wait in a terminal (`fal sandbox up`); `dust_panel_body`
-draws one frame for a caller's own render loop. Without a TTY, with
-``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or ``FAL_SANDBOX_NO_ANIMATION=1``,
-`Loading` prints plain status lines instead.
+`Loading` runs a wait in a terminal (`fal sandbox up`); `panel_body` draws one
+frame for a caller's own render loop. Without a TTY, with ``NO_COLOR``,
+``TERM=dumb``, a non-UTF-8 stream or ``FAL_SANDBOX_NO_ANIMATION=1``, `Loading`
+prints plain status lines instead.
 
-Frames are pure functions of the time, so they are deterministic and testable.
 rich is imported only when something is drawn: importing this module is free.
 """
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 import threading
@@ -37,7 +32,6 @@ NO_ANIMATION_ENV = "FAL_SANDBOX_NO_ANIMATION"
 # Narrower or shorter terminals get one line instead of the panel.
 MIN_PANEL_WIDTH = 60
 MIN_PANEL_HEIGHT = 12
-DUST_ROWS = 4
 
 # Waits of `fal sandbox`: label and typical seconds, from real runs.
 STATES: dict[str, tuple[str, int]] = {
@@ -67,123 +61,12 @@ ERROR = "red"
 MUTED = "dim"
 TITLE = "bold default"
 
-# One square per two columns, so the grid is about square in a terminal cell.
-CELL_COLUMNS = 2
-# Flickers per second of the squares inside a cluster.
-FLICKER = 8
-# Square colors and their odds, as in the fal glitch dust: blue, light blue,
-# ink and a few grey.
-DUST_COLORS = (
-    ("blue", 0.42),
-    ("bright_blue", 0.34),
-    ("bold default", 0.12),
-    ("bright_black", 0.12),
-)
-
-
-def _rand(*keys: int) -> float:
-    """A stable pseudo-random number in [0, 1) for integer keys."""
-    h = 2166136261
-    for key in keys:
-        h = ((h ^ (key & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 0x5BD1E995) & 0xFFFFFFFF
-    h ^= h >> 15
-    return h / 2**32
-
 
 def format_elapsed(seconds: float) -> str:
     total = int(seconds)
     if total < 60:
         return f"{total}s"
     return f"{total // 60}m{total % 60:02d}s"
-
-
-def estimate_progress(t: float, expected: float | None) -> float:
-    """Time-based guess in [0, 0.985): fast at first, never reaches 1."""
-    if not expected or expected <= 0:
-        expected = 60
-    return min(0.985, 1 - math.exp(-3 * t / expected))
-
-
-def _burst(t: float, period: float, length: float, chance: float, salt: int):
-    """(active, index) for a glitch burst of `length` seconds every `period`."""
-    index = int(t / period)
-    active = (t % period) < length and _rand(index, salt) < chance
-    return active, index
-
-
-def _clusters(
-    t: float, cols: int, rows: int, progress: float
-) -> list[tuple[float, float, float, float]]:
-    """(x, y, radius, strength) of each cluster burning at `t`, in grid cells.
-
-    Each slot grows a cluster at a random spot, holds it and fades it out, then
-    starts over somewhere else. More slots burn as `progress` (0..1) grows.
-    """
-    slots = max(1, cols // 8)
-    burning = max(1, round(slots * (0.25 + 0.75 * progress)))
-    out = []
-    for i in range(burning):
-        period = 2.4 + 1.6 * _rand(i, 41)
-        cycle = t / period + _rand(i, 42)
-        n = int(cycle)
-        # Grow fast, hold, fade: a flattened sine.
-        strength = min(1.0, 1.6 * math.sin(math.pi * (cycle - n)))
-        radius = (2.5 + 3.5 * _rand(i, n, 45)) * (0.4 + 0.6 * strength)
-        out.append((_rand(i, n, 43) * cols, _rand(i, n, 44) * rows, radius, strength))
-    return out
-
-
-def _square(x: int, y: int, t: float, clusters, squares: str) -> tuple[str, str] | None:
-    """The square at grid cell (x, y): (glyph, style), or None for empty."""
-    tick = int(t * FLICKER)
-    heat = 0.0
-    for cx, cy, radius, strength in clusters:
-        if radius > 0:
-            heat = max(heat, strength * (1 - math.hypot(x - cx, y - cy) / radius))
-    # Ragged edges and a flicker inside, rather than round blobs.
-    heat *= 0.7 + 0.6 * _rand(x, y, tick, 6)
-    if heat > 0.1 and _rand(x, y, tick, 7) < 0.45 + heat:
-        size = 2 if heat > 0.45 else 1 if heat > 0.2 else 0
-        pick, style = _rand(x, y, int(t * 3), 8), DUST_COLORS[-1][0]
-        for color, odds in DUST_COLORS:
-            if pick < odds:
-                style = color
-                break
-            pick -= odds
-        return squares[size], style
-    if _rand(x, y, tick // 4, 9) < 0.006:
-        return squares[0], "bright_black"
-    return None
-
-
-def dust_rows(t: float, width: int, rows: int, progress: float) -> list[Text]:
-    """Clusters of square pixels, more of them as `progress` (0..1) grows."""
-    from rich.text import Text
-
-    from fal.console.icons import DUST_SQUARES
-
-    cols = width // CELL_COLUMNS
-    clusters = _clusters(t, cols, rows, progress)
-    jump, g = _burst(t, 3.1, 0.2, 0.7, 31)
-    jump_row = int(_rand(g, 32) * rows)
-    out = []
-    for y in range(rows):
-        cells = [_square(x, y, t, clusters, DUST_SQUARES) for x in range(cols)]
-        if jump and y == jump_row and cols > 1:
-            dx = (int((_rand(g, 33) - 0.5) * 6) or 2) % cols
-            cells = cells[-dx:] + cells[:-dx]
-        row = Text(no_wrap=True, overflow="crop")
-        for cell in cells:
-            if cell is None:
-                row.append(" " * CELL_COLUMNS)
-            else:
-                row.append(cell[0], style=cell[1])
-                row.append(" " * (CELL_COLUMNS - 1))
-        row.append(" " * (width - cols * CELL_COLUMNS))
-        out.append(row)
-    return out
 
 
 def status_line(
@@ -205,31 +88,8 @@ def status_line(
     return line
 
 
-def sweep(t: float, text: str) -> Text:
-    """Bold text with a bright scanline passing over it; the text is unchanged."""
-    from rich.text import Text
-
-    out = Text(no_wrap=True, overflow="ellipsis")
-    pos = (t * 18) % (len(text) + 14) - 7
-    for i, char in enumerate(text):
-        out.append(char, style=f"bold {ACCENT}" if abs(i - pos) < 3 else "bold")
-    return out
-
-
 def typically(expected: float | None) -> str:
     return f"typically ~{format_elapsed(expected)}" if expected else ""
-
-
-class Dust:
-    """Dust rows as wide as the space they are drawn in."""
-
-    def __init__(self, t: float, rows: int, progress: float):
-        self.t, self.rows, self.progress = t, rows, progress
-
-    def __rich_console__(self, console, options):
-        yield from dust_rows(
-            self.t, max(10, options.max_width), self.rows, self.progress
-        )
 
 
 class StatusLine:
@@ -246,7 +106,7 @@ class StatusLine:
         yield line
 
 
-def dust_panel_body(
+def panel_body(
     t: float,
     status: str,
     *,
@@ -255,34 +115,28 @@ def dust_panel_body(
     extra: list | None = None,
     animate: bool = True,
 ) -> RenderableType:
-    """What goes inside a panel while waiting: [headline], dust, status, [extra].
+    """What goes inside a panel while waiting: [headline], status, [extra].
 
     `t` is the seconds since the wait began. Without `animate` (the switches
-    in animation_enabled), only the text: no dust, spinner or scanline.
+    in animation_enabled), the spinner is left out.
     """
     from rich.console import Group
     from rich.text import Text
 
     parts: list = []
     if headline:
-        parts.append(sweep(t, headline) if animate else Text(headline, style="bold"))
-    if animate:
-        parts.append(Dust(t, DUST_ROWS, estimate_progress(t, expected)))
+        parts.append(Text(headline, style="bold"))
     parts.append(StatusLine(t, status, typically(expected), spinner=animate))
     return Group(*parts, *(extra or []))
 
 
 def one_line(t: float, width: int, status: str, expected: float | None) -> Text:
-    """Six dust cells and the status, for narrow terminals."""
-    p = estimate_progress(t, expected)
-    dust = dust_rows(t, 6, 1, 0.3 + 0.6 * p)[0]
-    dust.append(" ")
+    """The status on one line, for narrow terminals."""
     line = status_line(t, status, t, typically(expected))
-    if len(dust.plain) + len(line.plain) > width:
+    if line.cell_len > width:
         line = status_line(t, status, t)  # drop the hint rather than cut it
-    dust.append_text(line)
-    dust.truncate(width, overflow="ellipsis")
-    return dust
+    line.truncate(width, overflow="ellipsis")
+    return line
 
 
 def panel(content: RenderableType, title: str | Text, **kwargs):
@@ -329,7 +183,7 @@ def animation_enabled(stream=None, environ: Mapping[str, str] | None = None) -> 
 
 
 class Loading:
-    """Context manager for a wait: a dust panel when animating, else plain lines.
+    """Context manager for a wait: a panel when animating, else plain lines.
 
     Messages written with `say` while the panel is up print above it.
     """
@@ -400,7 +254,7 @@ class Loading:
         if width < MIN_PANEL_WIDTH or height < MIN_PANEL_HEIGHT:
             return one_line(t, width, self.summary, self.expected)
         extra = [Text(self.hint, style=f"default {MUTED}")] if self.hint else None
-        body = dust_panel_body(
+        body = panel_body(
             t,
             self.status,
             expected=self.expected,

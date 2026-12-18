@@ -4,7 +4,6 @@ import sys
 
 from rich.console import Console
 
-from fal.console.icons import DUST_SQUARES
 from fal.dev import loading
 from fal.dev.loading import Loading
 
@@ -34,65 +33,15 @@ def test_import_is_free():
 
 
 def test_frames_are_deterministic():
-    a = _text(loading.dust_panel_body(12.5, "model load", expected=35))
-    b = _text(loading.dust_panel_body(12.5, "model load", expected=35))
+    a = _text(loading.panel_body(12.5, "model load", expected=35))
+    b = _text(loading.panel_body(12.5, "model load", expected=35))
     assert a == b
-    assert a != _text(loading.dust_panel_body(13.5, "model load", expected=35))
-
-
-def test_dust_is_squares_on_a_grid_and_fits_the_width():
-    for width in (40, 41):
-        rows = loading.dust_rows(3.0, width, 4, 0.5)
-        assert len(rows) == 4
-        for row in rows:
-            assert len(row.plain) == width
-            assert set(row.plain) <= set(DUST_SQUARES + " ")
-            # One square per two columns, the second always a gap.
-            assert not row.plain[1::2].strip()
-    assert any(ch in DUST_SQUARES for row in rows for ch in row.plain)
-
-
-def test_dust_has_big_squares_in_its_clusters():
-    frames = [loading.dust_rows(t / 4, 80, 4, 0.8) for t in range(40)]
-    assert any(DUST_SQUARES[2] in row.plain for rows in frames for row in rows)
-
-
-def test_a_jumping_row_moves_its_squares_sideways_and_keeps_its_width():
-    # Bursts start on multiples of 3.1 s; find one that fires.
-    t = next(
-        3.1 * i + 0.05
-        for i in range(50)
-        if loading._burst(3.1 * i + 0.05, 3.1, 0.2, 0.7, 31)[0]
-    )
-    width = 41
-    jumped = [row.plain for row in loading.dust_rows(t, width, 4, 0.8)]
-    _, g = loading._burst(t, 3.1, 0.2, 0.7, 31)
-    y = int(loading._rand(g, 32) * 4)
-    still = [
-        loading._square(x, y, t, loading._clusters(t, 20, 4, 0.8), DUST_SQUARES)
-        for x in range(20)
-    ]
-    plain = "".join((cell[0] if cell else " ") + " " for cell in still)
-    assert len(jumped[y]) == width
-    doubled = plain + plain
-    assert jumped[y][:40] in doubled
-
-
-def test_more_clusters_burn_as_progress_grows():
-    def squares(progress):
-        return sum(
-            ch != " "
-            for t in range(40)
-            for row in loading.dust_rows(t / 4, 120, 4, progress)
-            for ch in row.plain
-        )
-
-    assert squares(0.9) > squares(0.1) * 1.5
+    assert a != _text(loading.panel_body(13.5, "model load", expected=35))
 
 
 def test_panel_body_shows_status_elapsed_and_typical_time():
     text = _text(
-        loading.dust_panel_body(64, "waiting for a runner: requested", expected=100)
+        loading.panel_body(64, "waiting for a runner: requested", expected=100)
     )
     assert "waiting for a runner: requested  1m04s  typically ~1m40s" in text
 
@@ -100,7 +49,7 @@ def test_panel_body_shows_status_elapsed_and_typical_time():
 def test_panel_body_has_the_headline_and_status():
     headline, expected = loading.STATES["weights"]
     text = _text(
-        loading.dust_panel_body(9, "model load", expected=expected, headline=headline)
+        loading.panel_body(9, "model load", expected=expected, headline=headline)
     )
     lines = text.splitlines()
     assert lines[0].strip() == "loading the model"
@@ -109,7 +58,7 @@ def test_panel_body_has_the_headline_and_status():
 
 def test_status_text_is_never_scrambled():
     for t in (0.0, 1.3, 3.15, 6.2, 9.31):
-        text = _text(loading.dust_panel_body(t, "model load", headline="keep me"))
+        text = _text(loading.panel_body(t, "model load", headline="keep me"))
         assert "keep me" in text and "model load" in text
 
 
@@ -187,24 +136,19 @@ def test_animated_wait_clears_itself():
     assert "above the panel" in out.getvalue()
 
 
-def test_estimate_progress_never_reaches_one():
-    assert loading.estimate_progress(0, 35) == 0
-    assert 0.9 < loading.estimate_progress(1e6, 35) < 1
-
-
 def test_panel_drops_the_hint_rather_than_cut_it():
-    body = loading.dust_panel_body(42, "waiting for a runner: pending", expected=100)
+    body = loading.panel_body(42, "waiting for a runner: pending", expected=100)
     assert "typically" not in _text(body, width=48)
     assert "typically ~1m40s" in _text(body, width=80)
 
 
 def test_without_animation_the_body_is_text_only():
-    body = loading.dust_panel_body(
+    body = loading.panel_body(
         9, "model load", expected=35, headline="restarting", animate=False
     )
     text = _text(body)
     assert text.splitlines() == ["restarting", "model load  9s  typically ~35s"]
-    assert all(ord(ch) < 0x2800 and ch not in DUST_SQUARES for ch in text)
+    assert all(ord(ch) < 0x2800 for ch in text)
 
 
 def test_plain_start_line_says_how_long_it_usually_takes():
