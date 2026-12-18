@@ -94,7 +94,7 @@ def test_interrupting_the_code_prompt_cancels_the_sign_in(monkeypatch):
 
 
 def test_a_malformed_code_is_asked_for_again():
-    agent = FakeAgent(["waiting_for_code", "verifying"])
+    agent = FakeAgent(["waiting_for_code", "verifying", "connected"])
     said = []
     err = type("E", (), {"print": lambda self, m, **k: said.append(m)})()
     codes = iter(["half-a-code", "full#code"])
@@ -103,8 +103,8 @@ def test_a_malformed_code_is_asked_for_again():
         mp.setattr("builtins.input", lambda *a: next(codes))
         info = cli_agent._ask_for_code(agent, err)
 
-    assert info["state"] == "verifying"
-    assert agent.calls == ["code", "code"]
+    assert info["state"] == "connected"
+    assert agent.calls == ["code", "code", "state"]
     assert [m for m in said if "Paste" not in m] == ["That code was not accepted."]
 
 
@@ -200,7 +200,7 @@ def test_a_failed_last_sign_in_does_not_block_the_next(monkeypatch):
 
 
 def test_an_empty_or_spaced_code_is_asked_for_again_not_sent_empty():
-    agent = ScriptedAgent([{"state": "verifying"}])
+    agent = ScriptedAgent([{"state": "signed_in"}])
     err = type("E", (), {"print": lambda self, m, **k: None})()
     codes = iter(["", "ab cd\n"])
 
@@ -208,7 +208,7 @@ def test_an_empty_or_spaced_code_is_asked_for_again_not_sent_empty():
         mp.setattr("builtins.input", lambda *a: next(codes))
         info = cli_agent._ask_for_code(agent, err)
 
-    assert info["state"] == "verifying"
+    assert info["state"] == "signed_in"
     assert agent.payloads == [{"code": "abcd"}]
 
 
@@ -276,3 +276,70 @@ def test_ctrl_c_while_waiting_for_the_link_cancels_the_login(monkeypatch):
         cli_agent.cmd_login(LoginArgs())
 
     assert agent.calls == ["state", "start", "state", "cancel"]
+
+
+def test_a_code_rejected_after_verifying_is_asked_for_again():
+    agent = ScriptedAgent(
+        [
+            {"state": "verifying"},
+            {"state": "waiting_for_code", "message": "Invalid code."},
+            {"state": "signed_in"},
+        ]
+    )
+    said = []
+    err = type("E", (), {"print": lambda self, m, **k: said.append(m)})()
+    codes = iter(["first", "second"])
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda *a: next(codes))
+        info = cli_agent._ask_for_code(agent, err)
+
+    assert info["state"] == "signed_in"
+    assert agent.calls == ["code", "state", "code"]
+    assert "Invalid code." in said
+
+
+def _agent_box(monkeypatch, host):
+    from fal import flags
+    from fal.dev import agent as agent_module
+
+    monkeypatch.setattr(flags, "FAL_RUN_HOST", "fal.run")
+    monkeypatch.setattr(agent_module, "_owner", lambda box: "me")
+    box = MagicMock(app="sandbox-demo", host=host)
+    return agent_module.AgentBox(box, "claude")
+
+
+def test_the_run_host_follows_the_host_override(monkeypatch):
+    agent = _agent_box(monkeypatch, "api.eu.fal.ai")
+
+    assert agent.base.startswith("https://eu.fal.run/me/sandbox-demo/")
+    assert _agent_box(monkeypatch, None).base.startswith("https://fal.run/me/")
+
+
+def test_a_failed_token_read_does_not_echo_the_output():
+    from fal.dev import agent as agent_module
+
+    secret = "s3cretTokenValue1234567890"
+    box = MagicMock()
+    box.run.return_value = (1, secret + "\n")
+
+    with pytest.raises(DevError) as exc:
+        agent_module.read_token(box, "runner-1")
+
+    assert secret not in str(exc.value)
+    assert "exit status 1" in str(exc.value)
+
+
+def test_the_box_token_is_not_kept_between_invocations():
+    from fal.dev import agent as agent_module
+
+    token = "t" * 24
+    box = MagicMock()
+    box.run.return_value = (0, token + "\n")
+    box.app = "sandbox-demo"
+
+    assert agent_module.read_token(box, "runner-1") == token
+    box.run.return_value = (0, "\n")
+
+    with pytest.raises(DevError, match="no token yet"):
+        agent_module.read_token(box, "runner-1")

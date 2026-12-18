@@ -86,10 +86,18 @@ REST_HOST = _REST_HOST_ENV or swap_api_label(GRPC_HOST, "rest")
 REST_SCHEME = "http" if TEST_MODE or AUTH_DISABLED else "https"
 REST_URL = f"{REST_SCHEME}://{REST_HOST}"
 
+
+def run_host_for(grpc_host: str) -> str:
+    """The fal.run host that serves the apps of the environment at `grpc_host`."""
+    return (
+        grpc_host.replace("api.", "", 1)
+        .replace("alpha.", "", 1)
+        .replace(".ai", ".run", 1)
+    )
+
+
 # fal.run / env.fal.run
-FAL_RUN_HOST = _RUN_HOST_ENV or (
-    GRPC_HOST.replace("api.", "", 1).replace("alpha.", "", 1).replace(".ai", ".run", 1)
-)
+FAL_RUN_HOST = _RUN_HOST_ENV or run_host_for(GRPC_HOST)
 
 # The queue host names its service in the same position the gRPC host
 # names `api`, so any environment labels in front of it stay where they are.

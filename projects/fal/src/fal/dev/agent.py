@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 
 from fal import flags
-from fal.dev import config, state
+from fal.dev import config
 from fal.dev.box import Box
 from fal.dev.errors import DevError
 from fal.dev.transport import post_json
@@ -40,29 +39,23 @@ def _owner(box: Box) -> str:
 
 
 def read_token(box: Box, runner_id: str) -> str:
-    """This runner's box token, read once over runner exec (admin only) and cached."""
-    cache = state.STATE_DIR / f"token-{box.app}.json"
-    try:
-        cached = json.loads(cache.read_text())
-        if cached["runner_id"] == runner_id:
-            return cached["token"]
-    except (OSError, ValueError, KeyError):
-        pass
+    """This runner's box token, read over runner exec (admin only).
+
+    Never persisted: a file cache would keep answering after the credential that
+    passed the admin-only exec check changed.
+    """
     # The trailing sleep keeps runner exec from dropping the output at exit.
     command = f"cat {config.BOX_TOKEN_FILE}; sleep 1"
     code, out = box.run(runner_id, ["sh", "-c", command])
     token = out.strip().splitlines()[-1] if out.strip() else ""
     if code != 0 and "No such file" not in out:
-        raise DevError(f"could not read the sandbox's token: {out.strip() or code}")
+        # `out` may already hold the token; report only the exit status.
+        raise DevError(f"could not read the sandbox's token (exit status {code})")
     if not TOKEN_PATTERN.fullmatch(token):
         raise DevError(
-            "this sandbox has no token yet; restart it with: fal sandbox update --claude"
+            "this sandbox has no token yet; "
+            "restart it with: fal sandbox update --claude"
         )
-    with contextlib.suppress(OSError):  # the cache is only a speedup
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.touch(mode=0o600)
-        cache.chmod(0o600)
-        cache.write_text(json.dumps({"runner_id": runner_id, "token": token}))
     return token
 
 
@@ -75,9 +68,10 @@ class AgentBox:
 
     def __init__(self, box: Box, agent: str) -> None:
         self.box = box
-        self.base = (
-            f"https://{flags.FAL_RUN_HOST}/{_owner(box)}/{box.app}/agent/{agent}"
-        )
+        # The run host follows the host Box found the runner on (--host), so the
+        # box token never goes to another environment's fal.run.
+        run_host = flags.run_host_for(box.host) if box.host else flags.FAL_RUN_HOST
+        self.base = f"https://{run_host}/{_owner(box)}/{box.app}/agent/{agent}"
         self.token: str | None = None
 
     def call(

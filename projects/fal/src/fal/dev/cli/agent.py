@@ -97,6 +97,16 @@ def cmd_login(args):
     err.print(_line(info))
 
 
+def _settle(agent: AgentBox, info: dict) -> dict:
+    """`code` answers `verifying` after a few seconds; Claude can still reject
+    the code later, and that must come back here, not after the prompt is gone."""
+    deadline = time.time() + CONNECT_TIMEOUT
+    while info.get("state") == "verifying" and time.time() < deadline:
+        time.sleep(POLL_SECONDS)
+        info = _check(*agent.call("state"))
+    return info
+
+
 def _ask_for_code(agent: AgentBox, err) -> dict:
     """Claude asks again when a code is malformed, so ask again too."""
     for _ in range(CODE_ATTEMPTS):
@@ -111,6 +121,7 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
             err.print("No code entered.")
             continue
         info = _check(*agent.call("code", {"code": code}))
+        info = _settle(agent, info)
         if info.get("state") != "waiting_for_code":
             return info
         err.print(escape(info.get("message") or "That code was not accepted."))
