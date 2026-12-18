@@ -13,7 +13,10 @@ if TYPE_CHECKING:
 
 
 def create_volume(
-    client: "SyncServerlessClient", name: str, *, connect_timeout: Optional[float] = None
+    client: "SyncServerlessClient",
+    name: str,
+    *,
+    connect_timeout: Optional[float] = None,
 ) -> str:
     # Hand-written like api/_metrics.py and cli/queue.py: the generated
     # openapi-fal-rest client predates the /volumes/ endpoint. Switch to

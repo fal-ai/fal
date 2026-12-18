@@ -674,18 +674,16 @@ def test_print_logs_reads_a_finished_runner_through_its_grace_window():
         seen.update(params=params, since=since, until=until)
         return iter([])
 
-    with (
-        patch.object(runners, "_get_runner_info", return_value=info),
-        patch.object(runners, "_get_logs", fake_get_logs),
-    ):
-        # The `fal sandbox logs --all` path: a start well before the runner.
-        runners.print_logs(
-            MagicMock(),
-            "r1",
-            MagicMock(),
-            follow=False,
-            since=started - timedelta(hours=23),
-        )
+    with patch.object(runners, "_get_runner_info", return_value=info):
+        with patch.object(runners, "_get_logs", fake_get_logs):
+            # The `fal sandbox logs --all` path: a start well before the runner.
+            runners.print_logs(
+                MagicMock(),
+                "r1",
+                MagicMock(),
+                follow=False,
+                since=started - timedelta(hours=23),
+            )
 
     assert seen["params"] == {"job_id": "r1"}
     assert (seen["since"], seen["until"]) == (
