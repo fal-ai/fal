@@ -2,6 +2,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 import cloudpickle
+import httpx
 import pytest
 
 import fal.experimental
@@ -114,6 +115,47 @@ def test_restored_runner_drops_cached_http_client(monkeypatch):
     restore()
 
     assert cleared == [True]
+
+
+def test_restored_runner_refreshes_fal_client_credentials(monkeypatch):
+    fal_client = pytest.importorskip("fal_client")
+    client_module = pytest.importorskip("fal_client.client")
+    seen = []
+
+    def handler(request):
+        assert request.url.host.endswith(".invalid")
+        seen.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"status": "IN_QUEUE", "queue_position": 1})
+
+    http_client = httpx.Client
+
+    def mock_client(*args, **kwargs):
+        if kwargs.get("transport") is None:
+            kwargs["transport"] = httpx.MockTransport(handler)
+        return http_client(*args, **kwargs)
+
+    monkeypatch.setattr(client_module.httpx, "Client", mock_client)
+    monkeypatch.setattr(client_module, "QUEUE_URL_FORMAT", "https://queue.fal.invalid/")
+    monkeypatch.setattr(fal_client, "sync_client", fal_client.SyncClient())
+
+    monkeypatch.setenv("FAL_KEY", "old-key")
+    fal_client.sync_client.status("fal-ai/test", "request-id")
+    monkeypatch.setenv("FAL_KEY", "new-key")
+    install_hook(monkeypatch, lambda timeout: "restore")
+    assert restore() is RestoreOutcome.RESTORED
+    if not hasattr(fal_client, "_reset_sdk_state"):
+        pytest.skip("installed fal_client lacks restore reset hook")
+    fal_client.sync_client.status("fal-ai/test", "request-id")
+    assert seen == ["Key old-key", "Key new-key"]
+
+
+def test_restore_does_not_import_fal_client(monkeypatch):
+    monkeypatch.delitem(sys.modules, "fal_client", raising=False)
+    install_hook(monkeypatch, lambda timeout: "restore")
+
+    restore()
+
+    assert "fal_client" not in sys.modules
 
 
 def test_exported_from_experimental_namespace():

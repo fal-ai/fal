@@ -4,6 +4,7 @@ import socket
 from contextlib import asynccontextmanager
 from functools import partial
 
+import fal_client
 import httpx
 import pytest
 
@@ -521,6 +522,71 @@ async def test_failure_type_preserves_retry_policy(
     )
     assert [r.url.host for r in requests] == ["fal.run", "falrun.com"] * attempts
     assert exc.value.request.url.host == "fal.run"
+
+
+@pytest.mark.asyncio
+async def test_reset_sdk_state_resolves_new_credentials(monkeypatch):
+    seen = []
+
+    def handler(request):
+        assert request.url.host.endswith(".invalid")
+        auth = request.headers["Authorization"]
+        seen.append((request.url.path, auth))
+        if request.url.path.endswith("/status"):
+            return httpx.Response(200, json={"status": "IN_QUEUE", "queue_position": 1})
+        if request.url.path == "/storage/auth/token":
+            token = "old-cdn" if auth == "Key old-key" else "new-cdn"
+            return httpx.Response(
+                200,
+                json={
+                    "token": token,
+                    "token_type": "Bearer",
+                    "base_url": "https://v3.fal.invalid",
+                    "expires_at": "2099-01-01T00:00:00+00:00",
+                },
+            )
+        if request.url.path == "/files/upload":
+            return httpx.Response(200, json={"access_url": "https://v3.fal.invalid/f"})
+        raise AssertionError(request.url)
+
+    def mock_transport(cls):
+        def make_client(*args, **kwargs):
+            if kwargs.get("transport") is None:
+                kwargs["transport"] = httpx.MockTransport(handler)
+            return cls(*args, **kwargs)
+
+        return make_client
+
+    module = fal_client.client
+    monkeypatch.setattr(module.httpx, "Client", mock_transport(httpx.Client))
+    monkeypatch.setattr(module.httpx, "AsyncClient", mock_transport(httpx.AsyncClient))
+    monkeypatch.setattr(module, "QUEUE_URL_FORMAT", "https://queue.fal.invalid/")
+    monkeypatch.setattr(module, "REST_URL", "https://rest.fal.invalid")
+    monkeypatch.setattr(module, "CDN_URL", "https://v3.fal.invalid")
+    sync_client, async_client = fal_client.SyncClient(), fal_client.AsyncClient()
+    monkeypatch.setattr(fal_client, "sync_client", sync_client)
+    monkeypatch.setattr(fal_client, "async_client", async_client)
+
+    async def exercise():
+        for client in (sync_client, async_client):
+            await resolve(client.status("fal-ai/test", "request-id"))
+            url = await resolve(
+                client.upload(b"hello", "text/plain", repository="fal_v3")
+            )
+            assert url == "https://v3.fal.invalid/f"
+
+    monkeypatch.setenv("FAL_KEY", "old-key")
+    await exercise()
+    monkeypatch.setenv("FAL_KEY", "new-key")
+    fal_client._reset_sdk_state()
+    await exercise()
+
+    status_auth = [auth for path, auth in seen if path.endswith("/status")]
+    token_auth = [auth for path, auth in seen if path == "/storage/auth/token"]
+    upload_auth = [auth for path, auth in seen if path == "/files/upload"]
+    assert status_auth == ["Key old-key"] * 2 + ["Key new-key"] * 2
+    assert token_auth == ["Key old-key"] * 2 + ["Key new-key"] * 2
+    assert upload_auth == ["Bearer old-cdn"] * 2 + ["Bearer new-cdn"] * 2
 
 
 @pytest.mark.asyncio

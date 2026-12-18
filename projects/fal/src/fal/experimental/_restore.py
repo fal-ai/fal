@@ -43,6 +43,10 @@ def _reset_sdk_state() -> None:
     _get_http_client.cache_clear()
     fal_v2_token_manager.invalidate()
     fal_v3_token_manager.invalidate()
+    fal_client = sys.modules.get("fal_client")
+    reset_client_state = getattr(fal_client, "_reset_sdk_state", None)
+    if reset_client_state is not None:
+        reset_client_state()
 
 
 def _skip(reason: str) -> RestoreOutcome:
