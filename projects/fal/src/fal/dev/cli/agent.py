@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import time
 
@@ -41,6 +42,31 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
     return info
 
 
+def _cancel(agent: AgentBox) -> None:
+    # Best effort: the next `start` also clears a leftover login session.
+    with contextlib.suppress(DevError):
+        agent.call("cancel")
+
+
+def _start_login(agent: AgentBox) -> dict:
+    """`start` returns `starting` when claude has not printed its URL within the
+    box's short wait; keep reading state instead of failing a healthy sign-in."""
+    deadline = time.time() + CONNECT_TIMEOUT
+    try:
+        info = _check(*agent.call("start"))
+        while info.get("state") == "starting" and time.time() < deadline:
+            time.sleep(POLL_SECONDS)
+            info = _check(*agent.call("state"))
+    except (KeyboardInterrupt, DevError):
+        _cancel(agent)
+        raise
+    state = info.get("state")
+    if state != "waiting_for_code" or not info.get("url"):
+        _cancel(agent)
+        raise DevError(f"no sign-in link from the sandbox (state: {state})")
+    return info
+
+
 def cmd_login(args):
     err = err_console(args)
     box = get_box(args)
@@ -59,11 +85,7 @@ def cmd_login(args):
     if failed:
         err.print(escape(info.get("message") or "The last sign-in failed."))
     if info["state"] not in ("connected", "signed_in") or args.force:
-        info = _check(*agent.call("start"))
-        if info.get("state") != "waiting_for_code":
-            raise DevError(
-                f"no sign-in link from the sandbox (state: {info.get('state')})"
-            )
+        info = _start_login(agent)
         err.print("Open this link on any device and sign in:")
         # Plain print: the URL must not wrap or pick up markup.
         # In --json mode stdout holds only the final JSON object.

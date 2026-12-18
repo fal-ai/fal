@@ -210,3 +210,69 @@ def test_an_empty_or_spaced_code_is_asked_for_again_not_sent_empty():
 
     assert info["state"] == "verifying"
     assert agent.payloads == [{"code": "abcd"}]
+
+
+def _login(monkeypatch, agent):
+    monkeypatch.setattr(cli_agent, "AgentBox", lambda box, name: agent)
+    monkeypatch.setattr(cli_agent, "get_box", lambda args: MagicMock())
+    err = type("E", (), {"print": lambda self, m, **k: None})()
+    monkeypatch.setattr(cli_agent, "err_console", lambda args: err)
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+
+def test_a_slow_start_is_polled_until_the_link_appears(monkeypatch, capsys):
+    agent = ScriptedAgent(
+        [
+            {"state": "signed_out"},
+            {"state": "starting", "url": None},
+            {"state": "starting", "url": None},
+            {"state": "waiting_for_code", "url": "https://example.test/a"},
+            {"state": "connected", "link": "https://claude.ai/code"},
+        ]
+    )
+    _login(monkeypatch, agent)
+
+    cli_agent.cmd_login(LoginArgs())
+
+    assert agent.calls == ["state", "start", "state", "state", "code"]
+    assert "https://example.test/a" in capsys.readouterr().out
+
+
+def test_a_sign_in_that_never_prints_a_link_fails_clearly(monkeypatch):
+    clock = iter(range(0, 10_000, 40))
+    stub = type(
+        "T",
+        (),
+        {
+            "time": staticmethod(lambda: next(clock)),
+            "sleep": staticmethod(lambda s: None),
+        },
+    )
+    monkeypatch.setattr(cli_agent, "time", stub)
+    agent = ScriptedAgent([{"state": "signed_out"}] + [{"state": "starting"}] * 100)
+    _login(monkeypatch, agent)
+
+    with pytest.raises(DevError, match=r"no sign-in link.*starting"):
+        cli_agent.cmd_login(LoginArgs())
+
+    assert "code" not in agent.calls
+    assert agent.calls[-1] == "cancel"
+
+
+def test_ctrl_c_while_waiting_for_the_link_cancels_the_login(monkeypatch):
+    class Interrupting(ScriptedAgent):
+        def call(self, action, payload=None, timeout=90):
+            if action == "state" and "start" in self.calls:
+                self.calls.append(action)
+                raise KeyboardInterrupt
+            return super().call(action, payload, timeout)
+
+    agent = Interrupting(
+        [{"state": "signed_out"}, {"state": "starting"}, {"state": "signed_out"}]
+    )
+    _login(monkeypatch, agent)
+
+    with pytest.raises(KeyboardInterrupt):
+        cli_agent.cmd_login(LoginArgs())
+
+    assert agent.calls == ["state", "start", "state", "cancel"]
