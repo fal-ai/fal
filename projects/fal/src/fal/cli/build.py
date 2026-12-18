@@ -36,11 +36,13 @@ def _build(args):
             json.dumps({"revision": res.revision, "app_name": res.app_name})
         )
     elif args.output == "pretty":
+        from rich.markup import escape
+
         from fal.console.icons import get_check_icon
 
         args.console.print(
-            f"{get_check_icon(args.console)} Built revision {res.revision} "
-            f"of {res.app_name}",
+            f"{get_check_icon(args.console)} "
+            + escape(f"Built revision {res.revision} of {res.app_name}"),
             style="bold green",
         )
         canary = _apps_command_hint(
@@ -50,8 +52,10 @@ def _build(args):
             f"set-rev {res.app_name} {res.revision}", args.env, team
         )
         args.console.print(
-            "[dim]It is not serving traffic. Send it a share with "
-            f"`{canary}`, or all of it with `{promote}`.[/dim]"
+            "It is not serving traffic. Send it a share with "
+            f"`{canary}`, or all of it with `{promote}`.",
+            style="dim",
+            markup=False,
         )
     else:
         raise AssertionError(f"Invalid output format: {args.output}")
