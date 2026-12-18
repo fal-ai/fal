@@ -111,6 +111,7 @@ FAL_SPEC = os.environ.get(config.ENV_FAL_SPEC, "fal")
 MACHINE_TYPE = os.environ.get(config.ENV_MACHINE_TYPE, config.DEFAULT_MACHINE_TYPE)
 # The default Dockerfile is CUDA + torch for GPU machine types and plain Ubuntu
 # for CPU ones; a Dockerfile of your own (--agent-dockerfile) is built as it is.
+# Box.deploy stamps the same choice as an annotation; keep the two in step.
 DEFAULT_IMAGE_ARGS = (
     {}
     if config.is_gpu(MACHINE_TYPE)

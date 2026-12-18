@@ -1,6 +1,7 @@
 import io
 import json
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -283,7 +284,7 @@ def test_deploy_stops_a_running_box_first_and_restarts_it(monkeypatch):
     assert kwargs == {
         "app_name": "sandbox-demo",
         "auth": "private",
-        "annotations": config.box_annotations("me"),
+        "annotations": config.box_annotations("me", image=config.IMAGE_FULL),
         "reset_scale": True,
     }
     box.client.apps.scale.assert_called_once_with(
@@ -936,24 +937,69 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     existing.deploy.assert_not_called()
 
 
-def test_up_will_not_move_a_cpu_sandbox_to_a_gpu_without_a_rebuild(monkeypatch):
-    monkeypatch.setattr("fal.dev.box.state.load_box", lambda app, host: {})
+def _up_box(monkeypatch, scaled_to, image):
+    """A box currently scaled to `scaled_to`, built with `image` (None: no stamp)."""
     box = make_box()
-    box.client.apps.list.return_value[0].machine_types = ["XS"]
+    box.client.apps.list.return_value[0].machine_types = [scaled_to]
+    annotations = {config.IMAGE_ANNOTATION: image} if image else {}
+    box.stored_annotations = MagicMock(return_value=annotations)
     box.start = MagicMock()
     box.check_admin_key = MagicMock()
     box.runners = MagicMock(return_value=[])
+    return box
 
-    with pytest.raises(DevError, match="update --machine-type GPU-H100"):
+
+def test_up_refuses_gpu_for_a_box_built_on_the_lean_image(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="update --classic --machine-type GPU-H100"):
+        box.up(1, machine_type="GPU-H100")
+    box.start.assert_not_called()
+    box.stored_annotations.reset_mock()
+    box.up(1, machine_type="M")  # CPU to CPU is fine, and needs no lookup
+    box.stored_annotations.assert_not_called()
+
+
+def test_up_lets_a_gpu_box_scaled_down_to_cpu_scale_back_to_gpu(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_FULL)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
+def test_up_treats_a_box_with_no_image_stamp_as_cuda(monkeypatch):
+    # Every sandbox deployed before the lean image has CUDA, whatever it is scaled to.
+    box = _up_box(monkeypatch, "XS", None)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
+def test_up_refuses_gpu_when_the_image_cannot_be_looked_up(monkeypatch):
+    box = _up_box(monkeypatch, "XS", None)
+    box.stored_annotations = MagicMock(return_value=None)  # no team, or no metadata
+    with pytest.raises(DevError, match="could not tell which image"):
+        box.up(1, machine_type="GPU-H100")
+
+    box.stored_annotations = MagicMock(side_effect=DevError("lookup failed"))
+    with pytest.raises(DevError, match="lookup failed"):
         box.up(1, machine_type="GPU-H100")
     box.start.assert_not_called()
 
-    # CPU to CPU, and a remembered custom image, are left alone.
-    box.up(1, machine_type="M")
-    monkeypatch.setattr(
-        "fal.dev.box.state.load_box", lambda app, host: {"dockerfile": "/x/Dockerfile"}
-    )
-    box.up(1, machine_type="GPU-H100")
+
+def test_deploy_stamps_the_image_it_builds():
+    own = str(Path(__file__).with_name("test_box.py"))
+    for machine_type, dockerfile, stamp in [
+        ("XS", None, config.IMAGE_LEAN),
+        ("GPU-H100", None, config.IMAGE_FULL),
+        ("XS", own, config.IMAGE_FULL),
+    ]:
+        box = make_box(min_concurrency=0)
+        box.deploy(machine_type=machine_type, dockerfile=dockerfile)
+        annotations = box.client.deploy.call_args.kwargs["annotations"]
+        assert annotations[config.IMAGE_ANNOTATION] == stamp
 
 
 def test_deploy_summary_says_which_secrets_and_variables_it_applied():

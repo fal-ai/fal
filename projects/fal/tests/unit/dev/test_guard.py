@@ -189,6 +189,7 @@ def test_deploy_stamps_the_owner_and_take_over_proceeds():
     assert kwargs["annotations"] == {
         config.OWNER_ANNOTATION: "me",
         "requested_app_type": "sandbox",
+        config.IMAGE_ANNOTATION: config.IMAGE_FULL,
     }
     assert box.known_owner == "me"
 
@@ -344,5 +345,5 @@ def test_stored_owner_failure_is_an_error_not_a_pass(monkeypatch):
     monkeypatch.setattr(
         app_metadata, "sync_detailed", MagicMock(side_effect=OSError("flaky"))
     )
-    with pytest.raises(DevError, match="could not read who owns"):
+    with pytest.raises(DevError, match="could not read the owner"):
         Box.stored_owner(box)

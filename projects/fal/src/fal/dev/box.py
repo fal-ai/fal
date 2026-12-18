@@ -483,15 +483,14 @@ class Box:
             for tag in tags
         )
 
-    def stored_owner(self, attempts: int = 3) -> str | None:
-        """The owner stamped on the box's current deployment; None if there is none.
+    def stored_annotations(self, what: str, attempts: int = 3) -> dict | None:
+        """The annotations stamped on the box's current deployment; None if none.
 
         Read from the app's metadata over REST, so any machine sees it. Raises
         DevError when the lookup fails: a guard that cannot look must not pass.
+        `what` names the thing being read, for the error message.
         """
         import openapi_fal_rest.api.applications.app_metadata as app_metadata
-
-        from fal.dev.guard import clean
 
         namespace = self.account.team
         if not namespace:
@@ -507,16 +506,23 @@ class Box:
             except Exception as exc:
                 if attempt == attempts - 1:
                     raise DevError(
-                        f"could not read who owns {self.app}: {exc}"
+                        f"could not read {what} of {self.app}: {exc}"
                     ) from exc
                 time.sleep(2)
         if response.status_code == 404:
             return None
         if response.status_code != 200 or response.parsed is None:
             raise DevError(
-                f"could not read who owns {self.app} (HTTP {int(response.status_code)})"
+                f"could not read {what} of {self.app} "
+                f"(HTTP {int(response.status_code)})"
             )
-        annotations = response.parsed.additional_properties.get("annotations")
+        return response.parsed.additional_properties.get("annotations") or {}
+
+    def stored_owner(self, attempts: int = 3) -> str | None:
+        """The owner stamped on the box's current deployment; None if there is none."""
+        from fal.dev.guard import clean
+
+        annotations = self.stored_annotations("the owner", attempts)
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
 
@@ -907,6 +913,12 @@ class Box:
             config.ENV_SECRETS: ",".join(secret_names),
             config.ENV_USER_ENV: json.dumps(user_env) if user_env else "",
         }
+        # Must match the image box_app.py picks (DEFAULT_IMAGE_ARGS).
+        image = (
+            config.IMAGE_LEAN
+            if not dockerfile and not config.is_gpu(machine_type)
+            else config.IMAGE_FULL
+        )
         # box_app.py reads these when the deploy loads it.
         self._begin("build")
         try:
@@ -916,7 +928,9 @@ class Box:
                     app_name=self.app,
                     auth="private",
                     annotations=config.box_annotations(
-                        self.owner_identity(), secret_names
+                        self.owner_identity(),
+                        secret_names,
+                        image=image,
                     ),
                     # Without this the app's termination grace period, which gives
                     # teardown() time to save /work, is never set.
@@ -1160,24 +1174,25 @@ class Box:
         return runner
 
     def _check_image_fits(self, machine_type: str) -> None:
-        """`up` rescales without rebuilding, so a CPU sandbox's lean default image
-        (no CUDA or torch) cannot be moved to a GPU type that way."""
-        app = self.app_info()
-        current = app.machine_types[0] if app and app.machine_types else None
-        remembered = state.load_box(self.app, self.host)
-        team = self.account.team
-        if not team or remembered.get("account", team) != team:
-            remembered = {}  # as in deploy(): another account's state is not ours
-        if (
-            current
-            and config.is_gpu(machine_type)
-            and not config.is_gpu(current)
-            and not remembered.get("dockerfile")
-        ):
+        """`up` rescales without rebuilding, so a box built on the lean CPU image
+        (no CUDA or torch) cannot be moved to a GPU type that way. The image is
+        what the deploy stamped, not the machine type the box is scaled to now: a
+        GPU box scaled down to XS still has CUDA. A box with no stamp predates the
+        lean image, so it has CUDA."""
+        if not config.is_gpu(machine_type):
+            return
+        rebuild = f"fal sandbox update --classic --machine-type {machine_type}"
+        annotations = self.stored_annotations("the image")
+        if annotations is None:
+            # No team to look under, or no metadata yet: unknown, not a legacy box.
             raise DevError(
-                f"the sandbox was built for {current}, a CPU image without CUDA. "
-                f"Rebuild it for {machine_type}: "
-                f"fal sandbox update --machine-type {machine_type}"
+                "could not tell which image the sandbox was built with, so it may "
+                f"lack CUDA. Rebuild it for {machine_type}: {rebuild}"
+            )
+        if annotations.get(config.IMAGE_ANNOTATION) == config.IMAGE_LEAN:
+            raise DevError(
+                "the sandbox was built on the lean CPU image, without CUDA. "
+                f"Rebuild it for {machine_type}: {rebuild}"
             )
 
     def up(
