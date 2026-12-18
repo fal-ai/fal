@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import os
 import posixpath
 import shlex
@@ -1369,6 +1370,8 @@ class Box:
                 "a new sandbox from this folder with --name."
             )
 
+        # Start and restore share one deadline, which ConnectTimeout must cover.
+        deadline = time.monotonic() + timeout
         # Editors give up on a failed connect, so ride out brief fal API errors.
         for attempt in range(3):
             try:
@@ -1391,7 +1394,8 @@ class Box:
         if not project:
             # A runner is ready before /work is restored, and editors open several
             # connections at once; a copy in now would be renamed away.
-            self.wait_work_restored(runner_id, timeout)
+            left = math.ceil(deadline - time.monotonic())
+            self.wait_work_restored(runner_id, max(1, left))
         sshd_log = posixpath.join(posixpath.dirname(config.SSHD_CONFIG), "sshd.log")
         # Authorize this laptop's keys on every connect: nothing else installs them,
         # and the file lives on /data, so duplicates are skipped.
