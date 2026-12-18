@@ -12,12 +12,17 @@ if TYPE_CHECKING:
     from .client import SyncServerlessClient
 
 
-def create_volume(client: "SyncServerlessClient", name: str) -> str:
+def create_volume(
+    client: "SyncServerlessClient",
+    name: str,
+    *,
+    connect_timeout: Optional[float] = None,
+) -> str:
     # Hand-written like api/_metrics.py and cli/queue.py: the generated
     # openapi-fal-rest client predates the /volumes/ endpoint. Switch to
     # openapi_fal_rest.api.volumes.create_volume once the client is regenerated.
     volume = Volume(name)
-    with _http_client(client) as http:
+    with _http_client(client, connect_timeout) as http:
         response = http.post("/volumes/", json={"name": volume.name})
     if response.status_code == HTTPStatus.CREATED:
         return response.json()["name"]
@@ -34,12 +39,17 @@ def list_volumes(client: "SyncServerlessClient") -> List[str]:
     raise _error_from_response(response, "list volumes")
 
 
-def _http_client(client: "SyncServerlessClient") -> httpx.Client:
+def _http_client(
+    client: "SyncServerlessClient", connect_timeout: Optional[float] = None
+) -> httpx.Client:
     rest_client = client._create_rest_client()
+    timeout = rest_client.get_timeout()
+    if connect_timeout is not None:
+        timeout = httpx.Timeout(timeout, connect=connect_timeout)
     return httpx.Client(
         base_url=rest_client.base_url,
         headers=rest_client.get_headers(),
-        timeout=rest_client.get_timeout(),
+        timeout=timeout,
         verify=rest_client.verify_ssl,
         follow_redirects=rest_client.follow_redirects,
     )
