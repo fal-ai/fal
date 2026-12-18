@@ -184,15 +184,15 @@ def test_timeouts_are_explained(capsys):
 
 def test_a_parse_error_shows_the_commands_own_usage_and_a_fix(capsys):
     with pytest.raises(FalParserExit) as exit_:
-        parse_args(["sandbox", "up", "--nmae", "x"])
+        parse_args(["sandbox", "down", "--nmae", "x"])
 
     err = capsys.readouterr().err
     assert exit_.value.status == 2
-    assert err.startswith("Usage: fal sandbox up ")
+    assert err.startswith("Usage: fal sandbox down ")
     assert "Usage: fal [-h]" not in err
-    assert "error: fal sandbox up: unrecognized arguments: --nmae x" in err
-    assert "try: fal sandbox up --name  (did you mean this?)" in err
-    assert "try: fal sandbox up --help" in err
+    assert "error: fal sandbox down: unrecognized arguments: --nmae x" in err
+    assert "try: fal sandbox down --name  (did you mean this?)" in err
+    assert "try: fal sandbox down --help" in err
 
 
 def test_a_parse_error_under_json_also_prints_an_error_object(monkeypatch, capsys):

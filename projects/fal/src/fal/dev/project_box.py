@@ -48,16 +48,20 @@ def selection(args) -> Project | None:
     last_app = None
     if previous.get("directory") == str(Path.cwd()):
         last_app = previous.get("app")
+    app = getattr(args, "app", None)
     project = resolve_project(
         Path.cwd(),
-        app=getattr(args, "app", None),
+        # `.` reads like `fal deploy .`: this folder's app, as if none was passed.
+        app=None if app == "." else app,
         dockerfile=getattr(args, "sandbox", None),
         serve=getattr(args, "serve", None),
         previous_app=last_app,
     )
     if project is None:
         if getattr(args, "serve", None) is not None:
-            raise DevError("Selecting a mode needs a fal app. Pass --app NAME.")
+            raise DevError(
+                "Selecting a mode needs a fal app. Pass it: fal sandbox up APP."
+            )
         return None
     unsupported = [
         option

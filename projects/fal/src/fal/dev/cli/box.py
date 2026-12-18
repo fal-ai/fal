@@ -104,7 +104,9 @@ def cmd_deploy(args):
             print(f"Deployed {box.app} privately. Stop manually with fal sandbox down.")
         return
     if project_box.saved_project(box):
-        raise DevError("Project sandbox. Specify its --app or another --name.")
+        raise DevError(
+            "Project sandbox. Pass its app (fal sandbox deploy APP) or another --name."
+        )
     message = box.deploy(
         machine_type=args.machine_type,
         num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,

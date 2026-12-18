@@ -268,5 +268,8 @@ def _discover_app(root: Path, previous: str | None) -> str | None:
     if len(apps) == 1:
         return next(iter(apps))
     if len(apps) > 1:
-        raise DevError(f"multiple fal apps found. Use --app or {CONFIG_NAME}")
+        raise DevError(
+            "multiple fal apps found. Pass one (fal sandbox up APP) or set it in "
+            f"{CONFIG_NAME}"
+        )
     return None

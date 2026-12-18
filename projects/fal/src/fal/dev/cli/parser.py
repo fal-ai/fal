@@ -534,7 +534,17 @@ def _preview_parser() -> argparse.ArgumentParser:
 
 def _project_flags(parser, *, up: bool = False) -> None:
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--app", help="Use a fal app name or file.py::Class.")
+    # Positional like `fal deploy`, so swapping the command is the whole change.
+    source.add_argument(
+        "app",
+        nargs="?",
+        metavar="APP",
+        help=(
+            "A fal app name or file.py::Class, as for `fal deploy` (default: the "
+            "app in this folder's pyproject.toml or fal.sandbox.toml; `.` means "
+            "the same)."
+        ),
+    )
     source.add_argument(
         "--classic", action="store_true", help="Skip project discovery."
     )
@@ -676,7 +686,11 @@ def _add_box_commands(subparsers, parents) -> None:
                 "fal sandbox up --dry-run",
                 "preview fal.sandbox.toml or a single fal app",
             ),
-            ("fal sandbox up --app demo --serve", "start the app on a private sandbox"),
+            (
+                "fal sandbox up path/to/app.py::MyApp",
+                "a sandbox of an app, like `fal deploy path/to/app.py::MyApp`",
+            ),
+            ("fal sandbox up demo --serve", "start the app on a private sandbox"),
             (
                 "fal sandbox up --sandbox Dockerfile",
                 "start a Python container workspace",

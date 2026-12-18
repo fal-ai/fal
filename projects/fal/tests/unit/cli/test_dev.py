@@ -201,7 +201,7 @@ def test_every_dev_command_resolves_its_handler():
 
 
 def test_dev_dash_takes_no_app_or_idle_override():
-    for flag in (["--app", "x"], ["--idle-minutes", "30"]):
+    for flag in (["x"], ["--idle-minutes", "30"]):
         with pytest.raises(FalParserExit):
             parse_args(["sandbox", "dash", *flag])
 

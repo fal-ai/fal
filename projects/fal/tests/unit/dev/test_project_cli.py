@@ -7,6 +7,7 @@ import pytest
 
 from dev.fakes import make_box, make_runner
 from fal.cli.main import parse_args
+from fal.cli.parser import FalParserExit
 from fal.dev import state
 from fal.dev.cli import box as cli
 from fal.dev.errors import DevError
@@ -216,7 +217,7 @@ def test_redeploy_rejects_bad_source_before_stopping(monkeypatch, tmp_path):
     state.update_box(
         box.app, None, project={"team": box.account.team, "mode": "workspace"}
     )
-    args = parse_args(["sandbox", "deploy", "--app", "missing"])
+    args = parse_args(["sandbox", "deploy", "missing"])
     with pytest.raises(DevError, match="missing"):
         project_box.deploy_project(box, project_box.selection(args), args)
     box.stop.assert_not_called()
@@ -304,7 +305,7 @@ def test_up_remembers_choice_in_multi_app_folder(tmp_path, monkeypatch):
     box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
     monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
-    args = parse_args(["sandbox", "deploy", "--app", "api", "--name", "demo"])
+    args = parse_args(["sandbox", "deploy", "api", "--name", "demo"])
     box.host = args.host
     project_box.deploy_project(box, project_box.selection(args), args)
     resume = parse_args(["sandbox", "up", "--name", "demo"])
@@ -345,3 +346,25 @@ def test_destroy_project_mentions_both_volumes():
     summary = " ".join(cli._destroy_summary(box, 1))
     assert "sandbox-demo" in summary and "sandboxwork-demo" in summary
     assert "snapshot" not in summary
+
+
+@pytest.mark.parametrize("command", ["up", "deploy"])
+def test_the_app_is_positional_like_fal_deploy(command):
+    from fal.dev import project_box
+
+    args = parse_args(["sandbox", command, "registry/video/app.py::MyApp"])
+    assert args.app == "registry/video/app.py::MyApp"
+    assert project_box.selection(args).app == "registry/video/app.py::MyApp"
+
+
+def test_a_dot_means_this_folders_app():
+    from fal.dev import project_box
+
+    dot = project_box.selection(parse_args(["sandbox", "up", "."]))
+    assert dot.app == project_box.selection(parse_args(["sandbox", "up"])).app == "api"
+
+
+@pytest.mark.parametrize("app", ["api", "."])
+def test_an_app_is_not_allowed_with_classic(app):
+    with pytest.raises(FalParserExit):
+        parse_args(["sandbox", "up", app, "--classic"])
