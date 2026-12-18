@@ -6,6 +6,8 @@ import socket
 import subprocess
 import time
 
+import pytest
+
 from fal.api import Options
 from fal.dev.direct import (
     WORKSPACE_HEALTH_PATH,
@@ -94,6 +96,7 @@ def test_workspace_options_uses_a_different_port_from_the_source_service():
     assert workspace.environment["image"]["entrypoint"][-2] == "8766"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the responder runs in the Linux image")
 def test_health_responder_answers_only_health_and_stops_cleanly():
     port = _free_port()
     process = subprocess.Popen(

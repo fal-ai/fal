@@ -816,3 +816,26 @@ def test_shell_session_with_done_gives_up_when_the_stream_stays_open(
     )
 
     assert out.getvalue() == b"a"
+
+
+@patch("fal.cli.runners.SyncServerlessClient")
+def test_piped_exec_runs_on_windows(mock_client_cls):
+    stub = mock_client_cls.return_value._create_host.return_value._connection.stub
+    stub.ShellRunner.side_effect = lambda inputs, **kw: (
+        list(inputs) and [isolate_proto.ShellRunnerOutput(exit_code=0)]
+    )
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    args = parse_args(["runners", "exec", "-i", "runner-id", "--", "cat"])
+    args.console = MagicMock()
+    try:
+        with patch("fal.cli.runners.sys.stdin") as stdin:
+            stdin.isatty.return_value = False
+            stdin.fileno.return_value = read_fd
+            with patch("fal.cli.runners.os.name", "nt"):
+                exit_code = args.func(args)
+    finally:
+        os.close(read_fd)
+
+    assert exit_code == 0
+    stub.ShellRunner.assert_called_once()

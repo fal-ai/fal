@@ -522,11 +522,14 @@ def test_delete_with_yes_needs_an_explicit_name(monkeypatch):
 def test_list_does_not_remember_the_team(monkeypatch):
     from fal.dev import inventory
 
-    seen = {}
-
-    def fake_resolve(team, app, host, *, remember=True):
-        seen["remember"] = remember
+    def fake_resolve(team, app, host):
         return MagicMock(fal_team=team, runs_as="team t")
+
+    monkeypatch.setattr(
+        box_commands.state,
+        "update_box",
+        lambda *a, **k: pytest.fail("list must not remember the team"),
+    )
 
     monkeypatch.setattr(box_commands, "resolve_account", fake_resolve)
     monkeypatch.setattr(inventory, "list_boxes", lambda *a, **k: [])
@@ -535,8 +538,6 @@ def test_list_does_not_remember_the_team(monkeypatch):
     args.console = MagicMock()
 
     box_commands.cmd_list(args)
-
-    assert seen["remember"] is False
 
 
 def test_delete_without_a_terminal_requires_yes(monkeypatch):
@@ -632,9 +633,11 @@ def test_status_json_prints_the_snapshot_and_exits_zero(monkeypatch):
     args.console = MagicMock()
 
     assert box_commands.cmd_status(args) is None
-    args.console.print_json.assert_called_once_with(
-        '{"info": {"state": "stopped"}, "sandbox": null}'
+    args.console.print_json.assert_called_once()
+    assert args.console.print_json.call_args.args == (
+        '{"info": {"state": "stopped"}, "sandbox": null}',
     )
+    assert "highlight" in args.console.print_json.call_args.kwargs
 
 
 def test_list_prints_json_with_the_remembered_box(monkeypatch):
@@ -775,3 +778,28 @@ def test_a_secret_value_slipped_into_a_flag_is_never_echoed(capsys):
         with pytest.raises(FalParserExit):
             parse_args(["sandbox", "update", *flags])
         assert "hf_leak" not in capsys.readouterr().err
+
+
+def test_dev_logs_all_keeps_setup_lines_from_before_the_runner_started(
+    monkeypatch, fake_box
+):
+    from datetime import datetime, timezone
+
+    starts = datetime(2026, 11, 6, 0, 40, tzinfo=timezone.utc)
+    seen = {}
+
+    def iter_logs(rest, params, since, until):
+        seen["since"] = since
+        return iter([])
+
+    monkeypatch.setattr(box_commands, "_iter_logs", iter_logs)
+    monkeypatch.setattr(
+        box_commands,
+        "get_runner_info",
+        lambda rest, runner_id: MagicMock(started_at=starts, ended_at=None),
+    )
+    since = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)
+
+    box_commands._print_history(fake_box, "r1", MagicMock(), since, None)
+
+    assert seen["since"] == since

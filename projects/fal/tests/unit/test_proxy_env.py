@@ -231,3 +231,18 @@ def test_proxy_helpers_are_imported_at_module_level():
     ]
     for function in functions:
         assert "fal._proxy" not in function.__code__.co_names, function.__name__
+
+
+def test_explicit_grpc_proxy_wins_over_no_proxy(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://p:1")
+    monkeypatch.setenv("NO_PROXY", ".fal.ai")
+    monkeypatch.setenv("grpc_proxy", "http://other:2")
+    assert _proxy.grpc_proxy_options("api.alpha.fal.ai") == []
+
+
+def test_unreachable_grpc_error_names_the_commands_host(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "api.alpha.fal.ai")
+    err = dev_parser._unreachable(_Unavailable(), "api.custom.example:443")
+    assert err is not None
+    assert "could not reach api.custom.example through proxy" in str(err)

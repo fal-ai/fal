@@ -60,6 +60,11 @@ AUTH_TTL_SECONDS = 300
 OWNER_RETRY_SECONDS = 30
 
 
+def local_python() -> tuple[int, int]:
+    """The Python the sandbox is built for: the one running fal."""
+    return sys.version_info[0], sys.version_info[1]
+
+
 def is_network_error(exc: BaseException) -> bool:
     """A failure to reach fal at all. Only for idempotent reads, like polling."""
     if isinstance(exc, grpc.RpcError):
@@ -124,8 +129,9 @@ def _is_windows() -> bool:
 
 def _remembered_int(remembered: dict, key: str, default: int) -> int:
     value = remembered.get(key)
-    ok = isinstance(value, int) and not isinstance(value, bool) and value > 0
-    return value if ok else default
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return default
 
 
 def merge_user_env(
@@ -805,7 +811,7 @@ class Box:
                     f"<path>, or --agent-dockerfile {DEFAULT_IMAGE} "
                     "for the default image"
                 )
-        python = sys.version_info[:2]
+        python = local_python()
         if not dockerfile and not SUPPORTED_PYTHON[0] <= python <= SUPPORTED_PYTHON[1]:
             low, high = (".".join(map(str, v)) for v in SUPPORTED_PYTHON)
             raise DevError(
@@ -884,10 +890,11 @@ class Box:
             config.ENV_CLAUDE: "1" if claude else "",
             # Account.team is also set for a personal account; unknown stays team-safe.
             config.ENV_TEAM_BOX: "" if self.account.personal else "1",
+            config.ENV_ACCOUNT: self.account.team or "",
             config.ENV_DOCKERFILE: str(Path(dockerfile).resolve())
             if dockerfile
             else "",
-            config.ENV_PYTHON_VERSION: f"{sys.version_info[0]}.{sys.version_info[1]}",
+            config.ENV_PYTHON_VERSION: ".".join(map(str, local_python())),
             config.ENV_FAL_SPEC: fal_spec(__version__),
             config.ENV_VOLUME: volume or "",
             config.ENV_SECRETS: ",".join(secret_names),
@@ -1353,6 +1360,14 @@ class Box:
             raise DevError(
                 "Enable ssh = true in [features] and run fal sandbox update."
             )
+        # Checked before waking: without local state a project sandbox looks classic,
+        # and its SSH opt-in and setup would be skipped on a runner left billing.
+        if not project and self.stored_kind() == config.KIND_PROJECT:
+            raise DevError(
+                f"{self.name} is a project sandbox created on another machine, and "
+                "ssh needs its project state. Connect from that machine, or create "
+                "a new sandbox from this folder with --name."
+            )
 
         # Editors give up on a failed connect, so ride out brief fal API errors.
         for attempt in range(3):
@@ -1373,6 +1388,10 @@ class Box:
                 "min)"
             )
             runner_id = self.start(timeout).runner_id
+        if not project:
+            # A runner is ready before /work is restored, and editors open several
+            # connections at once; a copy in now would be renamed away.
+            self.wait_work_restored(runner_id, timeout)
         sshd_log = posixpath.join(posixpath.dirname(config.SSHD_CONFIG), "sshd.log")
         # Authorize this laptop's keys on every connect: nothing else installs them,
         # and the file lives on /data, so duplicates are skipped.

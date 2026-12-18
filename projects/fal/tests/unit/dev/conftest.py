@@ -10,3 +10,9 @@ def _fresh_project_root():
     project.find_project_root.cache_clear()
     yield
     project.find_project_root.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _supported_local_python(monkeypatch):
+    # Deploy refuses a Python the default image lacks; CI also runs on newer ones.
+    monkeypatch.setattr("fal.dev.box.local_python", lambda: (3, 12))
