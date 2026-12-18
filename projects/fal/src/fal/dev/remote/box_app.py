@@ -33,7 +33,7 @@ import fal
 from fal.api.client import SyncServerlessClient
 from fal.container import ContainerImage
 from fal.dev import config
-from fal.dev.remote import agent_login, signals, ssh_setup
+from fal.dev.remote import agent_login, fal_box, signals, ssh_setup
 
 # Evaluated on your laptop during `fal sandbox update` (see config.py) and shipped
 # with the app (fal itself ships by value). Always deploy through `fal sandbox update`,
@@ -115,6 +115,13 @@ PROBE_FILES = {
     "signals.py": Path(signals.__file__).read_text(),
     "config.py": Path(config.__file__).read_text(),
 }
+# fal-box, the agent's tool for its own runner: its source, with what it imports.
+FAL_BOX_FILES = {
+    "fal_box.py": Path(fal_box.__file__).read_text(),
+    "signals.py": PROBE_FILES["signals.py"],
+    "config.py": PROBE_FILES["config.py"],
+}
+FAL_BOX_WRAPPER = f'#!/bin/sh\nexec python3 {config.BOX_TOOL_DIR}/fal_box.py "$@"\n'
 SCRIPTS = Path(__file__).with_name("scripts")
 SAVE_SCRIPT = (SCRIPTS / "sandbox-save.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
@@ -843,6 +850,29 @@ def _prepare_tools() -> None:
     token.write_text(token_secrets.token_urlsafe(32))
 
 
+def _install_fal_box() -> None:
+    """Install `fal-box` and add it to Claude Code's and omp's MCP config.
+
+    The tool is a convenience: a failure here warns the shells and never stops the box.
+    """
+    tool_dir = Path(config.BOX_TOOL_DIR)
+    tool_dir.mkdir(parents=True, exist_ok=True)
+    for name, source in FAL_BOX_FILES.items():
+        (tool_dir / name).write_text(source)
+    command = Path(config.BOX_TOOL_COMMAND)
+    command.write_text(FAL_BOX_WRAPPER)
+    command.chmod(0o755)
+    problems = fal_box.register_mcp(
+        [
+            CLAUDE_CONFIG_DIR / ".claude.json",
+            Path.home() / ".omp" / "agent" / "mcp.json",
+        ],
+        config.BOX_TOOL_COMMAND,
+    )
+    if problems:
+        _warn("fal-box is not registered as an MCP server: " + "; ".join(problems))
+
+
 class Sandbox(fal.App):
     image = ContainerImage.from_dockerfile(
         str(DOCKERFILE),
@@ -875,6 +905,10 @@ class Sandbox(fal.App):
         _check_admin_key()
         _prepare_ssh()
         _prepare_tools()
+        try:
+            _install_fal_box()
+        except Exception as exc:
+            _warn(f"fal-box is not installed ({exc})")
         threading.Thread(target=_idle_watchdog, daemon=True).start()
         if CLAUDE_ENABLED:
             threading.Thread(target=_claude_server, daemon=True).start()

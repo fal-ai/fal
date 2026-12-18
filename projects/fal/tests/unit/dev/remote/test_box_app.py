@@ -912,3 +912,39 @@ def test_the_heartbeat_claims_a_deleted_lease_again(monkeypatch, tmp_path):
     module["_lease_heartbeat"]()
 
     assert owners == [[g["_lease_owner"](), "active"]]
+
+
+def test_fal_box_installs_runs_standalone_and_registers_with_both_agents(
+    monkeypatch, tmp_path
+):
+    import json
+    import sys
+
+    tool_dir = tmp_path / "lib" / "fal-box"
+    command = tmp_path / "bin" / "fal-box"
+    command.parent.mkdir()
+    monkeypatch.setattr(config, "BOX_TOOL_DIR", str(tool_dir))
+    monkeypatch.setattr(config, "BOX_TOOL_COMMAND", str(command))
+    module = runpy.run_path(str(BOX_APP))
+    home = tmp_path / "home"
+    monkeypatch.setattr(module["Path"], "home", staticmethod(lambda: home))
+    glb = module["_install_fal_box"].__globals__
+    monkeypatch.setitem(glb, "CLAUDE_CONFIG_DIR", tmp_path / "claude")
+
+    module["_install_fal_box"]()
+
+    assert command.stat().st_mode & 0o111
+    claude = json.loads((tmp_path / "claude" / ".claude.json").read_text())
+    omp = json.loads((home / ".omp" / "agent" / "mcp.json").read_text())
+    for servers in (claude["mcpServers"], omp["mcpServers"]):
+        assert servers["fal-box"]["command"] == str(command)
+    # The installed copy imports config.py and signals.py from beside it, not fal.
+    done = subprocess.run(
+        [sys.executable, str(tool_dir / "fal_box.py"), "status", "--json"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "runner_id" in json.loads(done.stdout)

@@ -184,6 +184,26 @@ LEASE_WAIT_SECONDS = 360
 BOX_TOKEN_FILE = "/tmp/devbox-hot-token"
 BOX_TOKEN_HEADER = "X-Devbox-Hot-Token"
 
+# fal-box: the box-local CLI and MCP server (remote/fal_box.py). It is installed
+# here, with config.py and signals.py beside it; BOX_TOOL_COMMAND is a wrapper.
+BOX_TOOL_DIR = "/usr/local/lib/fal-box"
+BOX_TOOL_COMMAND = "/usr/local/bin/fal-box"
+BOX_TOOL_MCP_NAME = "fal-box"
+# This runner's display label, as JSON {"name", "set_by", "set_at"}. Per runner, so
+# in /tmp: a new runner restores /work but starts unnamed.
+RUNNER_NAME_FILE = "/tmp/fal-box-name.json"
+RUNNER_NAME_MAX = 40
+RUNNER_NAME_PATTERN = re.compile(
+    rf"^[A-Za-z0-9][A-Za-z0-9._-]{{0,{RUNNER_NAME_MAX - 1}}}$"
+)
+# Files an agent publishes with `fal-box outputs publish`, under /work so they are
+# saved when the box stops. OUTPUTS_EVENTS_FILE gets one JSON line per publish.
+OUTPUTS_DIR = "/work/outputs"
+OUTPUTS_EVENTS_FILE = ".events.jsonl"
+# The idle state file is rewritten every watchdog tick; older than this many ticks
+# and the watchdog is not running.
+IDLE_STATE_STALE_TICKS = 3
+
 # What `fal sandbox status` runs on the box: probe.py, with the files it imports.
 PROBE_DIR = "/usr/local/lib/devbox-probe"
 PROBE_END = "__fal_dev_dash_end__"
