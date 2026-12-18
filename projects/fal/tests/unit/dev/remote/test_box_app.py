@@ -7,6 +7,10 @@ import pytest
 from fal.dev import config
 from fal.dev.box import BOX_APP, REMOTE
 
+# These run the Linux sandbox's own scripts and paths (bash, fcntl, /tmp, POSIX
+# links); the rest of the file is portable.
+linux_only = pytest.mark.skipif(os.name == "nt", reason="Linux sandbox code")
+
 
 def test_box_app_loads_like_a_deploy(monkeypatch):
     """The deploy runs box_app.py as a file; its settings come from the environment."""
@@ -349,6 +353,7 @@ def test_bashrc_warns_about_environments_on_the_data_volume(tmp_path):
     ]
 
 
+@linux_only
 def test_bashrc_data_warning_skips_read_only_and_help_commands(tmp_path):
     cases = [
         ("/data/v", "uv pip list"),
@@ -365,6 +370,7 @@ def test_bashrc_data_warning_skips_read_only_and_help_commands(tmp_path):
     assert results[0][:2] == (3, "ran uv pip list")
 
 
+@linux_only
 def test_box_environment_reaches_non_interactive_shells(tmp_path):
     import subprocess
 
@@ -414,6 +420,7 @@ def _home_module(monkeypatch, tmp_path):
     return module, home
 
 
+@linux_only
 def test_prepare_home_links_only_sandboxrc_on_a_new_box(monkeypatch, tmp_path):
     module, home = _home_module(monkeypatch, tmp_path)
 
@@ -424,6 +431,7 @@ def test_prepare_home_links_only_sandboxrc_on_a_new_box(monkeypatch, tmp_path):
     assert not (tmp_path / "ws" / ".devboxrc").exists()
 
 
+@linux_only
 def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     module = runpy.run_path(str(BOX_APP))
     glb = module["_prepare_home"].__globals__
@@ -482,6 +490,7 @@ def test_box_app_without_user_env_keeps_only_the_admin_key(monkeypatch):
     assert secrets == [config.ADMIN_KEY_SECRET]
 
 
+@linux_only
 def test_user_processes_get_your_secrets_but_never_the_admin_key(monkeypatch, tmp_path):
     module = _user_env_module(monkeypatch, tmp_path)
 
@@ -499,6 +508,7 @@ def test_user_processes_get_your_secrets_but_never_the_admin_key(monkeypatch, tm
     assert (tmp_path / "env").stat().st_mode & 0o777 == 0o600
 
 
+@linux_only
 def test_the_names_file_has_names_and_no_values(monkeypatch, tmp_path):
     import json
 
@@ -512,6 +522,7 @@ def test_the_names_file_has_names_and_no_values(monkeypatch, tmp_path):
     assert (tmp_path / "names.json").stat().st_mode & 0o777 == 0o600
 
 
+@linux_only
 def test_a_secret_missing_from_the_environment_is_not_reported(monkeypatch, tmp_path):
     import json
 
@@ -522,6 +533,7 @@ def test_a_secret_missing_from_the_environment_is_not_reported(monkeypatch, tmp_
     assert json.loads((tmp_path / "names.json").read_text())["secrets"] == ["HF_TOKEN"]
 
 
+@linux_only
 def test_sshd_config_never_carries_the_admin_key_with_user_env(monkeypatch, tmp_path):
     module = _user_env_module(monkeypatch, tmp_path)
     module["_prepare_user_env"]()
@@ -549,6 +561,7 @@ def _filled_env_block(monkeypatch, tmp_path):
     return block
 
 
+@linux_only
 def test_new_shells_have_your_environment_and_not_the_admin_key(monkeypatch, tmp_path):
     import os
     import subprocess
@@ -574,6 +587,7 @@ def test_new_shells_have_your_environment_and_not_the_admin_key(monkeypatch, tmp
     assert done.stderr == ""
 
 
+@linux_only
 def test_exec_runs_with_your_environment_and_without_the_admin_key(
     monkeypatch, tmp_path
 ):
@@ -680,6 +694,7 @@ def test_an_unreadable_snapshot_is_kept_and_saves_are_blocked(monkeypatch, tmp_p
     assert g["LOCAL_WORK"].is_dir()
 
 
+@linux_only
 def test_restore_keeps_files_written_to_work_before_it_finished(monkeypatch, tmp_path):
     import shutil
     import subprocess
@@ -755,6 +770,7 @@ def _save_script(tmp_path):
     )
 
 
+@linux_only
 def test_a_save_before_the_restore_says_so_and_writes_nothing(tmp_path):
     save = _save_script(tmp_path)
     (tmp_path / "pending").touch()
@@ -765,6 +781,7 @@ def test_a_save_before_the_restore_says_so_and_writes_nothing(tmp_path):
     assert not (tmp_path / "w.tar.zst").exists()
 
 
+@linux_only
 def test_saves_after_a_failed_restore_go_beside_the_snapshot_until_overwrite(
     tmp_path,
 ):
@@ -787,6 +804,7 @@ def test_saves_after_a_failed_restore_go_beside_the_snapshot_until_overwrite(
     assert not (tmp_path / "blocked").exists()
 
 
+@linux_only
 @pytest.mark.parametrize("lease", ["new-runner active 1\n", None])
 def test_a_save_without_a_positive_lease_match_is_kept_aside(tmp_path, lease):
     save = _save_script(tmp_path)
@@ -812,6 +830,7 @@ def test_a_save_without_a_positive_lease_match_is_kept_aside(tmp_path, lease):
         assert (tmp_path / "w.tar.zst.orphan-me").exists()
 
 
+@linux_only
 def test_a_final_save_fails_when_files_keep_changing(tmp_path):
     save = _save_script(tmp_path)
     tar = tmp_path / "bin" / "tar"
@@ -870,6 +889,7 @@ def test_a_restore_that_crashes_still_brings_up_work_with_saves_beside_it(
     assert g["LOCAL_WORK"].is_dir()
 
 
+@linux_only
 def test_the_heartbeat_keeps_going_through_an_unreadable_lease(monkeypatch, tmp_path):
     import time
 
@@ -894,6 +914,7 @@ def test_the_heartbeat_keeps_going_through_an_unreadable_lease(monkeypatch, tmp_
     assert not g["WARNING_FILE"].exists()
 
 
+@linux_only
 def test_the_heartbeat_claims_a_deleted_lease_again(monkeypatch, tmp_path):
     import time
 
