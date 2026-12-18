@@ -57,6 +57,7 @@ def selection(args) -> Project | None:
     unsupported = [
         option
         for option, enabled in (
+            ("--claude", getattr(args, "claude", False)),
             ("--team-data", getattr(args, "team_data", False)),
             ("--set-env", getattr(args, "set_env", None)),
             ("--unset-env", getattr(args, "unset_env", None)),

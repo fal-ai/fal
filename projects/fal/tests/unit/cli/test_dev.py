@@ -42,6 +42,7 @@ def test_dev_deploy_defaults(monkeypatch):
     # Unset here; the classic deploy handler falls back to the config defaults.
     assert args.num_gpus is None
     assert args.idle_minutes is None
+    assert not args.claude
     assert not args.no_save
     assert args.dockerfile is None
     assert not args.team_data

@@ -1,4 +1,4 @@
-"""Sign the box's coding agent in, from the dashboard.
+"""Sign the box's coding agent in, from the dashboard or `fal sandbox login`.
 
 Claude Code's `claude auth login` prints a URL, then waits for the code that
 the browser shows after sign-in. It runs in a tmux session on the box; this
@@ -33,6 +33,8 @@ EXIT_MARKER = "__DEVBOX_LOGIN_EXIT__="
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 URL_PATTERN = re.compile(r"https://\S+/oauth/authorize\S*")
 LINK_PATTERN = re.compile(r"https://claude\.ai/code\S*")
+# The banner `claude remote-control` shows once the machine is registered.
+READY_PATTERN = re.compile(r"\bReady ·")
 # The question `claude remote-control` asks on its first run.
 CONSENT_PROMPT = "Enable Remote Control? (y/n)"
 # `claude auth login` asks again, rather than exiting, when a code is malformed.
@@ -76,7 +78,7 @@ def run(argv: list[str], timeout: float = 30, env: dict | None = None):
 def caller_allowed(
     method: str, given_token: str, token: str, sessions: bool = True
 ) -> bool:
-    """A fal sign-in, or the box's own token (no client reads it yet).
+    """A fal sign-in, or the box's own token (read over admin-only runner exec).
 
     `sessions` is off on team boxes: any team member's sign-in reaches the
     app, but only team admins may run code on it, and Remote Control does.
@@ -89,6 +91,20 @@ def caller_allowed(
     ):
         return True
     return sessions and SESSION_METHOD.fullmatch(method) is not None
+
+
+def consent_pending(pane: str) -> bool:
+    """Whether the first-run question is at the bottom of the screen.
+
+    An answered question stays on the screen above the banner that follows it;
+    a footer hint may sit under a waiting one, so the last few lines count.
+    """
+    lines = [line for line in pane.splitlines() if line.strip()]
+    for index in range(len(lines) - 1, max(len(lines) - 4, -1), -1):
+        if CONSENT_PROMPT in lines[index]:
+            after = "\n".join(lines[index + 1 :])
+            return not (READY_PATTERN.search(after) or LINK_PATTERN.search(after))
+    return False
 
 
 def trust_folder(config_dir: Path, folder: str) -> None:
@@ -251,10 +267,7 @@ class ClaudeLogin:
     # -- Remote Control ----------------------------------------------------
     def answer_prompts(self) -> None:
         """Say yes to Remote Control's first-run question; the box opted in to it."""
-        lines = [
-            line for line in self.pane(self.server_session).splitlines() if line.strip()
-        ]
-        if lines and CONSENT_PROMPT in lines[-1]:
+        if consent_pending(self.pane(self.server_session)):
             self.keys(self.server_session, "y", "Enter")
 
     # -- client actions ----------------------------------------------------
@@ -397,16 +410,17 @@ class ClaudeLogin:
         if not self.has_session(self.server_session):
             return {**info, "state": "signed_in", "message": "starting Remote Control"}
         pane = self.pane(self.server_session)
-        if CONSENT_PROMPT in pane:
+        if consent_pending(pane):
             return {**info, "state": "signed_in", "message": "enabling Remote Control"}
         link = LINK_PATTERN.search(pane)
+        registered = READY_PATTERN.search(pane) is not None
         up = self.server_started is not None and (
             self.clock() - self.server_started > CONNECTED_AFTER_SECONDS
         )
         restarting = self.login_at is not None and (
             self.server_started is None or self.server_started < self.login_at
         )
-        if (link or up) and not restarting:
+        if (link or registered or up) and not restarting:
             return {
                 **info,
                 "state": "connected",
