@@ -388,26 +388,58 @@ def test_an_app_is_not_allowed_with_classic(app):
         parse_args(["sandbox", "up", app, "--classic"])
 
 
+def _run_runtime_command(cmd, tmp_path):
+    cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path / "cache"))
+    return subprocess.check_output(cmd, text=True, env={"PATH": os.environ["PATH"]})
+
+
+_PRINT_DIR = ["sh", "-c", 'printf %s "[$CLAUDE_CONFIG_DIR]"']
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
+def test_classic_exec_sees_the_boxs_claude_config_dir(tmp_path):
+    from fal.dev import config
+    from fal.dev.project_box import runtime_command
+
+    cmd = runtime_command({}, _PRINT_DIR, "mybox")
+    out = _run_runtime_command(cmd, tmp_path)
+    assert out == f"[{config.WORKSPACE_ROOT}/mybox/{config.CLAUDE_CONFIG_SUBDIR}]"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
+def test_classic_exec_still_runs_shell_builtins_and_keeps_the_exit_code(tmp_path):
+    from fal.dev.project_box import runtime_command
+
+    builtin = _run_runtime_command(
+        runtime_command({}, ["command", "-v", "sh"], "mybox"), tmp_path
+    )
+    assert builtin.strip().endswith("sh")
+    cmd = runtime_command({}, ["sh", "-c", "exit 3"], "mybox")
+    assert subprocess.run(cmd).returncode == 3
+
+
 @pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
 @pytest.mark.parametrize("environment", ["container", "virtualenv"])
-def test_exec_command_sees_the_boxs_claude_config_dir(environment, tmp_path):
-    from fal.dev import config
+def test_project_exec_and_shell_agree_on_claude_config_dir(environment, tmp_path):
     from fal.dev.project_box import runtime_command
 
     env = tmp_path / "cache" / "one"
     (env / "bin").mkdir(parents=True)
     (env / "bin" / "python").symlink_to("/bin/echo")
-    cmd = runtime_command(
-        {"environment": environment},
-        ["sh", "-c", 'printf %s "$CLAUDE_CONFIG_DIR"'],
-        "mybox",
-    )
-    cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path / "cache"))
-    out = subprocess.check_output(cmd, text=True, env={"PATH": os.environ["PATH"]})
-    assert out == f"{config.WORKSPACE_ROOT}/mybox/{config.CLAUDE_CONFIG_SUBDIR}"
+    project = {"environment": environment}
+    exec_cmd = runtime_command(project, _PRINT_DIR, "mybox")
+    out = _run_runtime_command(exec_cmd, tmp_path)
+    assert out == "[]"
+    # The shell side never sets it for a project sandbox either.
+    shell_cmd = runtime_command(project, None, "mybox")
+    if environment == "container":
+        assert shell_cmd is None
+    else:
+        assert shell_cmd[4] == ""
 
 
 def test_container_shell_keeps_the_default_shell_and_its_bashrc():
     from fal.dev.project_box import runtime_command
 
     assert runtime_command({"environment": "container"}, None, "b") is None
+    assert runtime_command({}, None, "b") is None

@@ -190,6 +190,7 @@ def _runner(runner_id, state, uptime):
 @pytest.fixture
 def fake_box(monkeypatch):
     box = MagicMock(app="devbox-k", host=None)
+    box.name = "k"
     box.require_runner.return_value = "r1"
     monkeypatch.setattr(box_commands, "get_box", lambda args: box)
     return box
@@ -219,7 +220,10 @@ def test_dev_shell_and_exec_open_a_session_on_the_boxs_runner(monkeypatch, fake_
     ((args, kwargs),) = sessions
     assert args == (fake_box.client, "r1", None)
     assert (kwargs["interactive"], kwargs["remote_tty"]) == (True, True)
-    assert execs == [(fake_box.client, "r1", ["nvidia-smi"], exec_.console)]
+    ((client, runner, wrapped, console),) = execs
+    assert (client, runner, console) == (fake_box.client, "r1", exec_.console)
+    assert wrapped[-1] == "nvidia-smi"
+    assert wrapped[-2].endswith("/k/.home/.claude")
 
 
 def test_dev_logs_follow_the_live_runner(monkeypatch, fake_box):

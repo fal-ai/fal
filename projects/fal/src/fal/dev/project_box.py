@@ -215,9 +215,12 @@ def runtime_command(
     project: dict, command: list[str] | None, name: str | None = None
 ) -> list[str] | None:
     """Runner exec starts outside the app process env and reads no ~/.bashrc, so
-    the box's Claude login dir is exported here; `name` is the box name."""
+    a classic box's Claude login dir is exported here; `name` is the box name.
+    Project sandboxes run the user's app, which keeps no such login, so both
+    exec and shell leave it unset there."""
     in_venv = project.get("environment") == "virtualenv"
-    if not in_venv and (command is None or name is None):
+    claude_dir = claude_config_dir(name) if name and not project else ""
+    if not in_venv and (command is None or not claude_dir):
         return command
     script = """
 if [ -n "$1" ]; then export CLAUDE_CONFIG_DIR="$1"; fi
@@ -240,12 +243,13 @@ if [ -z "$venv" ]; then
 fi
 export VIRTUAL_ENV="$venv" PATH="$venv/bin:$PATH"
 """
-    script += """
-if [ "$#" -gt 0 ]; then exec "$@"; fi
+    # Not exec for a classic box: exec cannot run shell builtins (`command -v`).
+    run = 'exec "$@"' if in_venv else '"$@"; exit $?'
+    script += f"""
+if [ "$#" -gt 0 ]; then {run}; fi
 if [ -x /bin/bash ]; then exec /bin/bash --norc -i; fi
 exec /bin/sh -i
 """
-    claude_dir = claude_config_dir(name) if name else ""
     return ["sh", "-c", script, "sh", claude_dir, *(command or [])]
 
 
