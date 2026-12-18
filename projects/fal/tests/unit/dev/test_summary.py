@@ -84,7 +84,7 @@ def test_ready_card_says_how_to_connect_and_stop():
 
 
 def test_ready_card_warns_when_idle_shutdown_is_off():
-    probe = _probe(warnings=["idle shutdown is off: DEVBOX_ADMIN_KEY is not set"])
+    probe = _probe(warnings=["idle shutdown is off: FAL_SANDBOX_ADMIN_KEY is not set"])
     text = _text(summary.ready_card(_snapshot(probe), FakeDashBox()))
     assert "idle shutdown is OFF" in text
 

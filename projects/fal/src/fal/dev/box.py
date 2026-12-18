@@ -1,9 +1,9 @@
 """A personal, persistent dev box: a private fal app kept at one runner while in use.
 
-`fal sandbox update` deploys remote/box_app.py as `sandbox-<name>` (an older box
-keeps `devbox-<name>`); `up` and `down` scale it between one runner and none. Its
-files live on /data, so they survive restarts: the box's own team-owned volume
-(named like the app) mounted at /data, or with --team-data the team-shared /data.
+`fal sandbox update` deploys remote/box_app.py as `sandbox-<name>`; `up` and `down`
+scale it between one runner and none. Its files live on /data, so they survive
+restarts: the box's own team-owned volume (named like the app) mounted at /data, or
+with --team-data the team-shared /data.
 """
 
 from __future__ import annotations
@@ -56,9 +56,6 @@ RUN_TIMEOUT_SECONDS = 60
 SAVE_TIMEOUT_SECONDS = 1800
 # Credentials are rebuilt this often; building them can cost an API call.
 AUTH_TTL_SECONDS = 300
-# Looking up which app a sandbox name means is tried this often.
-RESOLVE_TRIES = 3
-RESOLVE_RETRY_SECONDS = 2
 # A failed owner lookup (for display) is tried again after this long.
 OWNER_RETRY_SECONDS = 30
 
@@ -123,6 +120,12 @@ def _environ(values: dict[str, str]) -> Iterator[None]:
 
 def _is_windows() -> bool:
     return os.name == "nt"
+
+
+def _remembered_int(remembered: dict, key: str, default: int) -> int:
+    value = remembered.get(key)
+    ok = isinstance(value, int) and not isinstance(value, bool) and value > 0
+    return value if ok else default
 
 
 def merge_user_env(
@@ -274,61 +277,6 @@ class BoxState:
         )
 
 
-def resolve_app(client: SyncServerlessClient, name: str) -> str:
-    """The app of box `name`: `devbox-<name>` for a box made before the rename.
-
-    The old app wins when both exist: older CLIs only know that one, so both CLIs
-    then drive the same box, and a `sandbox-<name>` beside it may not be a box.
-    With no app, an old volume keeps the old name, so the box comes back on its
-    /data instead of an empty one.
-    """
-    new, old = config.app_name(name), config.app_name(name, config.LEGACY_APP_PREFIX)
-    for attempt in range(RESOLVE_TRIES):
-        # A read, so any failure is worth another try: editors connect through
-        # this on every ssh, and a blip must not fail the connection.
-        try:
-            apps = retry_connect(
-                lambda: client.apps.list(filter=name),
-                host=host_of(str(client._rest_url)),
-                step="finding the sandbox",
-            )
-            break
-        except Exception:
-            if attempt == RESOLVE_TRIES - 1:
-                raise
-            time.sleep(RESOLVE_RETRY_SECONDS)
-    aliases = {a.alias for a in apps}
-    if old in aliases:
-        if new in aliases:
-            log(f"note: {new} also exists; this command uses {old}")
-        return old
-    if new in aliases:
-        return new
-    volumes = volume_names(client)
-    if volumes is not None:
-        old_volume = config.volume_name(name, config.LEGACY_APP_PREFIX)
-        if old_volume in volumes and config.volume_name(name) not in volumes:
-            return old
-    return new
-
-
-def volume_names(client: SyncServerlessClient) -> set[str] | None:
-    """The account's volume names; None when the server cannot list them."""
-    rest = client._create_rest_client()
-    try:
-        response = httpx.get(
-            f"{rest.base_url}/volumes/",
-            headers=rest.get_headers(),
-            timeout=CONNECT_TIMEOUT,
-            verify=rest.verify_ssl,
-        )
-        if response.status_code != 200:
-            return None
-        return {v["name"] for v in response.json() if isinstance(v, dict)}
-    except (ValueError, TypeError, KeyError, httpx.HTTPError):
-        return None
-
-
 class Box:
     def __init__(
         self,
@@ -339,7 +287,6 @@ class Box:
         app: str | None = None,
     ) -> None:
         self.name = name
-        # Looked up on first use (see resolve_app), unless the caller knows it.
         self._app = app
         self.host = host
         self.account = account
@@ -365,7 +312,7 @@ class Box:
     @property
     def app(self) -> str:
         if self._app is None:
-            self._app = resolve_app(self.client, self.name)
+            self._app = config.app_name(self.name)
         return self._app
 
     @app.setter
@@ -375,12 +322,12 @@ class Box:
     @property
     def volume(self) -> str:
         """The box's own /data volume, named like its app."""
-        return config.volume_name(self.name, config.prefix_of(self.app))
+        return config.volume_name(self.name)
 
     @property
     def work_volume(self) -> str:
         """The /work volume of a persistent project box."""
-        return config.work_volume_name(self.name, config.prefix_of(self.app))
+        return config.work_volume_name(self.name)
 
     def _say(self, message: str) -> None:
         if self.progress is not None:
@@ -533,16 +480,30 @@ class Box:
     def check_is_sandbox(self, owner: str | None) -> None:
         """Refuse a `sandbox-<name>` app with no owner stamp: not one of ours.
 
-        Unlike `devbox-`, the new prefix is one a team may use for an app of its
-        own, and every box deployed under it carries the stamp. `owner` is what
-        `stored_owner` read.
+        The prefix is one a team may use for an app of its own, and every box
+        deployed under it carries the stamp. `owner` is what `stored_owner` read.
         """
-        if owner or not self.account.team:
+        if owner:
             return
-        if config.prefix_of(self.app) != config.APP_PREFIX:
+        if config.box_name_of(self.app) is None:
             return
         if self.app_info() is None:
             return
+        if not self.account.team:
+            # Annotations are read per account name; without one the owner stamp
+            # cannot be checked, and an unchecked app may be a team's own.
+            raise DevError(
+                f"cannot confirm that {self.app} is a sandbox: the account has no "
+                "name, so its owner stamp cannot be read",
+                title="could not verify the sandbox",
+                fixes=[
+                    (
+                        "fal auth login",
+                        "use a user login, or a key allowed to read its account",
+                    )
+                ],
+                code=EXIT_USAGE,
+            )
         raise DevError(
             f"{self.app} is an app that `fal sandbox` did not deploy",
             title="not a sandbox",
@@ -558,11 +519,15 @@ class Box:
         ignores the remembered pass and asks the live app: for a command that
         destroys it, since an alias can be deleted and reused after the pass.
         """
-        if config.prefix_of(self.app) != config.APP_PREFIX or not self.account.team:
+        if config.box_name_of(self.app) is None:
             return
         # Remembered per account: another team may own an app of the same name.
         stamp = f"{self.account.team}/{self.app}"
-        if not fresh and state.load_box(self.app, self.host).get("stamped") == stamp:
+        if (
+            self.account.team
+            and not fresh
+            and state.load_box(self.app, self.host).get("stamped") == stamp
+        ):
             return
         owner = self.stored_owner()
         self.check_is_sandbox(owner)
@@ -765,7 +730,7 @@ class Box:
             secrets = self.client.secrets.list()
         except Exception:
             return  # a warning must never block the command
-        found = [s for s in secrets if s.name in config.ADMIN_KEY_SECRETS]
+        found = [s for s in secrets if s.name == config.ADMIN_KEY_SECRET]
         if not found:
             self._say(
                 f"warning: the {config.ADMIN_KEY_SECRET} secret is not set, "
@@ -801,8 +766,8 @@ class Box:
         self,
         *,
         machine_type: str | None = None,
-        num_gpus: int = config.DEFAULT_NUM_GPUS,
-        idle_minutes: int = config.DEFAULT_IDLE_MINUTES,
+        num_gpus: int | None = None,
+        idle_minutes: int | None = None,
         claude: bool = False,
         no_save: bool = False,
         dockerfile: str | None = None,
@@ -817,13 +782,17 @@ class Box:
         from fal._version import __version__
         from fal.dev.guard import check_limits, check_owner
 
-        self.check_no_older_volume()
         remembered = state.load_box(self.app, self.host)
         team = self.account.team
         if not team or remembered.get("account", team) != team:
             # Same box name on another account, or an API key with no name to tell
             # accounts apart: env values and secrets saved earlier are not passed on.
             remembered = {}
+        # Like secrets and the image: an update that does not name a setting keeps
+        # the box's own, remembered from its last deploy, else the default.
+        idle_minutes = idle_minutes or _remembered_int(
+            remembered, "idle_minutes", config.DEFAULT_IDLE_MINUTES
+        )
         if dockerfile == DEFAULT_IMAGE:
             dockerfile = None
         elif dockerfile is None and remembered.get("dockerfile"):
@@ -853,9 +822,14 @@ class Box:
         current_type = (
             existing.machine_types[0] if existing and existing.machine_types else None
         )
-        check_limits(
-            machine_type or current_type or config.DEFAULT_MACHINE_TYPE, num_gpus
+        target_type = machine_type or current_type or config.DEFAULT_MACHINE_TYPE
+        # A remembered GPU count belongs to a GPU machine: a CPU update uses 1.
+        num_gpus = num_gpus or (
+            _remembered_int(remembered, "num_gpus", config.DEFAULT_NUM_GPUS)
+            if config.is_gpu(target_type)
+            else config.DEFAULT_NUM_GPUS
         )
+        check_limits(target_type, num_gpus)
         secret_names, user_env = merge_user_env(
             remembered,
             secrets,
@@ -964,6 +938,8 @@ class Box:
                 secrets=secret_names,
                 env=user_env,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
+                num_gpus=num_gpus,
+                idle_minutes=idle_minutes,
                 # "" for an unnamed key: None would drop the key, which reads as
                 # state from before settings were tied to an account.
                 account=self.account.team or "",
@@ -990,34 +966,6 @@ class Box:
             f"env vars: {', '.join(user_env) or 'none'}."
         )
         return f"{summary} {next_step}" if hint else summary
-
-    def volume_names(self) -> set[str] | None:
-        return volume_names(self.client)
-
-    def check_no_older_volume(self) -> None:
-        """Before deploying a new `sandbox-` app: is an older box's /data there?
-
-        resolve_app guesses the new name when it cannot list volumes; creating
-        the box on that guess would start it on an empty /data and orphan the old.
-        Run first, before anything uses the app name.
-        """
-        if config.prefix_of(self.app) != config.APP_PREFIX or self.app_info():
-            return
-        for attempt in range(RESOLVE_TRIES):
-            volumes = self.volume_names()
-            if volumes is not None:
-                break
-            if attempt < RESOLVE_TRIES - 1:
-                time.sleep(RESOLVE_RETRY_SECONDS)
-        else:
-            raise DevError(
-                "could not list the account's volumes to check for an older "
-                f"{config.volume_name(self.name, config.LEGACY_APP_PREFIX)} "
-                "volume; try again"
-            )
-        old = config.volume_name(self.name, config.LEGACY_APP_PREFIX)
-        if old in volumes and self.volume not in volumes:
-            self.app = config.app_name(self.name, config.LEGACY_APP_PREFIX)
 
     def ensure_volume(self, *, workspace: bool = False) -> str:
         """Create the box's volume if needed; its name."""
@@ -1463,14 +1411,13 @@ def ssh_config(
     host: str | None = None,
     team: str | None = None,
     note: str | None = None,
-    alias: str | None = None,
 ) -> str:
     """An ~/.ssh/config entry for Tern, Cursor or VS Code Remote-SSH.
 
-    `note` is one comment line placed above the ProxyCommand. `alias` is the ssh
-    host name, the box's app name (`devbox-<name>` for an older box).
+    `note` is one comment line placed above the ProxyCommand. The ssh host name is
+    the box's app name.
     """
-    alias = alias or config.app_name(name)
+    alias = config.app_name(name)
     proxy = f"{shlex.quote(fal_command)} sandbox ssh-proxy --name {name}"
     if host:
         proxy += f" --host {shlex.quote(host)}"
@@ -1501,29 +1448,8 @@ def ssh_config(
 
 
 def ssh_config_markers(name: str) -> tuple[str, str]:
-    """The comment lines that fence a box's block in ~/.ssh/config.
-
-    Still "fal dev": entries installed before the rename must keep matching.
-    """
-    return f"# >>> fal dev {name} >>>", f"# <<< fal dev {name} <<<"
-
-
-def installed_ssh_alias(path: Path, name: str) -> str | None:
-    """The Host of box `name`'s block in the ssh config at `path`, if installed."""
-    begin, end = ssh_config_markers(name)
-    try:
-        text = path.read_text()
-    except (OSError, UnicodeDecodeError):
-        return None
-    start = text.find(begin)
-    stop = text.find(end, start) if start >= 0 else -1
-    if start < 0 or stop < 0:
-        return None
-    for line in text[start:stop].splitlines():
-        words = line.split()
-        if len(words) == 2 and words[0] == "Host":
-            return words[1]
-    return None
+    """The comment lines that fence a box's block in ~/.ssh/config."""
+    return f"# >>> fal sandbox {name} >>>", f"# <<< fal sandbox {name} <<<"
 
 
 def install_ssh_config(path: Path, name: str, entry: str) -> tuple[str, Path | None]:

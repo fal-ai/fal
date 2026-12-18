@@ -10,6 +10,7 @@ import pytest
 from dev.fakes import make_box, make_runner
 from fal.dev import box as box_module
 from fal.dev import config, state
+from fal.dev.account import Account
 from fal.dev.cli import box as cli
 from fal.dev.errors import DevError
 
@@ -149,3 +150,40 @@ def test_up_fails_fast_when_the_runner_disappears_during_the_restore():
     box.runners = MagicMock(return_value=[])
     with pytest.raises(DevError, match="runner stopped"):
         box.up(60)
+
+
+# --- an account with no name cannot prove an app is a sandbox --------------------
+
+
+def _unnamed_box(deployed=True):
+    box = make_box(deployed=deployed)
+    box.account = Account(None, False, via_key=True)
+    box.stored_owner = lambda attempts=3: None
+    return box
+
+
+def test_delete_refuses_an_existing_app_when_the_account_has_no_name(monkeypatch):
+    box = _unnamed_box()
+    deleted = MagicMock()
+    monkeypatch.setattr(box_module, "_delete_app", deleted)
+    with pytest.raises(DevError, match="cannot confirm"):
+        box.delete()
+    deleted.assert_not_called()
+
+
+def test_ensure_sandbox_refuses_an_existing_app_when_the_account_has_no_name():
+    with pytest.raises(DevError, match="cannot confirm"):
+        _unnamed_box().ensure_sandbox()
+
+
+def test_update_refuses_an_existing_app_when_the_account_has_no_name():
+    box = _unnamed_box()
+    box.stop = MagicMock()
+    with pytest.raises(DevError, match="account has no name"):
+        box.deploy(take_over=True)
+    box.stop.assert_not_called()
+    box.client.deploy.assert_not_called()
+
+
+def test_a_new_sandbox_can_still_be_made_when_the_account_has_no_name():
+    _unnamed_box(deployed=False).ensure_sandbox()

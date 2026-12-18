@@ -24,8 +24,6 @@ if [ -n "$PS1" ]; then
   PROMPT_DIRTRIM=3
   PS1='\[\e[1;35m\]$BOX_NAME\[\e[0m\]${__DEVBOX_GPU:+ \[\e[32m\]$__DEVBOX_GPU\[\e[0m\]} \[\e[34m\]\w\[\e[0m\]\[\e[33m\]$(__devbox_git)\[\e[0m\] \$ '
 fi
-# ~/.devboxrc is the old name, kept on boxes made before the rename.
-[ -f "$WORKSPACE/.devboxrc" ] && . "$WORKSPACE/.devboxrc"
 [ -f "$WORKSPACE/.sandboxrc" ] && . "$WORKSPACE/.sandboxrc"
 cd "$WORK" 2>/dev/null || true
 # <<< devbox <<<

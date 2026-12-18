@@ -25,5 +25,4 @@ def make_box(runners=(), min_concurrency=1, deployed=True):
     # Owner lookups go over REST; tests of the guard set these themselves.
     box.owner_identity = lambda: "me"
     box.stored_owner = lambda attempts=3: "me"
-    box.volume_names = lambda: set()
     return box

@@ -149,7 +149,6 @@ def deploy_project(box, project: Project, args) -> None:
     from fal.dev.box import merge_user_env
     from fal.dev.deployment import prepare_box
 
-    box.check_no_older_volume()
     check_owner(box, take_over=args.take_over)
     existing = box.app_info()
     if existing and not saved_project(box):
@@ -277,7 +276,7 @@ prepare(key, Path(sys.argv[1]), config_text(sys.argv[2], key, sys.argv[3].split(
         source,
         config.SSHD_CONFIG,
         template,
-        ",".join(config.ADMIN_KEY_SECRETS),
+        config.ADMIN_KEY_SECRET,
     ]
     code, output = box.run(runner_id, runtime_command(project, command))
     if code:
