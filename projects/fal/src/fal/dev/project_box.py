@@ -68,15 +68,34 @@ def exec_project(box) -> dict:
     saved = saved_project(box)
     if saved:
         return saved
-    try:
-        kind = box.stored_kind()
-    except DevError:
-        return {}
+    kind = _remembered_kind(box)
     return (
         {"source": None, "persistent": False, "remote": True}
         if (kind == config.KIND_PROJECT)
         else {}
     )
+
+
+def _remembered_kind(box) -> str | None:
+    # Classic sandboxes keep no project record, so without this every exec would
+    # hit REST. Keyed by account: another team may own an app of the same name.
+    prefix = f"{box.account.team}/{box.app}:"
+    if box.account.team:
+        cached = state.load_box(box.app, box.host).get("kind")
+        if isinstance(cached, str) and cached.startswith(prefix):
+            return cached[len(prefix) :] or None
+    try:
+        annotations = box._stored_annotations()
+    except DevError:
+        return None
+    kind = annotations.get(config.KIND_ANNOTATION) if annotations else None
+    kind = kind if isinstance(kind, str) else None
+    # Not cached for a missing app: it may yet be created as either kind.
+    # Deploys from this machine drop the entry; a recreate elsewhere does not.
+    if box.account.team and annotations is not None:
+        with contextlib.suppress(OSError):
+            state.update_box(box.app, box.host, kind=f"{prefix}{kind or ''}")
+    return kind
 
 
 def selection(args) -> Project | None:
@@ -233,6 +252,7 @@ def deploy_project(box, project: Project, args) -> None:
         state.update_box(
             box.app,
             box.host,
+            kind=None,
             project={
                 "team": box.account.team,
                 "directory": directory,
@@ -297,7 +317,8 @@ if [ "$#" -gt 0 ]; then {run}; fi
 if [ -x /bin/bash ]; then exec /bin/bash --norc -i; fi
 exec /bin/sh -i
 """
-    return ["sh", "-c", script, "sh", claude_dir, *(command or [])]
+    # Absolute: the sandbox's user env (PATH) is sourced before this runs.
+    return ["/bin/sh", "-c", script, "sh", claude_dir, *(command or [])]
 
 
 def prepare_ssh(box, runner_id: str, project: dict) -> None:

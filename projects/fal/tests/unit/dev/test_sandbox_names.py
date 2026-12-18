@@ -78,6 +78,15 @@ def test_deploy_passes_the_app_name_to_the_box(monkeypatch):
     assert seen == {"env": "sandbox-demo", "app_name": "sandbox-demo"}
 
 
+def test_a_deploy_forgets_the_kind_exec_remembered():
+    box = make_box(min_concurrency=0)
+    box.stop = MagicMock(return_value=True)
+    box.client.deploy = lambda *a, **k: None
+    state.update_box(box.app, box.host, kind="t/sandbox-demo:project")
+    box.deploy(machine_type="M")
+    assert "kind" not in state.load_box(box.app, box.host)
+
+
 # --- remembered state ----------------------------------------------------------
 
 

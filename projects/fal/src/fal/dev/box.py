@@ -937,6 +937,7 @@ class Box:
                 self.host,
                 secrets=secret_names,
                 env=user_env,
+                kind=None,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
                 num_gpus=num_gpus,
                 idle_minutes=idle_minutes,

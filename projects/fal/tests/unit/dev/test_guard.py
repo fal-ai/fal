@@ -91,6 +91,7 @@ def test_commands_into_a_box_warn_about_a_foreign_owner(monkeypatch, command):
 
     box = MagicMock()
     warned = []
+    monkeypatch.setattr(box_commands.project_box, "exec_project", lambda b: {})
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
     monkeypatch.setattr(box_commands, "warn_if_foreign", lambda b, a: warned.append(b))
     monkeypatch.setattr(box_commands, "_cleanup_on_hangup", lambda: None)
