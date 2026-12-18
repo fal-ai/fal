@@ -1,6 +1,9 @@
+import http.client
 import io
 import json
 import os
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -8,6 +11,42 @@ from fal.dev import config
 from fal.dev.remote import fal_box
 
 NOW = 1_800_000_000.0
+
+
+def _no_network(*args, **kwargs):
+    raise AssertionError("no HTTP call expected")
+
+
+class FakeHttp:
+    """Stands in for the HTTP layer: answers with `status, payload`, or raises."""
+
+    def __init__(self, status=200, payload=None, error=None):
+        self.status, self.payload, self.error = status, payload, error
+        self.calls = []
+
+    def __call__(self, method, url, headers, body, timeout):
+        self.calls.append((method, url, headers, body))
+        if self.error:
+            raise self.error
+        return self.status, self.payload
+
+
+def hold_payload(remaining=3600, by="agent:runner-abc"):
+    return {
+        "runner_id": "runner-abc",
+        "hold_remaining_seconds": remaining,
+        "hold_set_by": by if remaining else None,
+        "hold_set_at": "2026-12-18T10:00:00Z" if remaining else None,
+    }
+
+
+TOKEN = "tok-SECRET-123"
+
+
+def platform_box(box, http, **env):
+    box._env = {"FAL_RUNNER_TOKEN": TOKEN, **env}
+    box._http = http
+    return box
 
 
 @pytest.fixture
@@ -24,6 +63,8 @@ def box(tmp_path):
         clock=lambda: NOW,
         hostname=lambda: "runner-abc",
         machine=lambda: {"type": "XS"},
+        env={},
+        http=_no_network,
     )
 
 
@@ -240,9 +281,159 @@ def test_cli_errors_exit_nonzero_with_a_message(box):
     assert code == 1 and "not a file" in err
 
 
-def test_cli_keepalive_is_a_stub_that_points_at_serv_3913(box):
-    code, _, err = run_cli(box, "keepalive")
-    assert code == 2 and "SERV-3913" in err and "fal-box hold" in err
+def test_cli_keepalive_without_a_token_falls_back_to_the_local_hold(box):
+    code, out, err = run_cli(box, "keepalive", "1h")
+    assert code == 0 and "FAL_RUNNER_TOKEN is not set" in err and "held until" in out
+    assert box.status()["hold"]["active"]
+    code, out, err = run_cli(box, "keepalive")
+    assert code == 0 and "local hold until" in out and "not set" in err
+    code, out, _ = run_cli(box, "keepalive", "--release")
+    assert code == 0 and "hold cleared" in out
+    assert not box.status()["hold"]["active"]
+
+
+def test_cli_keepalive_get_shows_hold_who_and_caps(box):
+    http = FakeHttp(payload=hold_payload(5400, "person-1"))
+    code, out, err = run_cli(platform_box(box, http), "keepalive")
+    assert code == 0 and not err
+    assert "1h30m" in out and "a person (person-1)" in out
+    assert "2h00m per call" in out and "8h00m from runner start" in out
+    ((method, url, headers, body),) = http.calls
+    assert (method, body) == ("GET", None)
+    assert url == "https://rest.alpha.fal.ai/runners/self/lifecycle"
+    assert headers["Authorization"] == f"Runner {TOKEN}"
+
+
+def test_cli_keepalive_get_when_not_held(box):
+    http = FakeHttp(payload=hold_payload(None))
+    code, out, _ = run_cli(platform_box(box, http), "keepalive")
+    assert code == 0 and "no platform hold" in out
+
+
+def test_cli_keepalive_put_sends_seconds(box):
+    http = FakeHttp(payload=hold_payload(5400))
+    code, out, _ = run_cli(platform_box(box, http), "keepalive", "90m")
+    assert code == 0 and "this runner's agent" in out
+    assert http.calls[0][0] == "PUT" and http.calls[0][3] == {"hold_for_seconds": 5400}
+
+
+def test_keepalive_put_is_capped_at_two_hours_with_a_message(box):
+    http = FakeHttp(payload=hold_payload(7200))
+    code, out, _ = run_cli(platform_box(box, http), "keepalive", "6h")
+    assert code == 0 and "capped at 2h00m" in out and "ask a person" in out
+    assert http.calls[0][3] == {"hold_for_seconds": 7200}
+
+
+def test_keepalive_put_leaves_a_persons_hold_and_says_so(box):
+    http = FakeHttp(payload=hold_payload(1800, "person-1"))
+    result = platform_box(box, http).keepalive(3600)
+    assert result["left_unchanged"] is True
+    assert "left unchanged" in result["message"]
+
+
+def test_keepalive_release_deletes(box):
+    http = FakeHttp(payload=hold_payload(None))
+    code, out, _ = run_cli(platform_box(box, http), "keepalive", "--release")
+    assert code == 0 and "released" in out and http.calls[0][0] == "DELETE"
+
+
+def test_keepalive_release_409_explains_that_a_persons_hold_wins(box):
+    http = FakeHttp(409, {"detail": "someone else holds it"})
+    code, _, err = run_cli(platform_box(box, http), "keepalive", "--release")
+    assert code == 1 and "person's hold" in err and "wins" in err
+
+
+def test_keepalive_put_409_means_the_runner_is_stopping(box):
+    http = FakeHttp(409, {"detail": "runner is stopping"})
+    code, _, err = run_cli(platform_box(box, http), "keepalive", "1h")
+    assert code == 1 and "stopping" in err
+
+
+@pytest.mark.parametrize(
+    "status, fragment",
+    [
+        (401, "rejected this runner's credential"),
+        (404, "no longer has this runner"),
+        (422, "ask a person"),
+        (503, "retry"),
+        (500, "unexpected answer 500"),
+    ],
+)
+def test_keepalive_failures_exit_nonzero_in_plain_words(box, status, fragment):
+    http = FakeHttp(status, {"detail": "d"})
+    code, _, err = run_cli(platform_box(box, http), "keepalive", "1h")
+    assert code == 1 and fragment in err
+    assert TOKEN not in err
+
+
+def test_keepalive_unreachable_platform_is_a_box_error_without_the_token(box):
+    http = FakeHttp(error=fal_box.BoxError("cannot reach the fal platform (down)"))
+    code, _, err = run_cli(platform_box(box, http), "keepalive")
+    assert code == 1 and "cannot reach" in err and TOKEN not in err
+
+
+def test_keepalive_rejects_duration_with_release(box):
+    code, _, err = run_cli(
+        platform_box(box, FakeHttp()), "keepalive", "1h", "--release"
+    )
+    assert code == 1 and "not both" in err
+
+
+def test_rest_url_follows_the_sdk_host_env():
+    assert fal_box.rest_url({}) == "https://rest.alpha.fal.ai"
+    assert fal_box.rest_url({"FAL_HOST": "api.alpha.fal.ai"}) == (
+        "https://rest.alpha.fal.ai"
+    )
+    assert fal_box.rest_url({"FAL_GRPC_HOST": "pr9.api.preview.fal.dev"}) == (
+        "https://pr9.rest.preview.fal.dev"
+    )
+    assert fal_box.rest_url(
+        {"FAL_REST_HOST": "rest.x.fal.dev", "FAL_HOST": "api.alpha.fal.ai"}
+    ) == ("https://rest.x.fal.dev")
+
+
+def test_http_layer_maps_errors_and_never_leaks_the_token(monkeypatch):
+    def boom(self, request, timeout=None):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", boom)
+    with pytest.raises(fal_box.BoxError, match="connection refused") as info:
+        fal_box._http(
+            "GET", "https://h/x", {"Authorization": f"Runner {TOKEN}"}, None, 1
+        )
+    assert TOKEN not in str(info.value)
+
+    def http_error(self, request, timeout=None):
+        raise urllib.error.HTTPError(
+            "https://h/x", 409, "Conflict", {}, io.BytesIO(b'{"detail": "held"}')
+        )
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", http_error)
+    assert fal_box._http("DELETE", "https://h/x", {}, None, 1) == (
+        409,
+        {"detail": "held"},
+    )
+
+
+def test_status_folds_in_the_platform_hold(box):
+    http = FakeHttp(payload=hold_payload(1800, "person-1"))
+    status = platform_box(box, http).status()
+    assert status["platform_hold"]["available"] is True
+    assert status["platform_hold"]["hold_set_by"] == "person-1"
+    code, out, _ = run_cli(box, "status")
+    assert code == 0 and "platform hold: held for 30m more" in out
+
+
+def test_status_survives_a_platform_failure(box):
+    status = platform_box(box, FakeHttp(401, {})).status()
+    assert status["platform_hold"]["available"] is False
+    assert "rejected" in status["platform_hold"]["reason"]
+    status = platform_box(box, FakeHttp(error=fal_box.BoxError("down"))).status()
+    assert status["platform_hold"] == {"available": False, "reason": "down"}
+
+
+def test_status_without_a_token_makes_no_call(box):
+    assert box.status()["platform_hold"]["available"] is False
 
 
 def rpc(box, *messages):
@@ -308,8 +499,24 @@ def test_mcp_tool_errors_are_results_not_protocol_errors(box):
     result = call(box, "box_hold", {"duration": "bogus"})
     assert result["isError"] is True
     assert "duration" in result["content"][0]["text"]
-    result = call(box, "box_keepalive", {})
-    assert result["isError"] is True and "SERV-3913" in result["content"][0]["text"]
+    result = call(
+        platform_box(box, FakeHttp(409, {})), "box_keepalive", {"release": True}
+    )
+    assert result["isError"] is True and "person's hold" in result["content"][0]["text"]
+
+
+def test_mcp_keepalive_get_put_and_fallback(box):
+    http = FakeHttp(payload=hold_payload(600))
+    result = call(platform_box(box, http), "box_keepalive", {})
+    body = json.loads(result["content"][0]["text"])
+    assert not result.get("isError") and body["hold_remaining_seconds"] == 600
+    call(box, "box_keepalive", {"duration": "10h"})
+    assert http.calls[-1][3] == {"hold_for_seconds": 7200}
+    box._env = {}
+    result = call(box, "box_keepalive", {"duration": "1h"})
+    body = json.loads(result["content"][0]["text"])
+    assert body["source"] == "local" and "FAL_RUNNER_TOKEN" in body["reason"]
+    assert box.status()["hold"]["active"]
 
 
 def test_mcp_unknown_method_and_tool(box):
@@ -494,3 +701,74 @@ def test_published_files_keep_the_source_mode(box, tmp_path):
 def test_machine_reports_limits_the_box_can_see():
     machine = fal_box._machine()
     assert machine["cpus"] and "memory_gib" in machine
+
+
+def test_http_layer_never_follows_redirects_or_leaks_odd_errors(monkeypatch):
+    assert fal_box._NoRedirect().redirect_request() is None
+
+    def broken(self, request, timeout=None):
+        raise http.client.IncompleteRead(b"x")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", broken)
+    with pytest.raises(fal_box.BoxError, match="cannot talk"):
+        fal_box._http("GET", "https://h/x", {}, None, 1)
+
+    def bad_header(self, request, timeout=None):
+        raise ValueError(f"Invalid header value Runner {TOKEN}")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", bad_header)
+    with pytest.raises(fal_box.BoxError) as info:
+        fal_box._http("GET", "https://h/x", {}, None, 1)
+    assert TOKEN not in str(info.value)
+
+
+def test_a_token_with_a_trailing_newline_is_stripped(box):
+    http = FakeHttp(payload=hold_payload(60))
+    box._env, box._http = {"FAL_RUNNER_TOKEN": f"{TOKEN}\n"}, http
+    box.keepalive()
+    assert http.calls[0][2]["Authorization"] == f"Runner {TOKEN}"
+
+
+def test_status_get_uses_a_short_timeout_and_survives_any_exception(box):
+    calls = []
+
+    def http(method, url, headers, body, timeout):
+        calls.append(timeout)
+        raise RuntimeError(f"surprise {TOKEN}")
+
+    status = platform_box(box, http).status()
+    assert calls == [fal_box.STATUS_TIMEOUT_SECONDS]
+    assert status["platform_hold"] == {
+        "available": False,
+        "reason": "platform check failed",
+    }
+
+
+def test_a_non_numeric_remaining_is_treated_as_not_held(box):
+    http = FakeHttp(payload={"hold_remaining_seconds": "soon"})
+    assert platform_box(box, http).keepalive()["held"] is False
+
+
+def test_rest_url_uses_a_host_without_an_api_label_as_is():
+    assert fal_box.rest_url({"FAL_HOST": "localhost:50051"}) == (
+        "https://localhost:50051"
+    )
+
+
+def test_short_holds_show_seconds(box):
+    http = FakeHttp(payload=hold_payload(30))
+    assert "30s more" in platform_box(box, http).keepalive()["message"]
+
+
+def test_keepalive_mirrors_an_agent_hold_into_the_local_hold_for_the_watchdog(box):
+    http = FakeHttp(payload=hold_payload(1800))
+    platform_box(box, http).keepalive(3600)
+    assert box._hold_until() == NOW + 1800
+    box._http = FakeHttp(payload=hold_payload(None))
+    box.keepalive(release=True)
+    assert box._hold_until() is None
+
+
+def test_keepalive_does_not_mirror_a_persons_hold(box):
+    platform_box(box, FakeHttp(payload=hold_payload(1800, "person-1"))).keepalive(60)
+    assert box._hold_until() is None
