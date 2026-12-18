@@ -61,7 +61,7 @@ def wrap(command: list[str], stdin_bytes: int | None = None) -> tuple[list[str],
         run=run_line,
         linger=LINGER_SECONDS,
         env_file=config.USER_ENV_FILE,
-        admin_key=config.ADMIN_KEY_SECRET,
+        admin_key=" ".join(config.ADMIN_KEY_SECRETS),
     )
     # The marker is passed in two halves so that it never appears whole in the
     # box's process list, where a command like `ps aux` would print it.

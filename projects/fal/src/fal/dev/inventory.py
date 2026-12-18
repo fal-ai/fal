@@ -34,7 +34,7 @@ class BoxRow:
 
 
 def _row(app, runners: list | None, live: str | None = None) -> BoxRow:
-    name = app.alias[len(config.APP_PREFIX) :]
+    name = config.box_name_of(app.alias) or app.alias
     if runners is None:
         state, runner = "UNKNOWN", None
     else:
@@ -55,7 +55,7 @@ def _row(app, runners: list | None, live: str | None = None) -> BoxRow:
         hold_until=None,
         # Only a running box's hold is read; for the others, "no hold" is a guess.
         hold_known=state not in {"UNKNOWN", "RUNNING"},
-        volume=config.volume_name(name),
+        volume=config.volume_name(name, config.prefix_of(app.alias)),
     )
 
 
@@ -73,6 +73,8 @@ def _runners(client: SyncServerlessClient, app) -> list | None:
 def _hold(box: Box) -> tuple[float | None, bool]:
     """The hold's end and whether it could be read; best effort."""
     try:
+        # The hold is read on the runner: never on an app that is not a box.
+        box.ensure_sandbox()
         return box.hold_until(), True
     except Exception:
         return None, False
@@ -85,13 +87,13 @@ def list_boxes(
     *,
     holds: bool = True,
 ) -> list[BoxRow]:
-    """Every `devbox-*` app of the account, by name.
+    """Every `sandbox-*` and older `devbox-*` app of the account, by name.
 
     One app listing for all boxes, then a runner lookup only for boxes that are
     up or starting, and, for running ones, a read of their hold.
     """
     apps = sorted(
-        (a for a in client.apps.list() if a.alias.startswith(config.APP_PREFIX)),
+        (a for a in client.apps.list() if config.box_name_of(a.alias) is not None),
         key=lambda a: a.alias,
     )
     rows: list[BoxRow] = []
@@ -100,14 +102,17 @@ def list_boxes(
         runners = _runners(client, app)
         live = None
         if runners and not app.min_concurrency:
-            name = app.alias[len(config.APP_PREFIX) :]
-            live = Box(name, host=host, account=account)._live_code(app)
+            name = config.box_name_of(app.alias) or app.alias
+            live = Box(name, host=host, account=account, app=app.alias)._live_code(app)
         row = _row(app, runners, live)
         if row.state == "RUNNING" and app.min_concurrency:
             running.append(len(rows))
         rows.append(row)
     if holds and running:
-        boxes = [Box(rows[i].name, host=host, account=account) for i in running]
+        boxes = [
+            Box(rows[i].name, host=host, account=account, app=rows[i].app)
+            for i in running
+        ]
         with ThreadPoolExecutor(max_workers=HOLD_WORKERS) as pool:
             for i, (until, known) in zip(running, pool.map(_hold, boxes)):
                 rows[i] = replace(rows[i], hold_until=until, hold_known=known)

@@ -7,12 +7,13 @@ import re
 import subprocess
 from pathlib import Path
 from string import Template
+from typing import Iterable
 
 
-def config_text(template: str, host_key: Path, excluded: str) -> str:
+def config_text(template: str, host_key: Path, excluded: Iterable[str]) -> str:
     # sshd starts sessions with a clean environment. Carry over the image's
     # paths and CUDA settings without forwarding the watchdog credential.
-    skip = {excluded, "HOME", "PWD", "OLDPWD", "SHLVL", "_", "TERM"}
+    skip = {*excluded, "HOME", "PWD", "OLDPWD", "SHLVL", "_", "TERM"}
     env = [
         f'"{k}={v}"'
         for k, v in sorted(os.environ.items())

@@ -81,7 +81,7 @@ def _state(code="running", runner_id="runner-abc") -> BoxState:
 
 class FakeDashBox:
     name = "demo"
-    app = "devbox-demo"
+    app = "sandbox-demo"
     account = Account(None, False, via_key=True)
     host = None
     known_owner = None
@@ -206,7 +206,7 @@ def test_render_running_box():
     for expected in [
         "fal sandbox  demo",
         "● running",
-        "devbox-demo",
+        "sandbox-demo",
         "1x GPU-H100",
         "runner-abc",
         "1h 00m",
@@ -484,7 +484,7 @@ def test_fetch_cost_sums_the_runs_usage(monkeypatch):
 
     assert cost == Cost(spent=3.5, per_hour=pytest.approx(4.5))
     assert seen["url"] == f"{flags.PLATFORM_URL}/serverless/usage"
-    assert seen["params"]["app"] == "devbox-demo"
+    assert seen["params"]["app"] == "sandbox-demo"
     assert seen["params"]["expand"] == "summary"
     assert seen["headers"] == {"Authorization": "Key k"}
 

@@ -1,5 +1,6 @@
 import re
 import runpy
+import subprocess
 
 import pytest
 
@@ -15,8 +16,8 @@ def test_box_app_loads_like_a_deploy(monkeypatch):
     monkeypatch.setenv(config.ENV_FAL_SPEC, "fal==1.84.0")
     module = runpy.run_path(str(BOX_APP))
 
-    app = module["DevBox"]
-    assert module["APP_NAME"] == "devbox-demo"
+    app = module["Sandbox"]
+    assert module["APP_NAME"] == "sandbox-demo"
     assert app.machine_type == "GPU-B200"
     assert app.min_concurrency == 0
     assert app.image.build_args == {"PYTHON_VERSION": "3.12", "FAL_SPEC": "fal==1.84.0"}
@@ -25,7 +26,7 @@ def test_box_app_loads_like_a_deploy(monkeypatch):
     assert sorted(module["PROBE_FILES"]) == ["config.py", "probe.py", "signals.py"]
 
 
-@pytest.mark.parametrize("script", ["devbox-save.sh", "bashrc.sh"])
+@pytest.mark.parametrize("script", ["sandbox-save.sh", "bashrc.sh"])
 def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
     import subprocess
 
@@ -55,7 +56,7 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
 
     assert done.returncode == 0, done.stderr
     # Bash's own variables survive; the placeholders do not.
-    assert ("$stamp" in text) == (script == "devbox-save.sh")
+    assert ("$stamp" in text) == (script == "sandbox-save.sh")
     assert "$WORK" not in text
 
 
@@ -102,12 +103,12 @@ def test_hold_script_never_shortens_a_longer_hold(tmp_path):
 
 
 def test_box_app_mounts_its_volume_at_data(monkeypatch):
-    monkeypatch.setenv(config.ENV_VOLUME, "devbox-demo")
-    app = runpy.run_path(str(BOX_APP))["DevBox"]
-    assert app.host_kwargs["volumes"] == {"/data": "devbox-demo"}
+    monkeypatch.setenv(config.ENV_VOLUME, "sandbox-demo")
+    app = runpy.run_path(str(BOX_APP))["Sandbox"]
+    assert app.host_kwargs["volumes"] == {"/data": "sandbox-demo"}
 
     monkeypatch.setenv(config.ENV_VOLUME, "")
-    app = runpy.run_path(str(BOX_APP))["DevBox"]
+    app = runpy.run_path(str(BOX_APP))["Sandbox"]
     assert "volumes" not in app.host_kwargs
 
 
@@ -379,7 +380,53 @@ def test_login_notice_points_at_devboxrc_and_warns_about_cold_data():
     assert "cold after a restart" in text
 
 
-def test_prepare_home_links_devboxrc_and_puts_env_first(monkeypatch, tmp_path):
+def _home_module(monkeypatch, tmp_path):
+    module = runpy.run_path(str(BOX_APP))
+    glb = module["_prepare_home"].__globals__
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(module["Path"], "home", staticmethod(lambda: home))
+    for name, value in (
+        ("WORKSPACE", tmp_path / "ws"),
+        ("CLAUDE_CONFIG_DIR", tmp_path / "ws" / "c"),
+        ("STARSHIP_TOML", None),
+    ):
+        monkeypatch.setitem(glb, name, value)
+    return module, home
+
+
+def test_prepare_home_links_only_sandboxrc_on_a_new_box(monkeypatch, tmp_path):
+    module, home = _home_module(monkeypatch, tmp_path)
+
+    module["_prepare_home"]()
+
+    assert (home / ".sandboxrc").readlink() == tmp_path / "ws" / ".sandboxrc"
+    assert not (home / ".devboxrc").exists()
+    assert not (tmp_path / "ws" / ".devboxrc").exists()
+
+
+def test_prepare_home_keeps_an_old_devboxrc_and_bash_sources_both(
+    monkeypatch, tmp_path
+):
+    module, home = _home_module(monkeypatch, tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".devboxrc").write_text("export OLD_RC=1\n")
+
+    module["_prepare_home"]()
+    (ws / ".sandboxrc").write_text("export NEW_RC=1\n")
+
+    assert (home / ".devboxrc").readlink() == ws / ".devboxrc"
+    assert (home / ".sandboxrc").readlink() == ws / ".sandboxrc"
+    block = (home / ".bashrc").read_text()
+    script = f"set -u; PS1=; {block}\necho $OLD_RC$NEW_RC"
+    shell = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert shell.stdout.strip().endswith("11"), shell.stderr
+
+
+def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     module = runpy.run_path(str(BOX_APP))
     glb = module["_prepare_home"].__globals__
     home = tmp_path / "home"
@@ -401,8 +448,8 @@ def test_prepare_home_links_devboxrc_and_puts_env_first(monkeypatch, tmp_path):
     assert text.count("# >>> devbox >>>") == 1
     # The early return of a stock .bashrc must not hide the env from ssh commands.
     assert text.index("# >>> devbox-env >>>") < text.index("return")
-    assert (home / ".devboxrc").readlink() == tmp_path / "ws" / ".devboxrc"
-    assert (home / ".devboxrc").exists()
+    assert (home / ".sandboxrc").readlink() == tmp_path / "ws" / ".sandboxrc"
+    assert (home / ".sandboxrc").exists()
 
 
 def test_starship_off_by_default_and_failed_install_keeps_default(
@@ -504,7 +551,7 @@ def test_box_app_lists_the_secrets_you_chose_after_the_admin_key(monkeypatch, tm
     module = _user_env_module(monkeypatch, tmp_path)
 
     # The admin key is listed once, whatever --secret said.
-    assert module["DevBox"].secrets == [config.ADMIN_KEY_SECRET, "HF_TOKEN"]
+    assert module["Sandbox"].secrets == [*config.ADMIN_KEY_SECRETS, "HF_TOKEN"]
     assert module["USER_ENV"] == {"FOO": 'it\'s "bar"\nbaz'}
 
 
@@ -512,7 +559,8 @@ def test_box_app_without_user_env_keeps_only_the_admin_key(monkeypatch):
     monkeypatch.delenv(config.ENV_SECRETS, raising=False)
     monkeypatch.delenv(config.ENV_USER_ENV, raising=False)
 
-    assert runpy.run_path(str(BOX_APP))["DevBox"].secrets == [config.ADMIN_KEY_SECRET]
+    secrets = runpy.run_path(str(BOX_APP))["Sandbox"].secrets
+    assert secrets == list(config.ADMIN_KEY_SECRETS)
 
 
 def test_user_processes_get_your_secrets_but_never_the_admin_key(monkeypatch, tmp_path):
@@ -765,7 +813,7 @@ def _save_script(tmp_path):
     script = tmp_path / "devbox-save"
     script.write_text(
         module["_fill"](
-            (REMOTE / "scripts" / "devbox-save.sh").read_text(),
+            (REMOTE / "scripts" / "sandbox-save.sh").read_text(),
             WORK=work,
             WORK_PARENT=tmp_path,
             WORK_NAME="work",
@@ -868,13 +916,13 @@ def test_teardown_saves_only_a_restored_work_and_always_releases(tmp_path):
     g["_save_work"] = MagicMock()
     g["_release_lease"] = MagicMock()
 
-    module["DevBox"].teardown(MagicMock())
+    module["Sandbox"].teardown(MagicMock())
 
     g["_save_work"].assert_not_called()
     g["_release_lease"].assert_called_once()
 
     g["WORK_READY"].set()
-    module["DevBox"].teardown(MagicMock())
+    module["Sandbox"].teardown(MagicMock())
 
     g["_save_work"].assert_called_once()
 

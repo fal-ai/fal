@@ -100,6 +100,7 @@ def get_box(
     if not quiet:
         announce(account, name, verbose=getattr(args, "verbose", False) is True)
     box = Box(name, host=args.host, account=account)
+    box.ensure_sandbox()
     if remember and args.name and not creates and args.name != remembered_name(args):
         # Best effort: a failed lookup leaves the folder as it was.
         with contextlib.suppress(Exception):

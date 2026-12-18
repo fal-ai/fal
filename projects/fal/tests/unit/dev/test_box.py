@@ -184,29 +184,34 @@ def test_ssh_proxy_on_windows_does_not_start_the_box(monkeypatch):
             [make_runner("r1")],
             1,
             True,
-            "demo  RUNNING  app: devbox-demo  1x GPU-H100  up ",
+            "demo  RUNNING  app: sandbox-demo  1x GPU-H100  up ",
         ),
-        ([make_runner("r1")], 0, True, "demo  STOPPING  app: devbox-demo"),
+        ([make_runner("r1")], 0, True, "demo  STOPPING  app: sandbox-demo"),
         (
             [make_runner("r1", RunnerState.DRAINING)],
             0,
             True,
-            "demo  STOPPING  app: devbox-demo",
+            "demo  STOPPING  app: sandbox-demo",
         ),
         (
             [make_runner("r1", RunnerState.PENDING)],
             1,
             True,
-            "demo  STARTING  app: devbox-demo  waiting for a runner (queued)",
+            "demo  STARTING  app: sandbox-demo  waiting for a runner (queued)",
         ),
         (
             [make_runner("r1", RunnerState.CRASH_BACKOFF)],
             1,
             True,
-            "demo  FAILED  app: devbox-demo  see why with: fal sandbox logs --all",
+            "demo  FAILED  app: sandbox-demo  see why with: fal sandbox logs --all",
         ),
-        ([], 0, True, "demo  STOPPED  app: devbox-demo  start it with: fal sandbox up"),
-        ([], 0, False, "demo  STOPPED  app: devbox-demo  not deployed"),
+        (
+            [],
+            0,
+            True,
+            "demo  STOPPED  app: sandbox-demo  start it with: fal sandbox up",
+        ),
+        ([], 0, False, "demo  STOPPED  app: sandbox-demo  not deployed"),
     ],
 )
 def test_status_line(runners, min_concurrency, deployed, expected):
@@ -228,7 +233,7 @@ def test_stop_scales_to_zero_and_stops_live_runners():
 
     assert box.stop()
     box.client.apps.scale.assert_called_once_with(
-        "devbox-demo", min_concurrency=0, machine_types=None
+        "sandbox-demo", min_concurrency=0, machine_types=None
     )
     box.client.runners.stop.assert_called_once_with("r1")
 
@@ -295,15 +300,15 @@ def test_deploy_stops_a_running_box_first_and_restarts_it(monkeypatch):
     box.save_work.assert_called_once()
     box.stop.assert_called_once()
     (ref,), kwargs = box.client.deploy.call_args
-    assert ref == (str(BOX_APP), "DevBox")
+    assert ref == (str(BOX_APP), "Sandbox")
     assert kwargs == {
-        "app_name": "devbox-demo",
+        "app_name": "sandbox-demo",
         "auth": "private",
         "annotations": config.box_annotations("me"),
         "reset_scale": True,
     }
     box.client.apps.scale.assert_called_once_with(
-        "devbox-demo", min_concurrency=1, machine_types=None
+        "sandbox-demo", min_concurrency=1, machine_types=None
     )
     assert "restarting on the new image" in message
 
@@ -324,7 +329,7 @@ def test_hold_until_marker_drops_setup_output():
 def test_ssh_config_entry():
     entry = ssh_config("demo", "/path to/fal", team="my-team")
 
-    assert "Host devbox-demo" in entry
+    assert "Host sandbox-demo" in entry
     assert (
         "ProxyCommand '/path to/fal' sandbox ssh-proxy --name demo --team my-team"
         in entry
@@ -400,7 +405,7 @@ def test_hold_reports_a_kept_longer_hold():
 def test_volume_name_fits_the_controller_limit():
     from fal.volumes import canonical_volume_name
 
-    assert config.volume_name("demo") == "devbox-demo"
+    assert config.volume_name("demo") == "sandbox-demo"
     long_a, long_b = "a" * 40, "a" * 39 + "b"
     for name in (long_a, long_b, "x" * 25, "ab-" + "c" * 37):
         volume = config.volume_name(name)
@@ -421,9 +426,9 @@ def test_deploy_mounts_the_box_volume(monkeypatch):
     message = box.deploy()
 
     box.client.volumes.create.assert_called_once()
-    assert box.client.volumes.create.call_args.args == ("devbox-demo",)
-    assert seen["volume"] == "devbox-demo"
-    assert "volume devbox-demo" in message
+    assert box.client.volumes.create.call_args.args == ("sandbox-demo",)
+    assert seen["volume"] == "sandbox-demo"
+    assert "volume sandbox-demo" in message
 
 
 def test_deploy_with_team_data_skips_the_volume():
@@ -447,7 +452,7 @@ def test_ensure_volume_reuses_an_existing_volume():
     box = make_box()
     box.client.volumes.create.side_effect = VolumeAlreadyExistsError("exists")
 
-    assert box.ensure_volume() == "devbox-demo"
+    assert box.ensure_volume() == "sandbox-demo"
 
 
 def test_ensure_volume_points_ineligible_teams_at_team_data():
@@ -625,7 +630,7 @@ def test_run_starts_each_attempt_with_an_empty_buffer(monkeypatch):
 
 def test_a_new_box_defaults_to_the_rtx_pro_6000_not_an_h100():
     box = make_box(deployed=False)
-    box.ensure_volume = MagicMock(return_value="devbox-demo")
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
     seen = {}
     box.client.deploy.side_effect = lambda *a, **k: seen.update(

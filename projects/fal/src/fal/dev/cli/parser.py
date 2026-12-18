@@ -85,7 +85,8 @@ NAME_RULES = (
     f"            it exists), else ${config.ENV_DEFAULT_NAME}, else your OS username\n"
     "            (lowercased, other characters become dashes, 40 characters at\n"
     "            most). Names use lowercase letters, digits and dashes; the app\n"
-    f"            is {config.APP_PREFIX}<name>.\n"
+    f"            is {config.APP_PREFIX}<name> ({config.LEGACY_APP_PREFIX}<name> for\n"
+    "            a sandbox made before the rename).\n"
     "  Team:     --team, else the team remembered for the sandbox, else your\n"
     "            personal account. `fal account set` never applies to a sandbox.\n"
     "            Under an API key the key's own account is used and --team is\n"
@@ -343,7 +344,7 @@ def _not_deployed(exc: Exception) -> DevError | None:
         return None
     found = re.search(r"'name': '([^']+)'", exc.details())
     app = found.group(1) if found else ""
-    name = app.removeprefix(config.APP_PREFIX) if app else None
+    name = config.box_name_of(app) if app else None
     flag = f" --name {name}" if name else ""
     return DevError(
         f"sandbox {name} is not deployed" if name else "this sandbox is not deployed",
@@ -821,7 +822,8 @@ def _add_box_commands(subparsers, parents) -> None:
         description=(
             "Open an interactive shell on a running sandbox (start it with `fal "
             "sandbox up`). "
-            "Put your shell setup in ~/.devboxrc on the sandbox; it survives restarts."
+            "Put your shell setup in ~/.sandboxrc on the sandbox; it survives "
+            "restarts (one made before the rename also reads ~/.devboxrc)."
         ),
     )
 
@@ -962,7 +964,8 @@ def _add_box_commands(subparsers, parents) -> None:
             "examples:\n"
             "  fal sandbox ssh-config               print the entry\n"
             "  fal sandbox ssh-config --install     add it to ~/.ssh/config, then: "
-            "ssh devbox-<name>\n"
+            "ssh sandbox-<name>\n"
+            "A sandbox made before the rename keeps the host devbox-<name>. "
             "--host (the fal API host, as for every fal command) is written into "
             "the entry's ProxyCommand, so ssh reaches the same environment. "
             "--install adds the entry between marker comments in ~/.ssh/config "

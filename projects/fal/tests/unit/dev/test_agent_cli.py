@@ -125,7 +125,7 @@ def test_a_team_box_woken_at_min_concurrency_0_gets_its_token(monkeypatch):
     monkeypatch.setattr(agent_module, "post_json", lambda *a: Response(statuses.pop(0)))
     monkeypatch.setattr(agent_module, "read_token", lambda box, runner: "tok")
     monkeypatch.setattr(agent_module, "_owner", lambda box: "me")
-    box = MagicMock(app="devbox-demo")
+    box = MagicMock(app="sandbox-demo")
     box.auth_headers.return_value = {}
 
     status, info = agent_module.AgentBox(box, "claude").call("state")

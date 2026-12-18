@@ -1,9 +1,9 @@
 # >>> devbox >>>
 [ -f "$WARNING_FILE" ] && cat "$WARNING_FILE"
-[ -f "$WORK_PENDING" ] && echo "devbox: $WORK is still being restored; cd $WORK once it appears"
+[ -f "$WORK_PENDING" ] && echo "sandbox: $WORK is still being restored; cd $WORK once it appears"
 if [ -n "$PS1" ]; then
-  printf '\e[2mrc file: ~/.devboxrc (%s/.devboxrc). /data is cold after a restart: copy weights you need fast to %s.\e[0m\n' "$DEVBOX_WORKSPACE" "$DEVBOX_WORK"
-  # Default prompt: box, GPU, path, git branch. Set before .devboxrc is sourced, so
+  printf '\e[2mrc file: ~/.sandboxrc (%s/.sandboxrc). /data is cold after a restart: copy weights you need fast to %s.\e[0m\n' "$DEVBOX_WORKSPACE" "$DEVBOX_WORK"
+  # Default prompt: box, GPU, path, git branch. Set before the rc files are sourced, so
   # a PS1 set there wins.
   __devbox_gpu() {
     local cache=/tmp/devbox-gpu-short
@@ -28,6 +28,8 @@ if [ -n "$PS1" ]; then
     eval "$(starship init bash)"
   fi
 fi
+# ~/.devboxrc is the old name, kept on boxes made before the rename.
 [ -f "$WORKSPACE/.devboxrc" ] && . "$WORKSPACE/.devboxrc"
+[ -f "$WORKSPACE/.sandboxrc" ] && . "$WORKSPACE/.sandboxrc"
 cd "$WORK" 2>/dev/null || true
 # <<< devbox <<<

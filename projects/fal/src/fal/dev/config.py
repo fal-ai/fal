@@ -9,10 +9,17 @@ import hashlib
 import re
 import shlex
 
-# Box apps are named `devbox-<name>` and keep their workspace in
-# /data/devboxes/<name>. /data is the box's own volume (also `devbox-<name>`);
-# with --team-data it is the team-shared /data instead.
-APP_PREFIX = "devbox-"
+# Box apps are named `sandbox-<name>` and keep their workspace in
+# /data/devboxes/<name>. /data is the box's own volume (also `sandbox-<name>`);
+# with --team-data it is the team-shared /data instead. Boxes made before the
+# rename keep their `devbox-<name>` app and volume: renaming either would orphan
+# the box or start it on an empty /data.
+APP_PREFIX = "sandbox-"
+LEGACY_APP_PREFIX = "devbox-"
+APP_PREFIXES = (APP_PREFIX, LEGACY_APP_PREFIX)
+# The persistent /work volume of a project sandbox, per app prefix. Not
+# "sandbox-work-": that is also the app of a sandbox named "work-<name>".
+WORK_VOLUME_PREFIXES = {APP_PREFIX: "sandboxwork-", LEGACY_APP_PREFIX: "devwrk-"}
 DEFAULT_GPU = "GPU-RTXPRO6000"
 DEFAULT_NUM_GPUS = 1
 
@@ -32,8 +39,11 @@ DEFAULT_IDLE_MINUTES = 60
 GPU_BUSY_PCT = 10
 
 # Team secret holding an ADMIN key, used only by the idle watchdog and /wake:
-# the key the runtime gives an app is not allowed to scale apps.
-ADMIN_KEY_SECRET = "DEVBOX_ADMIN_KEY"
+# the key the runtime gives an app is not allowed to scale apps. Teams that set
+# the old name keep working: the box reads it when the new one is not set.
+ADMIN_KEY_SECRET = "FAL_SANDBOX_ADMIN_KEY"
+LEGACY_ADMIN_KEY_SECRET = "DEVBOX_ADMIN_KEY"
+ADMIN_KEY_SECRETS = (ADMIN_KEY_SECRET, LEGACY_ADMIN_KEY_SECRET)
 
 # Settings read from the environment; fal.dev.envvars also reads their old
 # FAL_DEV_* names. The default sandbox name when --name is not given (else your
@@ -79,6 +89,8 @@ SSHD_CONFIG = "/tmp/devbox-ssh/sshd_config"
 # variables, because fal evaluates the app's module and class attributes on the
 # machine that runs the deploy.
 ENV_NAME = "DEVBOX_NAME"
+# The box's app name: `sandbox-<name>`, or `devbox-<name>` for an older box.
+ENV_APP = "DEVBOX_APP"
 ENV_MACHINE_TYPE = "DEVBOX_MACHINE_TYPE"
 ENV_NUM_GPUS = "DEVBOX_NUM_GPUS"
 ENV_IDLE_MINUTES = "DEVBOX_IDLE_MINUTES"
@@ -109,7 +121,9 @@ CLAUDE_CONFIG_SUBDIR = ".home/.claude"
 # tmux session running `claude remote-control` on a box deployed with --claude.
 CLAUDE_TMUX_SESSION = "claude"
 # Where its sessions start; the Claude app names the box after this folder.
-CLAUDE_WORKDIR = "/work/fal-devbox"
+# A box whose /work already has the old folder keeps it, with its sessions.
+CLAUDE_WORKDIR = "/work/fal-sandbox"
+LEGACY_CLAUDE_WORKDIR = "/work/fal-devbox"
 
 WORKSPACE_ROOT = "/data/devboxes"
 VOLUME_MOUNT = "/data"
@@ -134,15 +148,19 @@ HOLD_KEPT_EXIT = 3
 LOCAL_WORK = "/work"
 SNAPSHOT_FILE = "work.tar.zst"
 SAVE_INTERVAL_MINUTES = 15
-# Written by the box at start; `fal sandbox down` and `fal sandbox deploy` run it first.
+# Written by the box at start as `sandbox-save`, with `devbox-save` beside it.
+# `fal sandbox down` and `fal sandbox deploy` run it first, by the old name,
+# which boxes deployed before the rename also have.
+SAVE_COMMAND_NAME = "sandbox-save"
 SAVE_COMMAND = "/usr/local/bin/devbox-save"
-# Present until this runner owns the lease and has restored /work; `devbox-save`
+SAVE_COMMANDS = ("/usr/local/bin/sandbox-save", SAVE_COMMAND)
+# Present until this runner owns the lease and has restored /work; `sandbox-save`
 # exits SAVE_PENDING_EXIT meanwhile, so `fal sandbox down` saves on the runner that
 # still has /work.
 WORK_PENDING_FILE = "/tmp/devbox-work-pending"
 SAVE_PENDING_EXIT = 75
 # Present when the snapshot could not be restored; saves go to a copy beside it
-# so they cannot overwrite it, until `devbox-save --overwrite`.
+# so they cannot overwrite it, until `sandbox-save --overwrite`.
 SAVES_BLOCKED_FILE = "/tmp/devbox-saves-blocked"
 # Names the one runner that may write the snapshot. A runner that starts while
 # the previous one is still running (a quick restart, a replace-before-stop
@@ -178,25 +196,49 @@ NAME_MAX = 40
 NAME_PATTERN = re.compile(rf"^[a-z0-9][a-z0-9-]{{0,{NAME_MAX - 1}}}$")
 
 
-def app_name(name: str) -> str:
-    return f"{APP_PREFIX}{name}"
+# Lines the box writes for shells and the dashboard start with this; boxes
+# deployed before the rename write the old one.
+LOG_PREFIX = "sandbox: "
+LOG_PREFIXES = (LOG_PREFIX, "devbox: ")
 
 
-def volume_name(name: str) -> str:
-    """The box's volume: `devbox-<name>`, shortened with a hash past the limit."""
-    full = app_name(name)
+def app_name(name: str, prefix: str = APP_PREFIX) -> str:
+    return f"{prefix}{name}"
+
+
+def prefix_of(app: str) -> str:
+    """The prefix of box app `app`: the old one for a `devbox-` app."""
+    return LEGACY_APP_PREFIX if app.startswith(LEGACY_APP_PREFIX) else APP_PREFIX
+
+
+def box_name_of(app: str) -> str | None:
+    """The box name of app `app`; None for an app that is not a box."""
+    for prefix in APP_PREFIXES:
+        if app.startswith(prefix) and len(app) > len(prefix):
+            return app[len(prefix) :]
+    return None
+
+
+def volume_name(name: str, prefix: str = APP_PREFIX) -> str:
+    """The box's volume: `<prefix><name>`, shortened with a hash past the limit."""
+    full = app_name(name, prefix)
     if len(full) <= VOLUME_NAME_MAX:
         return full
     digest = hashlib.sha1(name.encode()).hexdigest()[:6]
-    keep = VOLUME_NAME_MAX - len(APP_PREFIX) - len(digest) - 1
-    return f"{APP_PREFIX}{name[:keep].rstrip('-')}-{digest}"
+    keep = VOLUME_NAME_MAX - len(prefix) - len(digest) - 1
+    return f"{prefix}{name[:keep].rstrip('-')}-{digest}"
+
+
+def work_volume_name(name: str, prefix: str = APP_PREFIX) -> str:
+    """The /work volume of a persistent project box with app prefix `prefix`."""
+    return volume_name(name, WORK_VOLUME_PREFIXES[prefix])
 
 
 def check_env_name(name: str, what: str) -> str:
     """`name` if the box can export it; else a ValueError saying why."""
     if not ENV_VAR_PATTERN.fullmatch(name):
         raise ValueError(f"{what} {name!r} is not a valid environment variable name")
-    if name == ADMIN_KEY_SECRET:
+    if name in ADMIN_KEY_SECRETS:
         raise ValueError(
             f"{name} is the idle watchdog's key and never reaches your code"
         )
@@ -208,5 +250,5 @@ def user_env_script(env: dict[str, str]) -> str:
     return "".join(
         f"export {name}={shlex.quote(value)}\n"
         for name, value in env.items()
-        if name != ADMIN_KEY_SECRET and ENV_VAR_PATTERN.fullmatch(name)
+        if name not in ADMIN_KEY_SECRETS and ENV_VAR_PATTERN.fullmatch(name)
     )

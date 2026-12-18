@@ -1,8 +1,9 @@
 """A persistent GPU dev box running as a fal serverless app.
 
-One app per developer (`devbox-<name>`), deployed and driven by `fal sandbox`. Its
-endpoints are only a wake-up call and the agent sign-in routes; the app
-exists so that `min_concurrency=1` keeps one GPU runner alive that you shell into.
+One app per developer (`sandbox-<name>`, or `devbox-<name>` for an older box),
+deployed and driven by `fal sandbox`. Its endpoints are only a wake-up call and
+the agent sign-in routes; the app exists so that `min_concurrency=1` keeps one
+GPU runner alive that you shell into.
 
 Everything under /data survives a restart: the box's own volume, or with
 --team-data the team-shared /data. The container's local disk is fresh on every
@@ -51,11 +52,11 @@ STARSHIP_TOML = os.environ.get(config.ENV_STARSHIP) or None
 SECRET_NAMES = [
     name
     for name in (os.environ.get(config.ENV_SECRETS) or "").split(",")
-    if name and name != config.ADMIN_KEY_SECRET
+    if name and name not in config.ADMIN_KEY_SECRETS
 ]
 USER_ENV = json.loads(os.environ.get(config.ENV_USER_ENV) or "{}")
 
-APP_NAME = config.app_name(BOX_NAME)
+APP_NAME = os.environ.get(config.ENV_APP) or config.app_name(BOX_NAME)
 WORKSPACE = Path(config.WORKSPACE_ROOT) / BOX_NAME
 LOCAL_WORK = Path(config.LOCAL_WORK)
 SNAPSHOT = WORKSPACE / config.SNAPSHOT_FILE
@@ -117,10 +118,13 @@ PROBE_FILES = {
     "config.py": Path(config.__file__).read_text(),
 }
 SCRIPTS = Path(__file__).with_name("scripts")
-SAVE_SCRIPT = (SCRIPTS / "devbox-save.sh").read_text()
+SAVE_SCRIPT = (SCRIPTS / "sandbox-save.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
 BASHRC_ENV_BLOCK = (SCRIPTS / "bashrc_env.sh").read_text()
 SSHD_TEMPLATE = (SCRIPTS / "sshd_config").read_text()
+# Your shell setup, in the workspace and linked from ~; older boxes have the old one.
+RC_FILE = ".sandboxrc"
+LEGACY_RC_FILE = ".devboxrc"
 
 
 def _fill(template: str, **values: object) -> str:
@@ -147,7 +151,7 @@ def _user_env() -> dict[str, str]:
     Only a speed bump: everything on the box runs as root and can read the app's
     environment from /proc, so the box is one trust domain.
     """
-    return {k: v for k, v in os.environ.items() if k != config.ADMIN_KEY_SECRET}
+    return {k: v for k, v in os.environ.items() if k not in config.ADMIN_KEY_SECRETS}
 
 
 def _prepare_user_env() -> None:
@@ -161,7 +165,8 @@ def _prepare_user_env() -> None:
     try:
         env = {k: os.environ[k] for k in SECRET_NAMES if k in os.environ}
         env.update(USER_ENV)
-        env.pop(config.ADMIN_KEY_SECRET, None)
+        for name in config.ADMIN_KEY_SECRETS:
+            env.pop(name, None)
         os.environ.update(env)
         _write_private(Path(config.USER_ENV_FILE), config.user_env_script(env))
         names = {
@@ -223,13 +228,15 @@ def _claude_server() -> None:
     # Its folder is under /work: anything written there before the restore would
     # be moved aside and never saved.
     WORK_READY.wait()
+    workdir = _claude_workdir()
+    CLAUDE_LOGIN.workdir = workdir
     session = config.CLAUDE_TMUX_SESSION
     # No pre-created session: after a restart it tries to reconnect the previous
     # runner's session, which the server side has already dropped, and fails.
     # Sessions are started from the Claude app instead.
     server = (
         f"{CLAUDE_LOGIN.env_prefix()} "
-        f"claude remote-control --name {shlex.quote(f'devbox {BOX_NAME}')} "
+        f"claude remote-control --name {shlex.quote(f'sandbox {BOX_NAME}')} "
         "--spawn same-dir --no-create-session-in-dir"
     )
     # The pane saves its own last screen when the server exits, to explain why.
@@ -287,7 +294,7 @@ def _claude_server() -> None:
                         else ""
                     )
                     print(
-                        f"[devbox] claude remote-control stopped:\n{log[-1500:]}",
+                        f"[sandbox] claude remote-control stopped:\n{log[-1500:]}",
                         flush=True,
                     )
                     # Only the server's own exit writes the log; a killed tmux
@@ -308,8 +315,8 @@ def _claude_server() -> None:
                         )
                         CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
                         CLAUDE_RESTART.clear()
-                Path(config.CLAUDE_WORKDIR).mkdir(parents=True, exist_ok=True)
-                agent_login.trust_folder(CLAUDE_CONFIG_DIR, config.CLAUDE_WORKDIR)
+                Path(workdir).mkdir(parents=True, exist_ok=True)
+                agent_login.trust_folder(CLAUDE_CONFIG_DIR, workdir)
                 subprocess.run(
                     [
                         "tmux",
@@ -318,7 +325,7 @@ def _claude_server() -> None:
                         "-s",
                         session,
                         "-c",
-                        config.CLAUDE_WORKDIR,
+                        workdir,
                         command,
                     ],
                     env=_user_env(),
@@ -328,7 +335,7 @@ def _claude_server() -> None:
                 restarted = False
                 CLAUDE_LOGIN.server_started = started
         except Exception as exc:  # never let the supervisor die silently
-            print(f"[devbox] claude supervisor error: {exc!r}", flush=True)
+            print(f"[sandbox] claude supervisor error: {exc!r}", flush=True)
         time.sleep(5)
 
 
@@ -337,10 +344,30 @@ def _admin_client() -> SyncServerlessClient | None:
 
     The key the runtime gives the app is not allowed to scale apps.
     """
-    admin_key = os.environ.get(config.ADMIN_KEY_SECRET)
+    admin_key = next(
+        (os.environ[n] for n in config.ADMIN_KEY_SECRETS if os.environ.get(n)), None
+    )
     if not admin_key:
         return None
     return SyncServerlessClient(api_key=admin_key)
+
+
+def _admin_key_name() -> str:
+    """The secret the watchdog's key came from: the new name, else the old one."""
+    return next(
+        (n for n in config.ADMIN_KEY_SECRETS if os.environ.get(n)),
+        config.ADMIN_KEY_SECRET,
+    )
+
+
+def _claude_workdir() -> str:
+    """Where Claude sessions start: the old folder on a box that already has it.
+
+    Claude Code keys its session history by folder, so moving it would hide them.
+    """
+    if Path(config.LEGACY_CLAUDE_WORKDIR).is_dir():
+        return config.LEGACY_CLAUDE_WORKDIR
+    return config.CLAUDE_WORKDIR
 
 
 def _scale_self(min_concurrency: int) -> str | None:
@@ -356,8 +383,8 @@ def _scale_self(min_concurrency: int) -> str | None:
 
 
 def _warn(message: str) -> None:
-    print(f"[devbox] {message}", flush=True)
-    line = f"devbox: {message}\n"
+    print(f"[sandbox] {message}", flush=True)
+    line = f"{config.LOG_PREFIX}{message}\n"
     # Repeated warnings (shutdown retries) are shown once.
     if line not in (WARNING_FILE.read_text() if WARNING_FILE.exists() else ""):
         with WARNING_FILE.open("a") as f:
@@ -369,7 +396,11 @@ def _clear_warning(prefix: str) -> None:
     if not WARNING_FILE.exists():
         return
     lines = WARNING_FILE.read_text().splitlines(keepends=True)
-    kept = [line for line in lines if not line.startswith(f"devbox: {prefix}")]
+    kept = [
+        line
+        for line in lines
+        if not any(line.startswith(p + prefix) for p in config.LOG_PREFIXES)
+    ]
     if kept != lines:
         WARNING_FILE.write_text("".join(kept))
 
@@ -387,14 +418,13 @@ def _check_admin_key() -> None:
         aliases = {app.alias for app in client.apps.list()}
     except Exception as exc:
         _warn(
-            f"{config.ADMIN_KEY_SECRET} is invalid or could not be checked ({exc}); "
+            f"{_admin_key_name()} is invalid or could not be checked ({exc}); "
             "idle shutdown may not work."
         )
         return
     if APP_NAME not in aliases:
         _warn(
-            f"{config.ADMIN_KEY_SECRET} belongs to another team, "
-            "so idle shutdown is off."
+            f"{_admin_key_name()} belongs to another team, " "so idle shutdown is off."
         )
 
 
@@ -402,7 +432,7 @@ def _scale_to_zero() -> bool:
     """Drop min_concurrency to 0; keep_alive then reaps this idle runner."""
     error = _scale_self(0)
     if error:
-        print(f"[devbox] idle, but could not stop itself: {error}", flush=True)
+        print(f"[sandbox] idle, but could not stop itself: {error}", flush=True)
     return error is None
 
 
@@ -455,7 +485,7 @@ def _idle_watchdog() -> None:
             if idle_for < IDLE_MINUTES * 60:
                 continue
             print(
-                f"[devbox] idle for {int(idle_for // 60)} min, shutting down",
+                f"[sandbox] idle for {int(idle_for // 60)} min, shutting down",
                 flush=True,
             )
             # Never stop with unsaved work: a failed save is retried like a failed
@@ -472,7 +502,7 @@ def _idle_watchdog() -> None:
                 # Count as idle again SHUTDOWN_RETRY_SECONDS from now.
                 last_active = now - IDLE_MINUTES * 60 + SHUTDOWN_RETRY_SECONDS
         except Exception as exc:  # never let the watchdog die silently
-            print(f"[devbox] watchdog error: {exc!r}", flush=True)
+            print(f"[sandbox] watchdog error: {exc!r}", flush=True)
 
 
 def _lease_owner() -> str:
@@ -500,7 +530,7 @@ def _claim_lease() -> None:
             lease = signals.read_lease(LEASE)
             if lease and lease[0] == _lease_owner() and lease[1] == "active":
                 break
-            print(f"[devbox] lost the race for {LEASE} ({lease}); waiting", flush=True)
+            print(f"[sandbox] lost the race for {LEASE} ({lease}); waiting", flush=True)
         if not announced:
             _warn(
                 f"waiting for the previous runner to save {LOCAL_WORK}; "
@@ -558,7 +588,7 @@ def _lease_heartbeat() -> None:
                     _write_lease("active")
                     continue
                 if lease is None:  # a read that failed on the shared volume
-                    print(f"[devbox] could not read {LEASE}; retrying", flush=True)
+                    print(f"[sandbox] could not read {LEASE}; retrying", flush=True)
                     continue
                 if lease[0] != _lease_owner():
                     _warn(
@@ -570,7 +600,7 @@ def _lease_heartbeat() -> None:
                     return
                 _write_lease("active")
         except OSError as exc:
-            print(f"[devbox] lease heartbeat failed: {exc}", flush=True)
+            print(f"[sandbox] lease heartbeat failed: {exc}", flush=True)
 
 
 def _release_lease() -> None:
@@ -581,12 +611,13 @@ def _release_lease() -> None:
             if lease and lease[0] == _lease_owner():
                 _write_lease("released")
     except OSError as exc:
-        print(f"[devbox] could not release {LEASE}: {exc}", flush=True)
+        print(f"[sandbox] could not release {LEASE}: {exc}", flush=True)
 
 
 def _install_save_script() -> None:
+    new, *old = config.SAVE_COMMANDS
     _install_script(
-        config.SAVE_COMMAND,
+        new,
         _fill(
             SAVE_SCRIPT,
             WORK=LOCAL_WORK,
@@ -601,6 +632,11 @@ def _install_save_script() -> None:
             SAVES_BLOCKED=SAVES_BLOCKED,
         ),
     )
+    # The old name stays: `fal sandbox down` calls it, and your habits may too.
+    for alias in old:
+        link = Path(alias)
+        link.unlink(missing_ok=True)
+        link.symlink_to(new)
 
 
 def _extract_snapshot(into: Path) -> str | None:
@@ -632,11 +668,11 @@ def _restore_work() -> None:
             error = _extract_snapshot(staging)
             if error is None:
                 print(
-                    f"[devbox] restored {LOCAL_WORK} in {time.time() - start:.0f}s",
+                    f"[sandbox] restored {LOCAL_WORK} in {time.time() - start:.0f}s",
                     flush=True,
                 )
                 break
-            print(f"[devbox] restore attempt {attempt} failed: {error}", flush=True)
+            print(f"[sandbox] restore attempt {attempt} failed: {error}", flush=True)
             if attempt < config.RESTORE_ATTEMPTS:
                 time.sleep(config.RESTORE_RETRY_SECONDS)
         if error is not None:
@@ -666,7 +702,7 @@ def _block_saves(reason: str) -> None:
     LOCAL_WORK.mkdir(parents=True, exist_ok=True)
     _warn(
         f"{reason}; it is kept and saves go beside it. Restore it by hand, then "
-        "run devbox-save --overwrite"
+        f"run {config.SAVE_COMMAND_NAME} --overwrite"
     )
 
 
@@ -677,7 +713,7 @@ def _bring_up_work() -> None:
             _claim_lease()
             break
         except Exception as exc:  # the shared volume can fail a write; try again
-            print(f"[devbox] could not take {LEASE}: {exc!r}", flush=True)
+            print(f"[sandbox] could not take {LEASE}: {exc!r}", flush=True)
             time.sleep(config.LEASE_HEARTBEAT_SECONDS)
     threading.Thread(target=_lease_heartbeat, daemon=True).start()
     try:
@@ -697,7 +733,7 @@ def _bring_up_work() -> None:
 
 
 def _save_work(final: bool = False) -> bool:
-    """Run `devbox-save`; True once /work is saved, unchanged, or not ours yet.
+    """Run `sandbox-save`; True once /work is saved, unchanged, or not ours yet.
 
     `final` is for a save the runner stops after: it must not pass over files
     that changed while being read."""
@@ -716,7 +752,7 @@ def _save_work(final: bool = False) -> bool:
     if result.returncode not in (0, config.SAVE_PENDING_EXIT):
         _warn(f"could not save {LOCAL_WORK}: {output[-300:]}")
         return False
-    print(f"[devbox] {output}", flush=True)
+    print(f"[sandbox] {output}", flush=True)
     return True
 
 
@@ -751,12 +787,16 @@ def _prepare_home() -> None:
             link.unlink(missing_ok=True)
             link.symlink_to(target)
 
-    # Easy to find: the real file lives with the box on /data.
-    (WORKSPACE / ".devboxrc").touch()
-    rc_link = home / ".devboxrc"
-    if rc_link.is_symlink() or not rc_link.exists():
-        rc_link.unlink(missing_ok=True)
-        rc_link.symlink_to(WORKSPACE / ".devboxrc")
+    # Easy to find: the real file lives with the box on /data. A box made before
+    # the rename keeps its ~/.devboxrc too; shells source both.
+    (WORKSPACE / RC_FILE).touch()
+    for rc in (RC_FILE, LEGACY_RC_FILE):
+        if not (WORKSPACE / rc).exists():
+            continue
+        rc_link = home / rc
+        if rc_link.is_symlink() or not rc_link.exists():
+            rc_link.unlink(missing_ok=True)
+            rc_link.symlink_to(WORKSPACE / rc)
 
     bashrc = home / ".bashrc"
     existing = bashrc.read_text() if bashrc.exists() else ""
@@ -768,7 +808,7 @@ def _prepare_home() -> None:
             WORK=LOCAL_WORK,
             CLAUDE_DIR=CLAUDE_CONFIG_DIR,
             USER_ENV_FILE=config.USER_ENV_FILE,
-            ADMIN_KEY=config.ADMIN_KEY_SECRET,
+            ADMIN_KEY=" ".join(config.ADMIN_KEY_SECRETS),
         )
         existing = f"{env_block}\n{existing}"
         bashrc.write_text(existing)
@@ -814,7 +854,7 @@ def _setup_starship(home: Path, toml: str) -> None:
 
 
 def _sshd_config(host_key: Path) -> str:
-    return ssh_setup.config_text(SSHD_TEMPLATE, host_key, config.ADMIN_KEY_SECRET)
+    return ssh_setup.config_text(SSHD_TEMPLATE, host_key, config.ADMIN_KEY_SECRETS)
 
 
 def _prepare_ssh() -> None:
@@ -836,7 +876,7 @@ def _prepare_tools() -> None:
     token.write_text(token_secrets.token_urlsafe(32))
 
 
-class DevBox(fal.App):
+class Sandbox(fal.App):
     image = ContainerImage.from_dockerfile(
         str(DOCKERFILE),
         build_args={"PYTHON_VERSION": PYTHON_VERSION, "FAL_SPEC": FAL_SPEC},
@@ -845,7 +885,7 @@ class DevBox(fal.App):
     num_gpus = int(os.environ.get(config.ENV_NUM_GPUS, config.DEFAULT_NUM_GPUS))
     # Opt in to the watchdog's key, set with --not-exposed-by-default so that only
     # apps listing it receive it, and to the secrets you listed (--secret).
-    secrets = [config.ADMIN_KEY_SECRET, *SECRET_NAMES]
+    secrets = [*config.ADMIN_KEY_SECRETS, *SECRET_NAMES]
     # The box's own volume replaces the team-shared /data.
     volumes = {config.VOLUME_MOUNT: fal.Volume(VOLUME)} if VOLUME else None
 
@@ -872,7 +912,7 @@ class DevBox(fal.App):
         if CLAUDE_ENABLED:
             threading.Thread(target=_claude_server, daemon=True).start()
         print(
-            f"[devbox] ready: workspace={WORKSPACE} "
+            f"[sandbox] ready: workspace={WORKSPACE} "
             f"storage={f'volume {VOLUME}' if VOLUME else 'team /data'} "
             f"idle_minutes={IDLE_MINUTES} "
             f"claude={CLAUDE_ENABLED}",

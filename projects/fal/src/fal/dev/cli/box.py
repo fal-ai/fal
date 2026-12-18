@@ -27,10 +27,10 @@ from fal.dev import copy as file_copy
 from fal.dev.box import (
     FINAL_STATES,
     install_ssh_config,
+    installed_ssh_alias,
     newest_first,
     newest_live,
     ssh_config,
-    work_volume_name,
 )
 from fal.dev.cli.common import (
     emit_json,
@@ -463,7 +463,10 @@ def _save_report(output: str | None) -> str:
     """'/work saved (4.0K)' from the save script's report."""
     import re
 
-    text = " ".join((output or "").split()).removeprefix("devbox-save:").strip()
+    text = " ".join((output or "").split())
+    for prefix in ("sandbox-save:", "devbox-save:"):
+        text = text.removeprefix(prefix)
+    text = text.strip()
     # Not a save to the snapshot: say exactly what happened.
     if "could not be restored" in text or text.startswith("nothing to save"):
         return f"{config.LOCAL_WORK}: {text}"
@@ -721,12 +724,12 @@ def _live_runner_count(box) -> int | None:
 def _destroy_summary(box, runners: int | None) -> list[str]:
     """The confirmation text: what goes, what stays, how to get a box back."""
     count = "its runners" if runners is None else f"{runners} runner(s)"
-    volume = config.volume_name(box.name)
+    volume = box.volume
     project = project_box.saved_project(box)
     if project:
         volumes = [volume]
         if project["persistent"]:
-            volumes.append(work_volume_name(box.name))
+            volumes.append(box.work_volume)
         return [
             f"Delete {box.app} of {box.account.runs_as} and {count}?",
             f"Unmounted files will be lost. Keeping {', '.join(volumes)}.",
@@ -763,7 +766,7 @@ def cmd_destroy(args):
             [("fal sandbox destroy --name <sandbox> --yes", "name the sandbox")],
         )
     box = get_box(args, remember=False, remember_team=False)
-    if not box.app.startswith(config.APP_PREFIX):
+    if config.box_name_of(box.app) is None:
         raise DevError(f"refusing to delete {box.app!r}: not a sandbox")
     if box.app_info() is None:
         raise DevError(
@@ -775,9 +778,10 @@ def cmd_destroy(args):
             ],
             code=EXIT_NO_BOX,
         )
+    box.ensure_sandbox()
     _confirm_destroy(box, args)
     project = project_box.saved_project(box)
-    work_volume = work_volume_name(box.name) if project.get("persistent") else None
+    work_volume = box.work_volume if project.get("persistent") else None
     killed, _ = box.destroy()
     with contextlib.suppress(OSError):
         state.forget_box(box.app, args.host)
@@ -791,7 +795,7 @@ def cmd_destroy(args):
                 "app": box.app,
                 "state": "deleted",
                 "runners_killed": len(killed),
-                "volume_kept": config.volume_name(box.name),
+                "volume_kept": box.volume,
                 **({"work_volume_kept": work_volume} if work_volume else {}),
             },
         )
@@ -801,7 +805,7 @@ def cmd_destroy(args):
     if work_volume:
         err.print(f"/work volume {work_volume} is kept.")
     err.print(
-        f"/data volume {config.volume_name(box.name)} is kept (no delete API yet); "
+        f"/data volume {box.volume} is kept (no delete API yet); "
         f"`fal sandbox up --name {box.name}` reattaches it.",
         markup=False,
         highlight=False,
@@ -1119,28 +1123,40 @@ def _proxy_fal() -> tuple[str, str | None]:
     return absolute, f"absolute path to this fal: {reason}"
 
 
-def _ssh_entry(name: str, args) -> str:
+def _ssh_entry(name: str, args, alias: str | None = None) -> str:
     command, note = _proxy_fal()
-    return ssh_config(name, command, args.host, args.team, note)
+    return ssh_config(name, command, args.host, args.team, note, alias)
+
+
+def _ssh_alias(args, name: str, path: Path) -> str:
+    """The ssh host for box `name`: its app name, `devbox-<name>` for an older box.
+
+    Offline, the host of an entry already installed, so a reinstall keeps it.
+    """
+    try:
+        return get_box(args, quiet=True, remember=False, remember_team=False).app
+    except Exception:
+        return installed_ssh_alias(path, name) or config.app_name(name)
 
 
 def cmd_ssh_config(args):
     name = resolve_name(args)
-    entry = _ssh_entry(name, args)
+    path = Path.home() / ".ssh" / "config"
+    alias = _ssh_alias(args, name, path)
+    entry = _ssh_entry(name, args, alias)
     if not getattr(args, "install", False):
         print(entry)
         return
-    path = Path.home() / ".ssh" / "config"
     action, backup = install_ssh_config(path, name, entry)
     where = "~/.ssh/config"
     err = err_console(args)
     if action == "unchanged":
-        err.print(f"{where} already has {config.app_name(name)}", markup=False)
+        err.print(f"{where} already has {alias}", markup=False)
     else:
         verb = "added to" if action == "added" else "updated in"
         kept = f" (previous file kept as {backup})" if backup else ""
-        err.print(f"{config.app_name(name)} {verb} {where}{kept}", markup=False)
-    err.print(f"connect with: ssh {config.app_name(name)}", markup=False)
+        err.print(f"{alias} {verb} {where}{kept}", markup=False)
+    err.print(f"connect with: ssh {alias}", markup=False)
 
 
 def _run_scp(argv: list[str]) -> int:
@@ -1202,7 +1218,8 @@ def cmd_cp(args):
 def cmd_ssh_proxy(args):
     _cleanup_on_hangup()
     # Editors show stderr on every connect, so the account is not announced.
-    # No name lookup here: editors start the proxy on every connect.
+    # Editors start the proxy on every connect: one app lookup (which of the
+    # old or new name), with its own retries, and the stamp check is remembered.
     try:
         box = get_box(args, quiet=True, remember=False)
         warn_if_foreign(box, args)

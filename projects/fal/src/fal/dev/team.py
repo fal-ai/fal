@@ -126,13 +126,11 @@ def announce(
 def production_apps(client: SyncServerlessClient) -> list[str]:
     """The team's apps that are not dev boxes.
 
-    Dev boxes are recognised by their devbox- name prefix, so a production app
-    named that way is not counted.
+    Sandboxes are recognised by their sandbox- or devbox- name prefix, so a
+    production app named that way is not counted.
     """
     return sorted(
-        app.alias
-        for app in client.apps.list()
-        if not app.alias.startswith(config.APP_PREFIX)
+        app.alias for app in client.apps.list() if config.box_name_of(app.alias) is None
     )
 
 

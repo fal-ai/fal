@@ -48,7 +48,7 @@ def test_status_reads_the_server_sandbox_tag(monkeypatch, fields, expected):
     assert box.is_sandbox() is expected
     assert request.call_args.kwargs["params"] == {
         "entity_type": "app",
-        "entity_id": "devbox-demo",
+        "entity_id": "sandbox-demo",
     }
     assert request.call_args.args[0].endswith("/tags/assignments/")
 
@@ -69,7 +69,7 @@ def test_project_lifecycle(monkeypatch, tmp_path, capsys):
     box = make_box(deployed=False)
     monkeypatch.setattr(cli, "get_box", lambda *a, **kw: box)
     box.account = type(box.account)("me", True)
-    box.ensure_volume = MagicMock(return_value="devbox-demo")
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.start = MagicMock(return_value=make_runner("cpu", machine="M"))
     box.stop = MagicMock(return_value=True)
     deploy = MagicMock()
@@ -81,7 +81,7 @@ def test_project_lifecycle(monkeypatch, tmp_path, capsys):
     assert result["runner_id"] == "cpu"
     assert result["mode"] == "workspace"
     prepared = deploy.call_args.args[0]
-    assert prepared.loaded.app_name == "devbox-demo"
+    assert prepared.loaded.app_name == "sandbox-demo"
     assert prepared.loaded.app_auth == "private"
     assert prepared.loaded.function.options.environment["image"]["use_isolate"] is False
     assert not box.client.deploy.called
@@ -103,7 +103,7 @@ def test_served_project_idle_timeout_uses_platform_request_idle(monkeypatch, tmp
         '[sandbox]\napp = "api"\nserve = true\nidle_timeout = 45\n'
     )
     box = make_box(deployed=False)
-    box.ensure_volume = MagicMock(return_value="devbox-demo")
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.start = MagicMock(return_value=make_runner("cpu", machine="M"))
     box.stop = MagicMock(return_value=True)
     monkeypatch.setattr(cli, "get_box", lambda *a, **kw: box)
@@ -123,7 +123,7 @@ def test_live_idle_redeploy_waits_for_replacement(monkeypatch, tmp_path):
         '[sandbox]\napp = "api"\nserve = true\nidle_timeout = 5\n'
     )
     box = make_box([make_runner("cpu", machine="M")], min_concurrency=0)
-    box.ensure_volume = MagicMock(return_value="devbox-demo")
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
     box.start = MagicMock(return_value=make_runner("new", machine="M"))
     monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
@@ -194,7 +194,7 @@ def test_project_box_isolated_storage_and_secrets(tmp_path, monkeypatch, persist
         f'[sandbox]\napp = "api"\npersistent = {str(persistent).lower()}\n'
     )
     box = make_box(deployed=False)
-    box.ensure_volume = MagicMock(side_effect=["devbox-demo", "work-demo"])
+    box.ensure_volume = MagicMock(side_effect=["sandbox-demo", "work-demo"])
     box.stop = MagicMock(return_value=True)
     deploy = MagicMock()
     monkeypatch.setattr(project_box, "execute_prepared_deployment", deploy)
@@ -202,7 +202,7 @@ def test_project_box_isolated_storage_and_secrets(tmp_path, monkeypatch, persist
     project_box.deploy_project(box, project_box.selection(args), args)
     host = deploy.call_args.args[0].loaded.function.options.host
     assert host["secrets"] == []
-    assert host["volumes"]["/data"].name == "devbox-demo"
+    assert host["volumes"]["/data"].name == "sandbox-demo"
     assert ("/work" in host["volumes"]) == persistent
     if persistent:
         assert host["volumes"]["/work"].name == "work-demo"
@@ -301,7 +301,7 @@ def test_up_remembers_choice_in_multi_app_folder(tmp_path, monkeypatch):
     with (tmp_path / "pyproject.toml").open("a") as config:
         config.write("\n[tool.fal.apps.other]\nref = 'other.py::App'\n")
     box = make_box(deployed=False)
-    box.ensure_volume = MagicMock(return_value="devbox-demo")
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
     monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
     args = parse_args(["sandbox", "deploy", "--app", "api", "--name", "demo"])
@@ -343,5 +343,5 @@ def test_destroy_project_mentions_both_volumes():
         box.app, box.host, project={"team": box.account.team, "persistent": True}
     )
     summary = " ".join(cli._destroy_summary(box, 1))
-    assert "devbox-demo" in summary and "devwrk-demo" in summary
+    assert "sandbox-demo" in summary and "sandboxwork-demo" in summary
     assert "snapshot" not in summary

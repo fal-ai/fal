@@ -120,9 +120,29 @@ def test_suggested_name_is_a_valid_box_name():
     assert config.NAME_PATTERN.fullmatch(guard.suggested_name("x" * 60, "dev"))
 
 
+def _legacy(box):
+    """The box as an older `devbox-` app, deployed before owners were stamped."""
+    box.app = "devbox-demo"
+    box.client.apps.list.return_value[0].alias = "devbox-demo"
+    return box
+
+
 @pytest.mark.parametrize("stored", [None, "", "me"])
 def test_owner_check_passes_for_new_legacy_or_own_boxes(stored):
-    guard.check_owner(_box(stored), take_over=False)
+    guard.check_owner(_legacy(_box(stored)), take_over=False)
+
+
+def test_owner_check_passes_for_a_new_box_with_no_app_yet():
+    box = _box(None)
+    box.client.apps.list.return_value = []
+    guard.check_owner(box, take_over=False)
+
+
+@pytest.mark.parametrize("stored", [None, ""])
+def test_owner_check_refuses_an_unstamped_sandbox_app(stored):
+    # `sandbox-` is a prefix a team may use for an app of its own.
+    with pytest.raises(DevError, match="`fal sandbox` did not deploy"):
+        guard.check_owner(_box(stored), take_over=True)
 
 
 def test_owner_check_refuses_a_teammates_box_and_suggests_a_name():
@@ -267,7 +287,7 @@ def test_deploy_checks_limits_before_creating_anything(monkeypatch):
 
 def test_deploy_checks_the_current_machine_when_none_is_given(monkeypatch):
     monkeypatch.setenv(config.ENV_ALLOWED_MACHINES, "GPU-A100")
-    box = _box(None)  # the existing app is on GPU-H100
+    box = _legacy(_box(None))  # the existing app is on GPU-H100
     with pytest.raises(DevError, match="GPU-H100 is not allowed"):
         box.deploy()
 
@@ -291,7 +311,7 @@ def test_stored_owner_reads_the_annotation(monkeypatch):
 
     assert Box.stored_owner(box) == "alex"
     assert seen["app_user_id"] == "my-team"
-    assert seen["app_alias_or_id"] == "devbox-demo"
+    assert seen["app_alias_or_id"] == "sandbox-demo"
 
 
 def test_stored_owner_is_none_without_annotations_or_app(monkeypatch):

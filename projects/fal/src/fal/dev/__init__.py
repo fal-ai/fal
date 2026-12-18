@@ -13,9 +13,9 @@ Layout:
 
 The package is self-contained and only imported when `fal sandbox` runs, so it can
 move to a separate plugin package without code changes. Optional heavy
-dependencies belong behind the `fal[devbox]` extra.
+dependencies belong behind a `fal[sandbox]` extra (none exists yet).
 
 A box is one trust domain: everything on it runs as root, including the idle
-watchdog that holds the team's DEVBOX_ADMIN_KEY, so code you run there (your
+watchdog that holds the team's FAL_SANDBOX_ADMIN_KEY, so code you run there (your
 model, Claude) can read that key.
 """

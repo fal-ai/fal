@@ -84,6 +84,7 @@ def check_owner(box: Box, *, take_over: bool) -> None:
             raise
         box._say(f"warning: could not read who owns {box.app} ({exc}); taking over")
         return
+    box.check_is_sandbox(theirs)
     if not theirs:
         return  # a new box, or one deployed before owners were stamped
     mine = box.owner_identity()

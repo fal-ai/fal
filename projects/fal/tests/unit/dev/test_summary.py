@@ -39,7 +39,7 @@ def test_status_line_for_a_running_box():
     )
     line = summary.status_line(snap, FakeDashBox(), now=NOW).plain
     assert line.startswith(
-        "demo  RUNNING  app: devbox-demo  1x NVIDIA H100 80GB HBM3  up 1h 00m"
+        "demo  RUNNING  app: sandbox-demo  1x NVIDIA H100 80GB HBM3  up 1h 00m"
     )
     assert "$3.15 ($2.00/h)" in line
     assert "idle stop in 38m" in line
@@ -55,11 +55,11 @@ def test_a_cpu_box_shows_its_machine_type_without_a_gpu_count():
     snap = _snapshot(_probe(gpus=[], gpu_error=None))
     on(snap, "M")
     line = summary.status_line(snap, FakeDashBox(), now=NOW).plain
-    assert line.startswith("demo  RUNNING  app: devbox-demo  M  up ")
+    assert line.startswith("demo  RUNNING  app: sandbox-demo  M  up ")
     snap.probe = None
     on(snap, "GPU-H100")
     assert summary.status_line(snap, FakeDashBox(), now=NOW).plain.startswith(
-        "demo  RUNNING  app: devbox-demo  1x GPU-H100  up "
+        "demo  RUNNING  app: sandbox-demo  1x GPU-H100  up "
     )
     # The platform only knows upper-case machine types.
     assert (
@@ -77,7 +77,7 @@ def test_ready_card_says_how_to_connect_and_stop():
     for command in (
         "fal sandbox shell",
         "fal sandbox dash",
-        "ssh devbox-demo",
+        "ssh sandbox-demo",
         "fal sandbox down",
     ):
         assert command in text

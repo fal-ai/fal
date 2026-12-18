@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 
+from fal.dev import config
+
 STATE_DIR = Path.home() / ".fal" / "dev"
 
 
@@ -61,8 +63,24 @@ def update(project_dir: Path, host: str | None, **values) -> None:
     )
 
 
+def _apps(app: str) -> list[str]:
+    """`app` and its twin under the other prefix (`devbox-x` and `sandbox-x`)."""
+    name = config.box_name_of(app)
+    if name is None:
+        return [app]
+    return [app, *(config.app_name(name, p) for p in config.APP_PREFIXES)]
+
+
 def load_box(app: str, host: str | None) -> dict:
-    return _load(_path("boxes", app, host))
+    """What is remembered about box app `app`, over what its twin has.
+
+    The team is remembered before the box's app is known, under the new name,
+    while a box made before the rename keeps the rest under `devbox-<name>`.
+    """
+    merged: dict = {}
+    for subject in reversed(dict.fromkeys(_apps(app))):
+        merged.update(_load(_path("boxes", subject, host)))
+    return merged
 
 
 def update_box(app: str, host: str | None, **values) -> None:
@@ -71,8 +89,9 @@ def update_box(app: str, host: str | None, **values) -> None:
 
 
 def forget_box(app: str, host: str | None) -> None:
-    """Drop everything remembered about box app `app`."""
-    _path("boxes", app, host).unlink(missing_ok=True)
+    """Drop everything remembered about box app `app` and its twin."""
+    for subject in _apps(app):
+        _path("boxes", subject, host).unlink(missing_ok=True)
 
 
 def forget_name(project_dir: Path, name: str, host: str | None) -> None:

@@ -243,7 +243,7 @@ def test_team_boxes_refuse_a_session_method_at_the_endpoint(monkeypatch, tmp_pat
         request = MagicMock()
         request.headers = {"X-Fal-Authorization-Method": method}
         return asyncio.run(
-            module["DevBox"].agent(MagicMock(), "claude", "state", request)
+            module["Sandbox"].agent(MagicMock(), "claude", "state", request)
         ).status_code
 
     assert call("workos=user_123") == 403
@@ -351,7 +351,7 @@ def test_the_api_key_403_points_to_the_cli(monkeypatch):
     request.headers = {"X-Fal-Authorization-Method": "workos=user_1"}
 
     response = asyncio.run(
-        module["DevBox"].agent(MagicMock(), "claude", "state", request)
+        module["Sandbox"].agent(MagicMock(), "claude", "state", request)
     )
 
     assert "API key" in json.loads(response.body)["error"]

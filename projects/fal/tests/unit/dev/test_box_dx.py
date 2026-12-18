@@ -205,7 +205,7 @@ def test_hold_help_has_examples_the_cap_and_what_a_stop_does():
 
 class _DownBox:
     name = "demo"
-    app = "devbox-demo"
+    app = "sandbox-demo"
 
     def __init__(self, saved):
         self.saved = saved
@@ -276,12 +276,13 @@ def test_down_interrupted_exits_130(monkeypatch):
 def test_destroy_confirmation_lists_delete_keep_and_recreate():
     box = SimpleNamespace(
         name="demo",
-        app="devbox-demo",
+        app="sandbox-demo",
+        volume="sandbox-demo",
         account=SimpleNamespace(runs_as="troy"),
     )
     lines = "\n".join(cli._destroy_summary(box, 1))
-    assert "will delete: the app devbox-demo and 1 runner(s)" in lines
-    assert "will keep:" in lines and "devbox-demo" in lines
+    assert "will delete: the app sandbox-demo and 1 runner(s)" in lines
+    assert "will keep:" in lines and "sandbox-demo" in lines
     assert "snapshot" in lines and "cannot be deleted yet" in lines
     assert "recreate with: fal sandbox up --name demo" in lines
 
@@ -303,12 +304,12 @@ def test_ready_card_reports_total_and_runner_time():
 
 
 def test_up_remembers_and_shows_the_last_start(monkeypatch):
-    box = SimpleNamespace(app="devbox-demo")
+    box = SimpleNamespace(app="sandbox-demo")
     args = SimpleNamespace(host=None)
     assert cli._last_start_seconds(box, args) is None
     cli._record_use(box, args, 97.4)
     assert cli._last_start_seconds(box, args) == 97
-    assert state.load_box("devbox-demo", None)["last_used_at"] <= time.time()
+    assert state.load_box("sandbox-demo", None)["last_used_at"] <= time.time()
 
 
 def test_a_step_note_replaces_the_typical_time():
@@ -618,7 +619,7 @@ def test_a_stopped_box_says_so_for_exec_and_shell():
 
 def test_ssh_config_is_compact_and_starts_with_the_host_line():
     entry = ssh_config("demo", "fal")
-    assert entry.startswith("Host devbox-demo")
+    assert entry.startswith("Host sandbox-demo")
     assert sum(line.strip().startswith("#") for line in entry.splitlines()) == 3
     assert max(len(line) for line in entry.splitlines()) <= 100
     assert "—" not in entry
@@ -655,7 +656,7 @@ def test_proxy_command_uses_bare_fal_only_for_the_same_install(monkeypatch, tmp_
 def test_install_refuses_a_half_block_and_leaves_the_file_alone(tmp_path):
     path = tmp_path / "config"
     original = (
-        "# >>> fal dev demo >>>\nHost devbox-demo\n\nHost important\n    User me\n"
+        "# >>> fal dev demo >>>\nHost sandbox-demo\n\nHost important\n    User me\n"
     )
     path.write_text(original)
 
@@ -668,7 +669,7 @@ def test_install_adds_replaces_and_is_idempotent(tmp_path):
     path = tmp_path / ".ssh" / "config"
     first = ssh_config("demo", "fal")
     assert install_ssh_config(path, "demo", first) == ("added", None)
-    assert path.read_text().startswith("# >>> fal dev demo >>>\nHost devbox-demo")
+    assert path.read_text().startswith("# >>> fal dev demo >>>\nHost sandbox-demo")
     assert install_ssh_config(path, "demo", first) == ("unchanged", None)
 
     path.write_text("Host other\n    User me\n\n" + path.read_text())
@@ -693,10 +694,13 @@ def test_install_appends_to_a_file_without_a_trailing_newline(tmp_path):
 def test_install_flag_parses_and_cmd_installs(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(cli, "_proxy_fal", lambda: ("fal", None))
+    monkeypatch.setattr(
+        cli, "get_box", lambda *a, **k: SimpleNamespace(app="sandbox-demo")
+    )
     console, out = _console()
     args = parse_args(["sandbox", "ssh-config", "--install", "--name", "demo"])
     args.console = console
     cli.cmd_ssh_config(args)
     assert "# >>> fal dev demo >>>" in (tmp_path / ".ssh" / "config").read_text()
-    assert "connect with: ssh devbox-demo" in out.getvalue()
+    assert "connect with: ssh sandbox-demo" in out.getvalue()
     json.dumps({})

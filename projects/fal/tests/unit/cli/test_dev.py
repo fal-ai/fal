@@ -337,6 +337,9 @@ def test_dev_logs_all_reads_the_runner_that_is_still_around(monkeypatch, fake_bo
 
 
 def test_dev_ssh_config_proxy_keeps_the_host_and_team(monkeypatch, capsys):
+    monkeypatch.setattr(
+        box_commands, "get_box", lambda *a, **k: MagicMock(app="sandbox-k")
+    )
     args = parse_args(
         ["sandbox", "ssh-config", "--name", "k", "--host", "api.test", "--team", "t"]
     )
@@ -486,6 +489,7 @@ def test_dev_list_status_and_destroy_parse(monkeypatch):
 def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
     box = MagicMock(app=app, host=None)
     box.name = app.removeprefix("devbox-")
+    box.volume = app
     box.app_info.return_value = MagicMock() if exists else None
     box.destroy.return_value = (["r1", "r2"], True)
 
@@ -616,7 +620,7 @@ def test_box_destroy_refuses_non_devbox_apps_and_keeps_the_volume(monkeypatch):
     )
 
     assert box.destroy() == (["r"], True)
-    assert calls[0][0] == "devbox-demo"
+    assert calls[0][0] == "sandbox-demo"
     box.app = "dev-other"
     with pytest.raises(DevError, match="not a sandbox"):
         box.destroy()

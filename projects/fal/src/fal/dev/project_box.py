@@ -22,7 +22,9 @@ def saved_project(box) -> dict:
     name = getattr(box, "name", None)
     if not isinstance(name, str):
         return {}
-    record = state.load_box(config.app_name(name), getattr(box, "host", None))
+    record = state.load_box(
+        getattr(box, "app", None) or config.app_name(name), getattr(box, "host", None)
+    )
     data = record.get("project")
     if isinstance(data, dict) and data.get("team") == box.account.team:
         return data
@@ -146,6 +148,7 @@ def deploy_project(box, project: Project, args) -> None:
     from fal.dev.box import merge_user_env
     from fal.dev.deployment import prepare_box
 
+    box.check_no_older_volume()
     check_owner(box, take_over=args.take_over)
     existing = box.app_info()
     if existing and not saved_project(box):
@@ -289,7 +292,7 @@ import sys
 if os.geteuid() != 0 or not Path("/usr/sbin/sshd").is_file():
     sys.exit("Project SSH requires root, openssh-server and ssh-keygen.")
 key = Path("/data/.devbox/host_ed25519")
-prepare(key, Path(sys.argv[1]), config_text(sys.argv[2], key, sys.argv[3]))
+prepare(key, Path(sys.argv[1]), config_text(sys.argv[2], key, sys.argv[3].split(",")))
 """
     command = [
         "python3",
@@ -297,7 +300,7 @@ prepare(key, Path(sys.argv[1]), config_text(sys.argv[2], key, sys.argv[3]))
         source,
         config.SSHD_CONFIG,
         template,
-        config.ADMIN_KEY_SECRET,
+        ",".join(config.ADMIN_KEY_SECRETS),
     ]
     code, output = box.run(runner_id, runtime_command(project, command))
     if code:

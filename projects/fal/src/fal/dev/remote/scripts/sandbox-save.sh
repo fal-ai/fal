@@ -12,7 +12,7 @@ flock 9
 stamp=$STAMP
 me=$(hostname)
 if [ -f $WORK_PENDING ]; then
-    echo "devbox-save: $WORK is not restored on this runner yet; nothing to save"
+    echo "sandbox-save: $WORK is not restored on this runner yet; nothing to save"
     exit $PENDING_EXIT
 fi
 dest=$SNAPSHOT
@@ -21,7 +21,7 @@ if [ -f $SAVES_BLOCKED ] && [ "${1:-}" != --overwrite ]; then
 fi
 if [ "${1:-}" != --force ] && [ "${1:-}" != --overwrite ] && [ -f "$stamp" ] \
         && [ -z "$(find $WORK \( -newer "$stamp" -o -cnewer "$stamp" \) -print -quit)" ]; then
-    echo "devbox-save: no changes since the last save"
+    echo "sandbox-save: no changes since the last save"
     exit 0
 fi
 start=$(date +%s)
@@ -43,7 +43,7 @@ if [ $rc -eq 1 ] && [ "${1:-}" = --final ]; then
     pack || rc=$?
     if [ $rc -eq 1 ]; then
         rm -f "$tmp"
-        echo "devbox-save: files in $WORK kept changing while they were saved" >&2
+        echo "sandbox-save: files in $WORK kept changing while they were saved" >&2
         exit 1
     fi
 fi
@@ -65,14 +65,14 @@ if [ -z "$owner" ]; then
     # One fixed name, so a lease that stays unreadable does not pile up copies.
     kept=$SNAPSHOT.unverified-$me
     mv -f "$tmp" "$kept"
-    echo "devbox-save: could not read $LEASE to confirm this runner owns $WORK;" \
+    echo "sandbox-save: could not read $LEASE to confirm this runner owns $WORK;" \
         "this copy was kept at $kept" >&2
     exit 1
 fi
 if [ "$owner" != "$me" ]; then
     kept=$SNAPSHOT.orphan-$me
     mv -f "$tmp" "$kept"
-    echo "devbox-save: runner ${owner:-unknown} owns $WORK, not this one;" \
+    echo "sandbox-save: runner ${owner:-unknown} owns $WORK, not this one;" \
         "this copy was kept at $kept" >&2
     exit 1
 fi
@@ -80,9 +80,9 @@ mv -f "$tmp" "$dest"
 mv -f "$stamp.next" "$stamp"
 size=$(du -h "$dest" | cut -f1)
 if [ "$dest" != $SNAPSHOT ]; then
-    echo "devbox-save: saved $WORK ($size) to $dest; $SNAPSHOT could not be" \
-        "restored, so it is kept. Run devbox-save --overwrite to replace it"
+    echo "sandbox-save: saved $WORK ($size) to $dest; $SNAPSHOT could not be" \
+        "restored, so it is kept. Run sandbox-save --overwrite to replace it"
     exit 0
 fi
 rm -f $SAVES_BLOCKED
-echo "devbox-save: saved $WORK ($size) in $(( $(date +%s) - start ))s"
+echo "sandbox-save: saved $WORK ($size) in $(( $(date +%s) - start ))s"

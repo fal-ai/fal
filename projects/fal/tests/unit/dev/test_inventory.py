@@ -40,7 +40,7 @@ def test_lists_only_devbox_apps_sorted():
 
 def test_served_idle_runner_is_running_in_list_and_status(monkeypatch):
     runner = make_runner("r1")
-    app = _app("devbox-demo", min_concurrency=0, active_runners=1)
+    app = _app("sandbox-demo", min_concurrency=0, active_runners=1)
     monkeypatch.setattr(
         "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
     )
@@ -81,7 +81,7 @@ def test_volume_name_follows_the_box_name():
 
     (row,) = inventory.list_boxes(client, ACCOUNT, None)
 
-    assert row.volume == config.volume_name(long)
+    assert row.volume == config.volume_name(long, config.LEGACY_APP_PREFIX)
     assert len(row.volume) <= config.VOLUME_NAME_MAX
 
 

@@ -323,7 +323,7 @@ def test_a_wrong_team_exits_4_and_names_the_teams_to_try(monkeypatch):
     monkeypatch.setattr(team, "accounts", lambda: listed)
 
     with pytest.raises(DevError, match="no team named 'gone'") as caught:
-        team.resolve_account("gone", "devbox-demo", None)
+        team.resolve_account("gone", "sandbox-demo", None)
     assert caught.value.code == 4
     assert caught.value.title == "wrong team"
     assert [cmd for cmd, _ in caught.value.fixes] == ["--team me", "--team red"]
@@ -482,7 +482,9 @@ def test_a_failure_without_json_prints_nothing_on_stdout(capsys):
 
 class _Box:
     name = "demo"
-    app = "devbox-demo"
+    app = "sandbox-demo"
+    volume = "sandbox-demo"
+    work_volume = "sandboxwork-demo"
     account = Account("troy", True)
     progress = None
     start_cancelled = None
@@ -502,6 +504,15 @@ class _Box:
 
     def clear_hold(self):
         return True
+
+    def stored_owner(self):
+        return "troy"
+
+    def check_is_sandbox(self, owner):
+        return None
+
+    def ensure_sandbox(self):
+        return None
 
 
 def _run(monkeypatch, command, box, *argv):
@@ -730,9 +741,9 @@ def test_destroy_json_prints_one_result_object(monkeypatch):
     data = json.loads(out.getvalue())
     assert data == {
         "name": "demo",
-        "app": "devbox-demo",
+        "app": "sandbox-demo",
         "state": "deleted",
         "runners_killed": 2,
-        "volume_kept": "devbox-demo",
+        "volume_kept": "sandbox-demo",
     }
     assert errors.getvalue() == ""
