@@ -890,6 +890,7 @@ class Box:
             config.ENV_CLAUDE: "1" if claude else "",
             # Account.team is also set for a personal account; unknown stays team-safe.
             config.ENV_TEAM_BOX: "" if self.account.personal else "1",
+            config.ENV_ACCOUNT: self.account.team or "",
             config.ENV_DOCKERFILE: str(Path(dockerfile).resolve())
             if dockerfile
             else "",
@@ -1359,6 +1360,14 @@ class Box:
             raise DevError(
                 "Enable ssh = true in [features] and run fal sandbox update."
             )
+        # Checked before waking: without local state a project sandbox looks classic,
+        # and its SSH opt-in and setup would be skipped on a runner left billing.
+        if not project and self.stored_kind() == config.KIND_PROJECT:
+            raise DevError(
+                f"{self.name} is a project sandbox created on another machine, and "
+                "ssh needs its project state. Connect from that machine, or create "
+                "a new sandbox from this folder with --name."
+            )
 
         # Editors give up on a failed connect, so ride out brief fal API errors.
         for attempt in range(3):
@@ -1379,6 +1388,10 @@ class Box:
                 "min)"
             )
             runner_id = self.start(timeout).runner_id
+        if not project:
+            # A runner is ready before /work is restored, and editors open several
+            # connections at once; a copy in now would be renamed away.
+            self.wait_work_restored(runner_id, timeout)
         sshd_log = posixpath.join(posixpath.dirname(config.SSHD_CONFIG), "sshd.log")
         # Authorize this laptop's keys on every connect: nothing else installs them,
         # and the file lives on /data, so duplicates are skipped.

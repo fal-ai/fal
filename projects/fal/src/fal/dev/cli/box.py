@@ -109,7 +109,10 @@ def cmd_update(args):
         else:
             print(message)
         return
-    if project_box.saved_project(box):
+    # The live kind too: with no local state a project sandbox would be replaced.
+    if project_box.saved_project(box) or (
+        box.app_info() is not None and box.stored_kind() == config.KIND_PROJECT
+    ):
         raise DevError(
             "Project sandbox. Pass its app (fal sandbox update APP) or another --name."
         )
@@ -266,9 +269,8 @@ def _start_project(args, box, project, saved, started):
         if live and live[0].machine_type != args.machine_type:
             raise DevError("Run fal sandbox down before switching machine types.")
     if not saved:
-        project_box.deploy_project(box, project, args)
+        saved = project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
-        saved = project_box.saved_project(box)
     err = err_console(args)
     before = time.monotonic()
     runner = box.start(args.timeout, args.machine_type, lambda phase: err.print(phase))

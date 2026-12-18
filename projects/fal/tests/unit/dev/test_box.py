@@ -485,6 +485,7 @@ def test_deploy_of_a_new_box_does_not_look_up_its_runners():
 def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(
     monkeypatch, ssh_proxy_allowed
 ):
+    monkeypatch.setattr(box_module.Box, "wait_work_restored", lambda self, *a: None)
     monkeypatch.setattr(box_module.time, "sleep", lambda s: None)
     monkeypatch.setattr(
         box_module,
@@ -517,6 +518,7 @@ def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(
 
 
 def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys, ssh_proxy_allowed):
+    monkeypatch.setattr(box_module.Box, "wait_work_restored", lambda self, *a: None)
     monkeypatch.setattr(
         box_module,
         "shell_session",
@@ -618,6 +620,7 @@ def test_local_public_keys_reads_ssh_dir(monkeypatch, tmp_path):
 def test_ssh_proxy_authorizes_the_local_keys_before_sshd(
     monkeypatch, ssh_proxy_allowed
 ):
+    monkeypatch.setattr(box_module.Box, "wait_work_restored", lambda self, *a: None)
     monkeypatch.setattr(box_module, "local_public_keys", lambda: ["ssh-ed25519 K"])
     seen = []
 

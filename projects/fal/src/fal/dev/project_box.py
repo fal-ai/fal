@@ -145,7 +145,8 @@ def _project_root(root):
         os.chdir(previous)
 
 
-def deploy_project(box, project: Project, args) -> None:
+def deploy_project(box, project: Project, args) -> dict:
+    """Deploy the project; returns its saved record, even if local state failed."""
     from fal.dev.box import merge_user_env
     from fal.dev.deployment import prepare_box
 
@@ -176,6 +177,9 @@ def deploy_project(box, project: Project, args) -> None:
             raise DevError("refusing to deploy outside the private sandbox")
         host = loaded.function.options.host
         remembered = state.load_box(box.app, box.host) if existing else {}
+        if remembered.get("account", box.account.team) != box.account.team:
+            # Same name on another account: its secret names are not this team's.
+            remembered = {}
         secrets, _ = merge_user_env(
             remembered, args.secret, unset_secrets=getattr(args, "unset_secret", None)
         )
@@ -226,6 +230,7 @@ def deploy_project(box, project: Project, args) -> None:
                 env=None,
                 secrets=secrets,
                 dockerfile=None,
+                account=box.account.team or "",
             )
         except OSError as exc:
             box._say(
@@ -238,6 +243,7 @@ def deploy_project(box, project: Project, args) -> None:
             raise DevError(
                 "Check runner still active. Run fal sandbox down to stop it."
             )
+    return saved
 
 
 def runtime_command(project: dict, command: list[str] | None) -> list[str] | None:

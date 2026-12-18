@@ -187,3 +187,119 @@ def test_update_refuses_an_existing_app_when_the_account_has_no_name():
 
 def test_a_new_sandbox_can_still_be_made_when_the_account_has_no_name():
     _unnamed_box(deployed=False).ensure_sandbox()
+
+
+# --- ssh-proxy, update and project deploys without local state ---------------------
+
+
+def _ssh_box(monkeypatch, kind=None):
+    monkeypatch.setattr(box_module, "_is_windows", lambda: False)
+    monkeypatch.setattr(
+        box_module,
+        "shell_session",
+        lambda *a, **k: k["stdout"].write(box_module.SSH_READY_MARKER) or 0,
+    )
+    monkeypatch.setattr(box_module.sys, "stdout", MagicMock())
+    box = make_box([])
+    box.stored_kind = lambda: kind
+    box.start = MagicMock(return_value=make_runner("r1"))
+    box.wait_work_restored = MagicMock(return_value=True)
+    return box
+
+
+def test_a_cold_ssh_connection_waits_for_work_to_be_restored(monkeypatch):
+    box = _ssh_box(monkeypatch)
+    box.ssh_proxy(timeout=5)
+    box.wait_work_restored.assert_called_once_with("r1", 5)
+
+
+def test_ssh_proxy_refuses_a_project_sandbox_before_waking_it(monkeypatch):
+    box = _ssh_box(monkeypatch, kind=config.KIND_PROJECT)
+    with pytest.raises(DevError, match="project sandbox"):
+        box.ssh_proxy(timeout=5)
+    box.start.assert_not_called()
+
+
+def test_classic_update_will_not_replace_a_project_sandbox_with_no_local_state(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    box = make_box()
+    box.stored_kind = lambda: config.KIND_PROJECT
+    box.deploy = MagicMock()
+    monkeypatch.setattr(cli, "get_box", lambda *a, **k: box)
+    monkeypatch.setattr(cli, "_confirm_deploy", lambda b, a: None)
+    from fal.cli.main import parse_args
+
+    args = parse_args(["sandbox", "update", "--name", "demo"])
+    with pytest.raises(DevError, match="Project sandbox"):
+        cli.cmd_update(args)
+    box.deploy.assert_not_called()
+
+
+def _project_box(monkeypatch, tmp_path, deployed=True):
+    from fal.dev import project_box
+
+    (tmp_path / "fal.sandbox.toml").write_text('[sandbox]\napp = "api"\n')
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.fal.apps.api]\nauth = "public"\nexposed_port = 8000\n'
+        '[tool.fal.apps.api.image]\ndockerfile = "Dockerfile"\n'
+    )
+    (tmp_path / "Dockerfile").write_text("FROM python:3.11-slim\n")
+    monkeypatch.chdir(tmp_path)
+    box = make_box(deployed=deployed)
+    box.ensure_volume = MagicMock(return_value="sandbox-demo")
+    box.stop = MagicMock(return_value=True)
+    box.check_secrets_exist = MagicMock()
+    deploy = MagicMock()
+    monkeypatch.setattr(project_box, "execute_prepared_deployment", deploy)
+    return box, deploy
+
+
+def test_a_project_deploy_ignores_secret_names_saved_for_another_account(
+    monkeypatch, tmp_path
+):
+    from fal.cli.main import parse_args
+    from fal.dev import project_box
+
+    box, deploy = _project_box(monkeypatch, tmp_path)
+    state.update_box(
+        box.app,
+        box.host,
+        project={"team": box.account.team},
+        secrets=["OTHER_TEAM_SECRET"],
+        account="other-team",
+    )
+    args = parse_args(["sandbox", "update", "--name", "demo"])
+    project_box.deploy_project(box, project_box.selection(args), args)
+
+    host = deploy.call_args.args[0].loaded.function.options.host
+    assert "OTHER_TEAM_SECRET" not in host.get("secrets", [])
+    assert state.load_box(box.app, box.host)["account"] == box.account.team
+
+
+def test_up_does_not_crash_after_the_runner_started_when_state_cannot_be_saved(
+    monkeypatch, tmp_path
+):
+    from fal.cli.main import parse_args
+
+    box, _ = _project_box(monkeypatch, tmp_path, deployed=False)
+    box.start = MagicMock(return_value=make_runner("r1"))
+    box._say = MagicMock()
+    monkeypatch.setattr(cli, "get_box", lambda *a, **k: box)
+
+    def read_only(*a, **k):
+        raise OSError("read-only home")
+
+    monkeypatch.setattr(state, "update_box", read_only)
+    cli.cmd_up(parse_args(["sandbox", "up", "--name", "demo"]))
+    box.start.assert_called_once()
+
+
+def test_a_warm_ssh_connection_also_waits_for_work_to_be_restored(monkeypatch):
+    # Editors open several connections; only the first one starts the runner.
+    box = _ssh_box(monkeypatch)
+    box.state = lambda: SimpleNamespace(runner=make_runner("r9"), code="ok")
+    box.ssh_proxy(timeout=5)
+    box.start.assert_not_called()
+    box.wait_work_restored.assert_called_once_with("r9", 5)
