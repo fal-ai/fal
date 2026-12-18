@@ -1081,3 +1081,38 @@ def test_deploy_marks_only_team_boxes_as_team_boxes(account, expected):
     box.deploy()
 
     assert seen == {"team": expected}
+
+
+def test_up_without_machine_type_checks_the_type_the_box_is_scaled_to(monkeypatch):
+    # A lean box an older CLI scaled to a GPU would otherwise start a GPU with no CUDA.
+    box = _up_box(monkeypatch, "GPU-H100", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="update --classic --machine-type GPU-H100"):
+        box.up(1)
+    box.start.assert_not_called()
+
+    cpu = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+    cpu.up(1)  # a CPU target needs no image lookup
+    cpu.stored_annotations.assert_not_called()
+
+
+@pytest.mark.parametrize("lookup", [None, DevError("blip")])
+def test_up_without_machine_type_is_not_blocked_by_an_unknown_image(
+    monkeypatch, lookup
+):
+    # The box already runs on this type: only a definite lean stamp refuses.
+    box = _up_box(monkeypatch, "GPU-H100", None)
+    if isinstance(lookup, Exception):
+        box.stored_annotations.side_effect = lookup
+    else:
+        box.stored_annotations.return_value = lookup
+    box.up(1)
+    box.start.assert_called_once()
+
+
+def test_rebuild_command_tells_team_data_users_to_repeat_the_flag(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="--team-data") as err:
+        box.up(1, machine_type="GPU-H100")
+    assert "update --classic --machine-type GPU-H100" in str(err.value)

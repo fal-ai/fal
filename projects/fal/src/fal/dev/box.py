@@ -1135,26 +1135,39 @@ class Box:
             )
         return runner
 
-    def _check_image_fits(self, machine_type: str) -> None:
+    def _check_image_fits(self, machine_type: str, explicit: bool = True) -> None:
         """`up` rescales without rebuilding, so a box built on the lean CPU image
         (no CUDA or torch) cannot be moved to a GPU type that way. The image is
         what the deploy stamped, not the machine type the box is scaled to now: a
         GPU box scaled down to XS still has CUDA. A box with no stamp predates the
-        lean image, so it has CUDA."""
+        lean image, so it has CUDA. `explicit` is False when the type is the one
+        the box is already scaled to: only a definite lean stamp refuses then, so a
+        failed lookup does not block a plain `up`."""
         if not config.is_gpu(machine_type):
             return
-        rebuild = f"fal sandbox update --classic --machine-type {machine_type}"
-        annotations = self.stored_annotations("the image")
+        # The mount choice is not stored, and update defaults to the private volume.
+        rebuild = (
+            f"(repeat --team-data if it uses the team-shared /data): "
+            f"fal sandbox update --classic --machine-type {machine_type}"
+        )
+        try:
+            annotations = self.stored_annotations("the image")
+        except DevError:
+            if explicit:
+                raise
+            return
         if annotations is None:
+            if not explicit:
+                return
             # No team to look under, or no metadata yet: unknown, not a legacy box.
             raise DevError(
                 "could not tell which image the sandbox was built with, so it may "
-                f"lack CUDA. Rebuild it for {machine_type}: {rebuild}"
+                f"lack CUDA. Rebuild it for {machine_type} {rebuild}"
             )
         if annotations.get(config.IMAGE_ANNOTATION) == config.IMAGE_LEAN:
             raise DevError(
                 "the sandbox was built on the lean CPU image, without CUDA. "
-                f"Rebuild it for {machine_type}: {rebuild}"
+                f"Rebuild it for {machine_type} {rebuild}"
             )
 
     def up(
@@ -1169,14 +1182,19 @@ class Box:
         from fal.dev.guard import check_limits
 
         check_limits(machine_type)
-        exists = self.app_info() is not None
+        app = self.app_info()
+        exists = app is not None
         if exists and (secrets or set_env):
             raise DevError(
                 "--secret and --set-env apply only when the sandbox is created. "
                 "Apply them with: fal sandbox update"
             )
-        if exists and machine_type:
-            self._check_image_fits(machine_type)
+        # Without --machine-type, scale() keeps the app's configured type, which a
+        # lean box may have been scaled to by an older CLI.
+        configured = app.machine_types[0] if app and app.machine_types else None
+        target = machine_type or configured
+        if exists and target:
+            self._check_image_fits(target, explicit=machine_type is not None)
         if not exists:
             if self.progress is None:
                 log(
