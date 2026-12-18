@@ -428,7 +428,7 @@ def _check_admin_key() -> None:
         # Retried on each scale; no scale happens until it succeeds.
         _warn(
             f"could not verify the team of {config.ADMIN_KEY_SECRET} yet; "
-            "idle shutdown waits until it can."
+            "idle shutdown and wake wait until it can."
         )
 
 
@@ -439,13 +439,14 @@ def _verify_admin_account() -> bool:
     owner = _admin_account()
     if owner is None:
         return False
-    ADMIN_KEY_VERIFIED.set()
+    # REFUSED before VERIFIED: a concurrent scale must never see a bare VERIFIED.
     if owner.lower() != ACCOUNT.lower():
         ADMIN_KEY_REFUSED.set()
         _warn(
             f"{config.ADMIN_KEY_SECRET} belongs to another team, "
             "so idle shutdown is off."
         )
+    ADMIN_KEY_VERIFIED.set()
     return True
 
 
