@@ -120,6 +120,7 @@ def cmd_update(args):
         machine_type=args.machine_type,
         num_gpus=args.num_gpus,
         idle_minutes=args.idle_minutes,
+        claude=args.claude,
         no_save=args.no_save,
         dockerfile=args.agent_dockerfile,
         team_data=args.team_data,

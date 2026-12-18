@@ -54,7 +54,7 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
         line.split()[0] for line in listed.splitlines() if re.match(r"    \S", line)
     ]
     assert names == [
-        *("up", "shell", "exec", "cp", "status", "list", "logs"),
+        *("up", "shell", "login", "exec", "cp", "status", "list", "logs"),
         *("hold", "down", "delete"),
         *("update", "ssh-config"),
     ]
