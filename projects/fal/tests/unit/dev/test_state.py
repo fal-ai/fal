@@ -1,3 +1,7 @@
+import os
+
+import pytest
+
 from fal.dev import state
 
 
@@ -73,6 +77,7 @@ def test_forget_name_clears_only_that_folders_matching_name(monkeypatch, tmp_pat
     assert state.load(two, "host")["name"] == "demo"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 def test_box_state_is_readable_by_its_owner_only(monkeypatch, tmp_path):
     monkeypatch.setattr(state, "STATE_DIR", tmp_path / "state")
 
