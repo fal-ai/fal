@@ -536,6 +536,7 @@ def test_exit_127_note_depends_on_the_machine():
 
 def test_exec_adds_the_note_on_127(monkeypatch, capsys):
     box = SimpleNamespace(
+        name="b",
         client=None,
         require_runner=lambda: "r1",
         state=lambda: SimpleNamespace(machine_type="M"),

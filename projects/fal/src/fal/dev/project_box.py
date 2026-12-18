@@ -206,11 +206,25 @@ def deploy_project(box, project: Project, args) -> None:
             )
 
 
-def runtime_command(project: dict, command: list[str] | None) -> list[str] | None:
-    """Runner exec starts outside the SDK's mounted Python environment."""
-    if project.get("environment") != "virtualenv":
+def claude_config_dir(name: str) -> str:
+    """Where the box app keeps the Claude login (box_app.CLAUDE_CONFIG_DIR)."""
+    return f"{config.WORKSPACE_ROOT}/{name}/{config.CLAUDE_CONFIG_SUBDIR}"
+
+
+def runtime_command(
+    project: dict, command: list[str] | None, name: str | None = None
+) -> list[str] | None:
+    """Runner exec starts outside the app process env and reads no ~/.bashrc, so
+    the box's Claude login dir is exported here; `name` is the box name."""
+    in_venv = project.get("environment") == "virtualenv"
+    if not in_venv and (command is None or name is None):
         return command
     script = """
+if [ -n "$1" ]; then export CLAUDE_CONFIG_DIR="$1"; fi
+shift
+"""
+    if in_venv:
+        script += """
 venv=
 for candidate in /root/.cache/isolate/virtualenv/*/bin/python; do
     [ -x "$candidate" ] || continue
@@ -225,11 +239,14 @@ if [ -z "$venv" ]; then
     exit 1
 fi
 export VIRTUAL_ENV="$venv" PATH="$venv/bin:$PATH"
+"""
+    script += """
 if [ "$#" -gt 0 ]; then exec "$@"; fi
 if [ -x /bin/bash ]; then exec /bin/bash --norc -i; fi
 exec /bin/sh -i
 """
-    return ["sh", "-c", script, "sh", *(command or [])]
+    claude_dir = claude_config_dir(name) if name else ""
+    return ["sh", "-c", script, "sh", claude_dir, *(command or [])]
 
 
 def prepare_ssh(box, runner_id: str, project: dict) -> None:

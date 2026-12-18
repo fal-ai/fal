@@ -386,3 +386,28 @@ def test_a_dot_means_this_folders_app():
 def test_an_app_is_not_allowed_with_classic(app):
     with pytest.raises(FalParserExit):
         parse_args(["sandbox", "up", app, "--classic"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
+@pytest.mark.parametrize("environment", ["container", "virtualenv"])
+def test_exec_command_sees_the_boxs_claude_config_dir(environment, tmp_path):
+    from fal.dev import config
+    from fal.dev.project_box import runtime_command
+
+    env = tmp_path / "cache" / "one"
+    (env / "bin").mkdir(parents=True)
+    (env / "bin" / "python").symlink_to("/bin/echo")
+    cmd = runtime_command(
+        {"environment": environment},
+        ["sh", "-c", 'printf %s "$CLAUDE_CONFIG_DIR"'],
+        "mybox",
+    )
+    cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path / "cache"))
+    out = subprocess.check_output(cmd, text=True, env={"PATH": os.environ["PATH"]})
+    assert out == f"{config.WORKSPACE_ROOT}/mybox/{config.CLAUDE_CONFIG_SUBDIR}"
+
+
+def test_container_shell_keeps_the_default_shell_and_its_bashrc():
+    from fal.dev.project_box import runtime_command
+
+    assert runtime_command({"environment": "container"}, None, "b") is None

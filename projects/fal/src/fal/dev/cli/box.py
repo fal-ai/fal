@@ -858,7 +858,7 @@ def cmd_shell(args):
     return shell_session(
         box.client,
         runner_id,
-        project_box.runtime_command(project_box.saved_project(box), None),
+        project_box.runtime_command(project_box.saved_project(box), None, box.name),
         interactive=True,
         remote_tty=True,
         console=args.console,
@@ -893,7 +893,9 @@ def cmd_exec(args):
         )
     box = get_box(args)
     warn_if_foreign(box, args)
-    wrapped = project_box.runtime_command(project_box.saved_project(box), command)
+    wrapped = project_box.runtime_command(
+        project_box.saved_project(box), command, box.name
+    )
     assert wrapped is not None
     code = execute.run(
         box.client, box.require_runner(), wrapped, args.console, stdin=stdin
