@@ -465,8 +465,10 @@ def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
     box = MagicMock(app=app, host=None)
     box.name = app.removeprefix("devbox-")
     box.volume = app
+    box.work_volume = "devwrk-gone"
     box.app_info.return_value = MagicMock() if exists else None
     box.delete.return_value = (["r1", "r2"], True)
+    box.purge_volume_files.side_effect = lambda volumes: (list(volumes), [])
 
     def get_box(args, **kw):
         assert kw == {"remember": False, "remember_team": False}
@@ -499,8 +501,45 @@ def test_delete_with_yes_deletes_forgets_and_says_the_volume_is_kept(
     assert "name" not in state.load(tmp_path, args.host)
     said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
     assert "killed 2 runner" in said
-    assert "volume devbox-gone is kept (no delete API yet)" in said
+    assert "kept volume(s) devbox-gone" in said
+    assert "fal files rm /volumes/devbox-gone/" in said
     assert "fal sandbox up --name gone" in said
+
+
+def test_delete_purge_empties_the_volume_and_says_so(monkeypatch):
+    box = _destroy_box(monkeypatch)
+    args = _destroy_args(yes=True, purge=True)
+
+    box_commands.cmd_delete(args)
+
+    box.purge_volume_files.assert_called_once_with(["devbox-gone", "devwrk-gone"])
+    said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
+    assert "emptied volume devbox-gone" in said
+    assert "kept volume" not in said
+
+
+def test_delete_purge_failure_names_the_volume_and_how_to_remove_it(monkeypatch):
+    box = _destroy_box(monkeypatch)
+    box.purge_volume_files.side_effect = None
+    box.purge_volume_files.return_value = ([], ["devbox-gone: boom"])
+    args = _destroy_args(yes=True, purge=True)
+
+    assert box_commands.cmd_delete(args) == 1
+
+    said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
+    assert "could not empty volume devbox-gone: boom" in said
+    assert "fal files rm /volumes/devbox-gone/" in said
+
+
+def test_delete_purge_retries_when_the_app_is_gone_but_files_remain(monkeypatch):
+    box = _destroy_box(monkeypatch, exists=False)
+    box.volume_names.return_value = {"devbox-gone"}
+    args = _destroy_args(yes=True, purge=True)
+
+    box_commands.cmd_delete(args)
+
+    box.delete.assert_not_called()
+    box.purge_volume_files.assert_called_once_with(["devbox-gone", "devwrk-gone"])
 
 
 def test_delete_with_yes_needs_an_explicit_name(monkeypatch):

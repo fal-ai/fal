@@ -45,7 +45,7 @@ from fal.dev.cli.common import (
 )
 from fal.dev.cli.error_panel import warn
 from fal.dev.dash.view import duration
-from fal.dev.errors import EXIT_NO_BOX, EXIT_USAGE, DevError
+from fal.dev.errors import EXIT_ERROR, EXIT_NO_BOX, EXIT_USAGE, DevError
 from fal.dev.guard import warn_if_foreign
 from fal.dev.loading import STATES, format_elapsed, runner_phase
 from fal.dev.steps import Steps
@@ -571,6 +571,8 @@ def cmd_down(args):
         f"stopped {box.name}",
         f"  {work}",
         f"  {config.VOLUME_MOUNT} kept",
+        f"  not kept: apt/pip installs outside {config.LOCAL_WORK} and {config.VOLUME_MOUNT}; "
+        "bake them in with `fal sandbox update --dockerfile Dockerfile`",
         f"  start again: {_up_again(args)} (to delete it instead: fal sandbox delete)",
     ):
         err.print(line, markup=False, highlight=False)
@@ -755,25 +757,39 @@ def _live_runner_count(box) -> int | None:
         return None
 
 
-def _delete_summary(box, runners: int | None) -> list[str]:
+def _volumes_of(box, project, purge: bool = False) -> list[str]:
+    volumes = [box.volume]
+    # Local state may be missing (another machine), so a purge tries /work's too.
+    if purge or (project and project.get("persistent")):
+        volumes.append(box.work_volume)
+    return volumes
+
+
+def _delete_summary(box, runners: int | None, purge: bool = False) -> list[str]:
     """The confirmation text: what goes, what stays, how to get a box back."""
     count = "its runners" if runners is None else f"{runners} runner(s)"
-    volume = box.volume
     project = project_box.saved_project(box)
-    if project:
-        volumes = [volume]
-        if project["persistent"]:
-            volumes.append(box.work_volume)
+    volumes = ", ".join(_volumes_of(box, project, purge))
+    if purge:
         return [
             f"Delete {box.app} of {box.account.runs_as} and {count}?",
-            f"Unmounted files will be lost. Keeping {', '.join(volumes)}.",
+            f"  will delete: every file on {volumes}, including the agent login, "
+            "ssh keys and tokens. This cannot be undone.",
+            "  will keep:   the empty volume(s), which cannot be deleted yet",
+        ]
+    if project:
+        return [
+            f"Delete {box.app} of {box.account.runs_as} and {count}?",
+            f"Unmounted files will be lost. Keeping {volumes}, with the agent login "
+            "and any tokens on them (--purge deletes those files too).",
         ]
     return [
         f"Delete {box.app} of {box.account.runs_as}?",
         f"  will delete: the app {box.app} and {count} "
         f"(a running sandbox loses {config.LOCAL_WORK} changes since its last save)",
-        f"  will keep:   volume {volume}, with {config.VOLUME_MOUNT} and the "
-        f"{config.LOCAL_WORK} snapshot (it cannot be deleted yet)",
+        f"  will keep:   volume {box.volume}, with {config.VOLUME_MOUNT}, the "
+        f"{config.LOCAL_WORK} snapshot and the agent login "
+        "(--purge deletes those files too; the volume itself cannot be deleted yet)",
         f"  recreate with: fal sandbox up --name {box.name}",
     ]
 
@@ -784,11 +800,30 @@ def _confirm_delete(box, args) -> None:
     if not sys.stdin.isatty():
         raise DevError(f"pass --yes to delete {box.app} without a terminal to ask on")
     err = Console(stderr=True)
-    for line in _delete_summary(box, _live_runner_count(box)):
+    for line in _delete_summary(box, _live_runner_count(box), args.purge):
         err.print(line, markup=False, highlight=False)
     typed = Prompt.ask(f"Type the sandbox name ({box.name}) to confirm", console=err)
     if typed.strip() != box.name:
         raise DevError("cancelled")
+
+
+def _volumes_exist(box) -> bool:
+    try:
+        names = box.volume_names()
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(names) and bool({box.volume, box.work_volume} & names)
+
+
+def _purge_leftovers(box, args):
+    volumes = _volumes_of(box, None, True)
+    cleared, failed = box.purge_volume_files(volumes)
+    err = err_console(args)
+    for volume in cleared:
+        err.print(f"emptied volume {volume}", markup=False, highlight=False)
+    for problem in failed:
+        err.print(f"could not empty volume {problem}", markup=False, highlight=False)
+    return EXIT_ERROR if failed else None
 
 
 def cmd_delete(args):
@@ -802,7 +837,12 @@ def cmd_delete(args):
     box = get_box(args, remember=False, remember_team=False)
     if config.box_name_of(box.app) is None:
         raise DevError(f"refusing to delete {box.app!r}: not a sandbox")
-    if box.app_info() is None:
+    app_gone = box.app_info() is None
+    if app_gone and args.purge and _volumes_exist(box):
+        # A purge that failed earlier: the app is deleted, the files remain.
+        _confirm_delete(box, args)
+        return _purge_leftovers(box, args)
+    if app_gone:
         raise DevError(
             f"no sandbox named {box.name} ({box.app}) exists",
             title="no such sandbox",
@@ -815,12 +855,14 @@ def cmd_delete(args):
     box.ensure_sandbox()
     _confirm_delete(box, args)
     project = project_box.saved_project(box)
-    work_volume = box.work_volume if project.get("persistent") else None
+    volumes = _volumes_of(box, project, args.purge)
     killed, _ = box.delete()
     with contextlib.suppress(OSError):
         state.forget_box(box.app, args.host)
     with contextlib.suppress(OSError):
         state.forget_name(Path.cwd(), box.name, args.host)
+    cleared, failed = box.purge_volume_files(volumes) if args.purge else ([], [])
+    kept = [v for v in volumes if v not in cleared]
     if _json(args):
         emit_json(
             args,
@@ -830,20 +872,53 @@ def cmd_delete(args):
                 "state": "deleted",
                 "runners_killed": len(killed),
                 "volume_kept": box.volume,
-                **({"work_volume_kept": work_volume} if work_volume else {}),
+                **({"work_volume_kept": volumes[1]} if len(volumes) > 1 else {}),
+                "volumes_emptied": cleared,
+                "volumes_not_emptied": failed,
             },
         )
-        return None
+        return EXIT_ERROR if failed else None
     err = err_console(args)
     err.print(f"deleted {box.app}, killed {len(killed)} runner(s).")
-    if work_volume:
-        err.print(f"/work volume {work_volume} is kept.")
+    for volume in cleared:
+        err.print(
+            f"emptied volume {volume}: its files are gone, including the agent login "
+            "and tokens stored there. The empty volume stays (no volume delete API "
+            "yet).",
+            markup=False,
+            highlight=False,
+        )
+    for problem in failed:
+        err.print(f"could not empty volume {problem}", markup=False, highlight=False)
+    if kept:
+        err.print(
+            f"kept volume(s) {', '.join(kept)} with the files on them, including the "
+            "agent login (/work/.home/.claude or the box's /data folder) and any "
+            "tokens. No volume delete API exists yet. To remove the files:",
+            markup=False,
+            highlight=False,
+        )
+        for volume in kept:
+            err.print(
+                f"  fal files ls /volumes/{volume}, then "
+                f"fal files rm /volumes/{volume}/<entry> for each entry",
+                markup=False,
+                highlight=False,
+            )
+        err.print(
+            f"`fal sandbox up --name {box.name}` reattaches the volume(s).",
+            markup=False,
+            highlight=False,
+        )
     err.print(
-        f"/data volume {box.volume} is kept (no delete API yet); "
-        f"`fal sandbox up --name {box.name}` reattaches it.",
+        "If you used the Claude app connection, also sign the sandbox out at "
+        "claude.ai; deleting files does not revoke that login. A box made with "
+        f"--team-data keeps its files on the shared /data: fal files rm "
+        f"/data/devboxes/{box.name}",
         markup=False,
         highlight=False,
     )
+    return EXIT_ERROR if failed else None
 
 
 def cmd_shell(args):

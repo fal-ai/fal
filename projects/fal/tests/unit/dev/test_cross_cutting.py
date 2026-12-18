@@ -433,7 +433,7 @@ def test_a_destroy_of_a_missing_box_exits_3_with_fixes(monkeypatch):
         app_info=lambda: None,
     )
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
-    args = SimpleNamespace(yes=False, name=None, parser=None)
+    args = SimpleNamespace(yes=False, name=None, parser=None, purge=False)
 
     with pytest.raises(DevError) as caught:
         box_cli.cmd_delete(args)
@@ -635,6 +635,8 @@ def test_down_status_chatter_goes_to_stderr_not_stdout(monkeypatch):
 
     assert out == ""
     assert "stopped demo" in err and "/work saved (4.0K)" in err
+    assert "not kept: apt/pip installs" in err
+    assert "fal sandbox update --dockerfile" in err
 
 
 def test_hold_cleared_goes_to_stderr(monkeypatch):
@@ -732,5 +734,27 @@ def test_delete_json_prints_one_result_object(monkeypatch):
         "state": "deleted",
         "runners_killed": 2,
         "volume_kept": "sandbox-demo",
+        "volumes_emptied": [],
+        "volumes_not_emptied": [],
     }
     assert errors.getvalue() == ""
+
+
+def test_delete_purge_json_lists_what_was_and_was_not_emptied(monkeypatch):
+    box = _Box()
+    box.app_info = lambda: object()
+    box.delete = lambda: ([], None)
+    box.purge_volume_files = lambda volumes: ([], ["sandbox-demo: boom"])
+    monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
+    monkeypatch.setattr(box_cli.state, "forget_box", lambda *a: None)
+    monkeypatch.setattr(box_cli.state, "forget_name", lambda *a: None)
+    args = parse_args(
+        ["sandbox", "delete", "--name", "demo", "--yes", "--purge", "--json"]
+    )
+    args.console, args.err = _console()[0], _console()[0]
+
+    assert box_cli.cmd_delete(args) == 1
+
+    data = json.loads(args.console.file.getvalue())
+    assert data["volumes_emptied"] == []
+    assert data["volumes_not_emptied"] == ["sandbox-demo: boom"]

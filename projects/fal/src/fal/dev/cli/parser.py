@@ -729,14 +729,18 @@ def _add_box_commands(subparsers, parents) -> None:
     )
     p = add_box(
         "delete",
-        "Delete the sandbox's app. Its /data volume is kept: there is no delete API "
-        "yet.",
+        "Delete the sandbox's app. Its volumes are kept (there is no volume delete "
+        "API); --purge empties them first.",
         epilog=examples(
             (
                 "fal sandbox delete",
                 "delete this folder's sandbox (asks you to type its name)",
             ),
             ("fal sandbox delete --name demo --yes", "delete demo without asking"),
+            (
+                "fal sandbox delete --name demo --yes --purge",
+                "also delete every file on its volumes (agent login, ssh keys)",
+            ),
             (
                 "fal sandbox delete --name demo --yes --json",
                 "print the result as JSON",
@@ -748,6 +752,15 @@ def _add_box_commands(subparsers, parents) -> None:
         ),
     )
     _add_yes(p, YES_DELETE_HELP)
+    p.add_argument(
+        "--purge",
+        action="store_true",
+        help=(
+            "Also delete every file on the sandbox's volumes: its data, the agent "
+            "login and any tokens. The empty volumes stay; they cannot be deleted "
+            "yet. This cannot be undone."
+        ),
+    )
     _add_json(p)
     add_box(
         "shell",

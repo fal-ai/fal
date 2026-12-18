@@ -1296,13 +1296,68 @@ class Box:
         return until if until > time.time() else None
 
     def delete(self) -> tuple[list[str], bool]:
-        """Kill the runners and delete the app. Its volume is kept: there is no API.
+        """Kill the runners and delete the app. Its volume is kept: there is no API
+        (purge_volume_files clears what is on it).
 
         Returns the killed runner ids and whether the app still existed.
         """
         if config.box_name_of(self.app) is None:
             raise DevError(f"refusing to delete {self.app!r}: not a sandbox")
         return _delete_app(self.app, self.host, self.account.fal_team)
+
+    def purge_volume_files(self, volumes: list[str]) -> tuple[list[str], list[str]]:
+        """Delete every file in the given volumes (the volumes themselves stay).
+
+        There is no volume delete API, but the files API removes folders
+        recursively, which clears the agent login, ssh keys and tokens kept on
+        them. Waits for the killed runners to stop first, since a runner saves
+        /work on its way out. A volume that does not exist counts as clear.
+        Returns the volumes cleared and those that could not be (with why).
+        """
+        from fal.files import FalFileSystem
+
+        if not self._wait_for_runners_gone():
+            reason = "a runner may still be saving /work, so it was not touched"
+            return [], [f"{volume}: {reason}" for volume in volumes]
+        fs = FalFileSystem(host=self.host, team=self.account.fal_team)
+        try:
+            existing = self.volume_names()
+        except Exception:  # noqa: BLE001 (then try each volume)
+            existing = None
+        cleared, failed = [], []
+        for volume in volumes:
+            if existing is not None and volume not in existing:
+                cleared.append(volume)
+                continue
+            try:
+                for entry in fs.ls(f"/volumes/{volume}", detail=True):
+                    fs.rm(entry["name"])
+                fs.dircache.clear()
+                left = fs.ls(f"/volumes/{volume}", detail=True)
+                if left:
+                    raise DevError("files reappeared (a runner saved again)")
+                cleared.append(volume)
+            except Exception as exc:  # noqa: BLE001 (report, keep going)
+                failed.append(f"{volume}: {exc}")
+        return cleared, failed
+
+    def _wait_for_runners_gone(self, timeout: float = 120) -> bool:
+        """Wait until no runner can still save; False if one still might.
+
+        TERMINATING runners still do their final save of /work, so only DEAD and
+        TERMINATED count. An unreadable runner list means the app is gone.
+        """
+        stopped = {RunnerState.DEAD, RunnerState.TERMINATED}
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if all(r.state in stopped for r in self.runners()):
+                    return True
+            except Exception:  # noqa: BLE001 (app already gone)
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(POLL_SECONDS)
 
     def ssh_proxy(self, timeout: int) -> int:
         """SSH ProxyCommand: carry the SSH connection over runner exec.

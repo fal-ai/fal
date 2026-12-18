@@ -284,7 +284,107 @@ def test_delete_confirmation_lists_delete_keep_and_recreate():
     assert "will delete: the app sandbox-demo and 1 runner(s)" in lines
     assert "will keep:" in lines and "sandbox-demo" in lines
     assert "snapshot" in lines and "cannot be deleted yet" in lines
+    assert "agent login" in lines and "--purge" in lines
     assert "recreate with: fal sandbox up --name demo" in lines
+
+
+def test_purge_confirmation_says_the_files_and_login_go():
+    box = SimpleNamespace(
+        name="demo",
+        app="sandbox-demo",
+        volume="sandbox-demo",
+        work_volume="sandboxwork-demo",
+        account=SimpleNamespace(runs_as="troy"),
+    )
+    lines = "\n".join(cli._delete_summary(box, 1, purge=True))
+    assert (
+        "every file on sandbox-demo, sandboxwork-demo" in lines
+        and "agent login" in lines
+    )
+    assert "cannot be undone" in lines
+
+
+def _purge_box(volumes, gone=True):
+    return SimpleNamespace(
+        host=None,
+        account=SimpleNamespace(fal_team=None),
+        volume_names=lambda: volumes,
+        _wait_for_runners_gone=lambda: gone,
+    )
+
+
+def test_purge_volume_files_removes_every_top_level_entry(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import fal.files
+    from fal.dev.box import Box
+
+    fs = MagicMock()
+    fs.dircache = {}
+    listings = {
+        "/volumes/v": [
+            [{"name": "/volumes/v/devboxes"}, {"name": "/volumes/v/.home"}],
+            [],
+        ],
+        "/volumes/w": [RuntimeError("down")],
+        "/volumes/again": [
+            [{"name": "/volumes/again/x"}],
+            [{"name": "/volumes/again/x"}],
+        ],
+    }
+
+    def ls(path, detail):
+        item = listings[path].pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    fs.ls.side_effect = ls
+    monkeypatch.setattr(fal.files, "FalFileSystem", lambda **kw: fs)
+
+    cleared, failed = Box.purge_volume_files(
+        _purge_box({"v", "w", "again"}), ["v", "w", "again", "gone"]
+    )
+
+    # A volume that does not exist is already clear.
+    assert cleared == ["v", "gone"]
+    assert failed == ["w: down", "again: files reappeared (a runner saved again)"]
+    assert [c.args[0] for c in fs.rm.call_args_list][:2] == [
+        "/volumes/v/devboxes",
+        "/volumes/v/.home",
+    ]
+
+
+def test_purge_leaves_volumes_alone_while_a_runner_may_still_save(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import fal.files
+    from fal.dev.box import Box
+
+    fs = MagicMock()
+    monkeypatch.setattr(fal.files, "FalFileSystem", lambda **kw: fs)
+
+    cleared, failed = Box.purge_volume_files(_purge_box({"v"}, gone=False), ["v"])
+
+    assert cleared == [] and "still be saving" in failed[0]
+    fs.rm.assert_not_called()
+
+
+def test_runners_in_terminating_still_count_as_saving(monkeypatch):
+    from fal.dev import box as box_module
+    from fal.dev.box import Box
+    from fal.sdk import RunnerState
+
+    monkeypatch.setattr(box_module, "POLL_SECONDS", 0)
+    stuck = SimpleNamespace(
+        runners=lambda: [SimpleNamespace(state=RunnerState.TERMINATING)]
+    )
+    done = SimpleNamespace(
+        runners=lambda: [SimpleNamespace(state=RunnerState.TERMINATED)]
+    )
+
+    assert Box._wait_for_runners_gone(stuck, timeout=0) is False
+    assert Box._wait_for_runners_gone(done, timeout=0) is True
 
 
 # --- up ---------------------------------------------------------------------
