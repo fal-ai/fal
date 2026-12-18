@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from fal.api.client import SyncServerlessClient
 from fal.dev import config
 from fal.dev.account import Account
-from fal.dev.box import LIVE_STATES, Box, derive_state
+from fal.dev.box import LIVE_STATES, Box, derive_state, live_code
 
 # Boxes whose holds are read at once; each read is a command on the box.
 HOLD_WORKERS = 8
@@ -102,8 +102,7 @@ def list_boxes(
         runners = _runners(client, app)
         live = None
         if runners and not app.min_concurrency:
-            name = config.box_name_of(app.alias) or app.alias
-            live = Box(name, host=host, account=account, app=app.alias)._live_code(app)
+            live = live_code(app)
         row = _row(app, runners, live)
         if row.state == "RUNNING" and app.min_concurrency:
             running.append(len(rows))

@@ -5,11 +5,11 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 from fal.api.api import FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
 from fal.api.deploy import execute_prepared_deployment
+from fal.console.icons import get_inline_separator_icon as sep
 from fal.dev import config, state
 from fal.dev.box import newest_live
 from fal.dev.errors import DevError
@@ -32,12 +32,8 @@ def saved_project(box) -> dict:
 
 
 def selection(args) -> Project | None:
-    if getattr(args, "dockerfile", None) or getattr(args, "classic", False):
-        if (
-            getattr(args, "serve", None) is not None
-            or getattr(args, "app", None)
-            or getattr(args, "sandbox", None)
-        ):
+    if getattr(args, "agent_dockerfile", None) or getattr(args, "classic", False):
+        if getattr(args, "app", None) or getattr(args, "dockerfile", None):
             raise DevError("choose a project app or a classic sandbox, not both")
         return None
     host = getattr(args, "host", None)
@@ -53,25 +49,14 @@ def selection(args) -> Project | None:
         Path.cwd(),
         # `.` reads like `fal deploy .`: this folder's app, as if none was passed.
         app=None if app == "." else app,
-        dockerfile=getattr(args, "sandbox", None),
-        serve=getattr(args, "serve", None),
+        dockerfile=getattr(args, "dockerfile", None),
         previous_app=last_app,
     )
     if project is None:
-        if getattr(args, "serve", None) is not None:
-            raise DevError(
-                "Selecting a mode needs a fal app. Pass it: fal sandbox up APP."
-            )
         return None
     unsupported = [
         option
         for option, enabled in (
-            (
-                "idle_timeout (workspace mode)",
-                project.idle_timeout is not None and not project.serve,
-            ),
-            ("--dash", getattr(args, "dash", False)),
-            ("--starship", getattr(args, "starship", False)),
             ("--team-data", getattr(args, "team_data", False)),
             ("--set-env", getattr(args, "set_env", None)),
             ("--unset-env", getattr(args, "unset_env", None)),
@@ -80,12 +65,6 @@ def selection(args) -> Project | None:
         if enabled
     ]
     if unsupported:
-        if project.idle_timeout is not None and not project.serve:
-            raise DevError(
-                "idle_timeout is available only for served project apps: it uses "
-                "the platform's request-idle timer. Workspace activity cannot be "
-                "observed safely; use fal sandbox down when finished."
-            )
         raise DevError(
             f"Project sandboxes do not support {', '.join(unsupported)} yet. "
             "Remove those options or use --classic for the default sandbox image."
@@ -95,17 +74,15 @@ def selection(args) -> Project | None:
 
 def describe(project: Project) -> dict:
     return {
-        "mode": "serve" if project.serve else "workspace",
+        "mode": "workspace",
         "source": project.app or str(project.dockerfile),
         "persistent": project.persistent,
         "ssh": project.ssh,
-        "idle_shutdown": project.idle_timeout is not None,
-        "idle_minutes": project.idle_timeout,
     }
 
 
 def preview(project: Project | None, args, name: str) -> dict:
-    machine = config.DEFAULT_GPU
+    machine = FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
     if project:
         inherited = "from app"
         if project.dockerfile:
@@ -121,16 +98,10 @@ def preview(project: Project | None, args, name: str) -> dict:
 
 def check_selection(box, project: Project | None, args) -> dict:
     saved = saved_project(box)
-    if (
-        project
-        and getattr(args, "serve", None) is None
-        and saved.get("serve_override") is not None
-    ):
-        project = replace(project, serve=saved["serve_override"])
     if project is not None and saved.get("fingerprint") != project.fingerprint():
         raise DevError(
             f"{box.name} already exists with different or unknown settings. "
-            "Use a new --name or run fal sandbox deploy with the desired source and "
+            "Use a new --name or run fal sandbox update with the desired source and "
             "mode."
         )
     return saved
@@ -167,11 +138,9 @@ def deploy_project(box, project: Project, args) -> None:
                 app=project.app,
                 dockerfile=project.dockerfile,
                 name=box.app,
-                serve=project.serve,
                 owner=box.owner_identity(),
                 machine_type=args.machine_type or project.machine_type,
                 num_gpus=getattr(args, "num_gpus", None),
-                idle_timeout=project.idle_timeout,
             )
         except (ValueError, OSError, ImportError) as exc:
             source = project.app or project.dockerfile
@@ -192,12 +161,10 @@ def deploy_project(box, project: Project, args) -> None:
             machines = [machines]
         for machine in machines:
             check_limits(machine, host.get("num_gpus") or 1)
-        box._say(f"{box.app} · {box.account} · {', '.join(machines)} · private")
-        if project.serve:
-            box._say(
-                "The sandbox uses isolated storage and only explicitly selected "
-                "secrets. Check required mounts and --secret before serving."
-            )
+        box._say(
+            f"{box.app} {sep()} {box.account} {sep()} "
+            f"{', '.join(machines)} {sep()} private"
+        )
         # With no volume mapping the platform can mount account-wide /data.
         volumes = {config.VOLUME_MOUNT: Volume(box.ensure_volume())}
         if project.persistent:
@@ -205,7 +172,7 @@ def deploy_project(box, project: Project, args) -> None:
         host["volumes"] = volumes
         running = bool(existing and newest_live(box.runners()))
         if existing and not box.stop():
-            raise DevError("Runner still stopping. Retry fal sandbox deploy.")
+            raise DevError("Runner still stopping. Retry fal sandbox update.")
         box._begin("build")
         try:
             with contextlib.redirect_stdout(sys.stderr):
@@ -225,7 +192,6 @@ def deploy_project(box, project: Project, args) -> None:
                 "app": project.app,
                 "environment": loaded.function.options.environment.get("kind"),
                 "fingerprint": project.fingerprint(),
-                "serve_override": getattr(args, "serve", None),
                 **describe(project),
             },
             env=None,
@@ -233,30 +199,11 @@ def deploy_project(box, project: Project, args) -> None:
             dockerfile=None,
         )
         if running:
-            if project.idle_timeout is None:
-                box.scale(1)
-            else:
-                from fal.dev.cli.parser import UP_TIMEOUT
-
-                # Scaling down immediately can cancel the replacement before
-                # it starts. Wait until the new service is ready first.
-                box.start(UP_TIMEOUT)
-                restore_idle(box)
+            box.scale(1)
         elif not box.stop():
             raise DevError(
                 "Check runner still active. Run fal sandbox down to stop it."
             )
-
-
-def restore_idle(box) -> None:
-    try:
-        box.scale(0)
-    except Exception as exc:
-        raise DevError(
-            "Could not restore request-idle shutdown. The sandbox may still be "
-            "billing. "
-            f"Run fal sandbox down --name {box.name}."
-        ) from exc
 
 
 def runtime_command(project: dict, command: list[str] | None) -> list[str] | None:

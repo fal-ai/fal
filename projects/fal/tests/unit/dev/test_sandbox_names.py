@@ -380,14 +380,14 @@ def test_get_box_runs_the_check_for_every_command(monkeypatch):
     assert seen == ["demo"]
 
 
-def test_destroy_refuses_an_unstamped_sandbox_app(monkeypatch):
+def test_delete_refuses_an_unstamped_sandbox_app(monkeypatch):
     box = _foreign(monkeypatch)
-    box.destroy = MagicMock()
+    box.delete = MagicMock()
     monkeypatch.setattr(box_cli, "get_box", lambda *a, **k: box)
     args = SimpleNamespace(name="demo", yes=True, host=None, json=False)
     with pytest.raises(box_module.DevError, match="did not deploy"):
-        box_cli.cmd_destroy(args)
-    box.destroy.assert_not_called()
+        box_cli.cmd_delete(args)
+    box.delete.assert_not_called()
 
 
 def test_list_never_reads_a_hold_on_an_unstamped_sandbox_app(monkeypatch):
@@ -473,7 +473,6 @@ def _home(monkeypatch, tmp_path):
     monkeypatch.setattr(module["Path"], "home", staticmethod(lambda: home))
     monkeypatch.setitem(glb, "WORKSPACE", tmp_path / "ws")
     monkeypatch.setitem(glb, "CLAUDE_CONFIG_DIR", tmp_path / "ws" / "c")
-    monkeypatch.setitem(glb, "STARSHIP_TOML", None)
     return module, home
 
 

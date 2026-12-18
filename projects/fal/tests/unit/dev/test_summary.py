@@ -9,7 +9,7 @@ from dev.test_dash import NOW, FakeDashBox, _probe, _snapshot
 from fal.dev import loading
 from fal.dev.cli import box as box_cli
 from fal.dev.cli import summary
-from fal.dev.dash.model import Cost, IdleWarning
+from fal.dev.dash.model import Cost
 from fal.dev.errors import DevError
 
 
@@ -63,7 +63,7 @@ def test_a_cpu_box_shows_its_machine_type_without_a_gpu_count():
     )
     # The platform only knows upper-case machine types.
     assert (
-        parse_args(["sandbox", "deploy", "--machine-type", " m "]).machine_type == "M"
+        parse_args(["sandbox", "update", "--machine-type", " m "]).machine_type == "M"
     )
     assert parse_args(["sandbox", "up", "--machine-type", "gpu-h100"]).machine_type == (
         "GPU-H100"
@@ -76,7 +76,6 @@ def test_ready_card_says_how_to_connect_and_stop():
     assert "ready in 1m38s" in text
     for command in (
         "fal sandbox shell",
-        "fal sandbox dash",
         "ssh sandbox-demo",
         "fal sandbox down",
     ):
@@ -88,16 +87,6 @@ def test_ready_card_warns_when_idle_shutdown_is_off():
     probe = _probe(warnings=["idle shutdown is off: DEVBOX_ADMIN_KEY is not set"])
     text = _text(summary.ready_card(_snapshot(probe), FakeDashBox()))
     assert "idle shutdown is OFF" in text
-
-
-def test_idle_warning_fires_once_per_idle_stretch():
-    warning = IdleWarning()
-    assert warning.check(_snapshot(_idle_probe(20 * 60)), NOW) is None
-    message = warning.check(_snapshot(_idle_probe(9 * 60)), NOW)
-    assert message and "stops itself in about 9 min" in message and "press h" in message
-    assert warning.check(_snapshot(_idle_probe(8 * 60)), NOW) is None
-    assert warning.check(_snapshot(_idle_probe(30 * 60)), NOW) is None
-    assert warning.check(_snapshot(_idle_probe(5 * 60)), NOW)
 
 
 def test_runner_phase_in_words():
@@ -153,13 +142,11 @@ def test_ctrl_c_during_up_cancels_and_says_it_stopped_billing(monkeypatch):
     monkeypatch.setattr(box_cli, "_cleanup_on_hangup", lambda: None)
     console = Console(record=True, width=100, force_terminal=False)
     args = SimpleNamespace(
-        starship=False,
         take_over=False,
         secret=[],
         set_env=[],
         timeout=900,
         machine_type=None,
-        dash=False,
         console=console,
         yes=True,
     )
@@ -202,13 +189,11 @@ def test_up_says_the_box_is_billing_when_its_details_cannot_be_read(monkeypatch)
     monkeypatch.setattr(summary, "snapshot", fail)
     console = Console(record=True, width=200, force_terminal=False)
     args = SimpleNamespace(
-        starship=False,
         take_over=False,
         secret=[],
         set_env=[],
         timeout=900,
         machine_type=None,
-        dash=False,
         console=console,
         yes=True,
     )
@@ -239,13 +224,11 @@ def test_once_the_box_is_up_the_hint_no_longer_promises_to_stop_billing(monkeypa
     monkeypatch.setattr(summary, "snapshot", read)
     console = Console(record=True, width=200, force_terminal=False)
     args = SimpleNamespace(
-        starship=False,
         take_over=False,
         secret=[],
         set_env=[],
         timeout=900,
         machine_type=None,
-        dash=False,
         console=console,
         yes=True,
     )

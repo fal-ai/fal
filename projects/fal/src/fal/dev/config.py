@@ -20,7 +20,9 @@ APP_PREFIXES = (APP_PREFIX, LEGACY_APP_PREFIX)
 # The persistent /work volume of a project sandbox, per app prefix. Not
 # "sandbox-work-": that is also the app of a sandbox named "work-<name>".
 WORK_VOLUME_PREFIXES = {APP_PREFIX: "sandboxwork-", LEGACY_APP_PREFIX: "devwrk-"}
-DEFAULT_GPU = "GPU-RTXPRO6000"
+# Same as `fal deploy` (fal.api.api.FAL_SERVERLESS_DEFAULT_MACHINE_TYPE); mirrored so
+# the box image does not import it, and a unit test keeps them equal.
+DEFAULT_MACHINE_TYPE = "XS"
 DEFAULT_NUM_GPUS = 1
 
 
@@ -85,7 +87,7 @@ ENV_CONNECT_TIMEOUT = "FAL_SANDBOX_CONNECT_TIMEOUT"
 # Written by the box at start; `fal sandbox ssh-proxy` runs `sshd -i` with it.
 SSHD_CONFIG = "/tmp/devbox-ssh/sshd_config"
 
-# `fal sandbox deploy` passes its settings to box_app.py through these environment
+# `fal sandbox update` passes its settings to box_app.py through these environment
 # variables, because fal evaluates the app's module and class attributes on the
 # machine that runs the deploy.
 ENV_NAME = "DEVBOX_NAME"
@@ -99,10 +101,6 @@ ENV_TEAM_BOX = "DEVBOX_TEAM"
 ENV_DOCKERFILE = "DEVBOX_DOCKERFILE"
 ENV_PYTHON_VERSION = "DEVBOX_PYTHON_VERSION"
 ENV_FAL_SPEC = "DEVBOX_FAL_SPEC"
-# The contents of your starship.toml, set by --starship; empty for the default prompt.
-ENV_STARSHIP = "DEVBOX_STARSHIP"
-STARSHIP_INSTALL_URL = "https://starship.rs/install.sh"
-STARSHIP_INSTALL_TIMEOUT_SECONDS = 120
 # The box's volume name; empty for the team-shared /data.
 ENV_VOLUME = "DEVBOX_VOLUME"
 # The fal secrets the box receives (comma-separated names, never values) and the
@@ -112,7 +110,7 @@ ENV_USER_ENV = "DEVBOX_USER_ENV"
 # Written by the box at start (root only): `export NAME='value'` for every secret
 # and variable above. New shells, `fal sandbox exec` and ssh sessions source it.
 USER_ENV_FILE = "/tmp/devbox-user-env"
-# The names in that file, as JSON, for `fal sandbox status` and `fal sandbox dash`.
+# The names in that file, as JSON, for `fal sandbox status`.
 USER_ENV_NAMES_FILE = "/tmp/devbox-user-env.json"
 ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -135,7 +133,7 @@ HOLD_FILE = "/tmp/devbox-hold-until"
 SAVE_STAMP = "/tmp/devbox-save-stamp"
 # Shown by every new shell when idle shutdown cannot work.
 WARNING_FILE = "/tmp/devbox-idle-shutdown-warning"
-# The idle watchdog's state each tick, for `fal sandbox dash`.
+# The idle watchdog's state each tick, for `fal sandbox status`.
 IDLE_STATE_FILE = "/tmp/fal-dev-idle.json"
 WATCHDOG_INTERVAL_SECONDS = 60
 MAX_HOLD_HOURS = 168
@@ -149,7 +147,7 @@ LOCAL_WORK = "/work"
 SNAPSHOT_FILE = "work.tar.zst"
 SAVE_INTERVAL_MINUTES = 15
 # Written by the box at start as `sandbox-save`, with `devbox-save` beside it.
-# `fal sandbox down` and `fal sandbox deploy` run it first, by the old name,
+# `fal sandbox down` and `fal sandbox update` run it first, by the old name,
 # which boxes deployed before the rename also have.
 SAVE_COMMAND_NAME = "sandbox-save"
 SAVE_COMMAND = "/usr/local/bin/devbox-save"
@@ -176,7 +174,7 @@ LEASE_CONFIRM_SECONDS = 3
 # A snapshot that fails to read is retried before saves are turned off.
 RESTORE_ATTEMPTS = 3
 RESTORE_RETRY_SECONDS = 10
-# How long `fal sandbox deploy` waits for a stopping runner; longer than the app's
+# How long `fal sandbox update` waits for a stopping runner; longer than the app's
 # termination grace period, so it can finish its save.
 LEASE_WAIT_SECONDS = 360
 
@@ -186,7 +184,7 @@ LEASE_WAIT_SECONDS = 360
 BOX_TOKEN_FILE = "/tmp/devbox-hot-token"
 BOX_TOKEN_HEADER = "X-Devbox-Hot-Token"
 
-# What `fal sandbox dash` runs on the box: probe.py, with the files it imports.
+# What `fal sandbox status` runs on the box: probe.py, with the files it imports.
 PROBE_DIR = "/usr/local/lib/devbox-probe"
 PROBE_END = "__fal_dev_dash_end__"
 # What the dashboard's probe command prints when probe.py is not installed.

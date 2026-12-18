@@ -1,11 +1,13 @@
 import argparse
 import io
+import json
 import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
 
 import pytest
+from rich.console import Console
 
 from fal.cli.main import parse_args
 from fal.cli.parser import FalParserExit
@@ -286,7 +288,7 @@ def test_a_team_with_production_apps_must_be_confirmed(monkeypatch, capsys):
     assert len(asks) == 1
     err = capsys.readouterr().err
     assert "team red has production apps (flux, api)" in err
-    assert "demo (sandbox-demo) would be deployed next to them" in err
+    assert "demo (sandbox-demo) would be updated next to them" in err
 
 
 def test_declining_the_confirmation_deploys_nothing(monkeypatch):
@@ -307,7 +309,7 @@ def test_without_a_terminal_the_confirmation_needs_yes(monkeypatch):
         _confirm(MagicMock())
     assert str(info.value) == (
         "team red has production apps (flux); "
-        "pass --yes to deploy demo (sandbox-demo) anyway"
+        "pass --yes to update demo (sandbox-demo) anyway"
     )
 
 
@@ -438,12 +440,24 @@ def events(monkeypatch):
 
 def test_deploy_confirms_before_deploying(monkeypatch, events):
     box = _fake_box(deployed=True)
-    box.deploy.side_effect = lambda **k: events.append("deploy") or "ok"
+    box.deploy.side_effect = lambda **k: events.append("update") or "ok"
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
 
-    box_commands.cmd_deploy(parse_args(["sandbox", "deploy", "--yes"]))
+    box_commands.cmd_update(parse_args(["sandbox", "update", "--yes"]))
 
-    assert events == [("confirm", {"yes": True, "name": "demo"}), "deploy"]
+    assert events == [("confirm", {"yes": True, "name": "demo"}), "update"]
+
+
+def test_update_passes_agent_dockerfile_to_the_classic_deploy(monkeypatch, events):
+    box = _fake_box(deployed=True)
+    box.deploy.side_effect = lambda **k: "ok"
+    monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
+
+    box_commands.cmd_update(
+        parse_args(["sandbox", "update", "--yes", "--agent-dockerfile", "Dockerfile"])
+    )
+
+    assert box.deploy.call_args.kwargs["dockerfile"] == "Dockerfile"
 
 
 def test_up_confirms_only_when_it_has_to_deploy(monkeypatch, events):
@@ -458,7 +472,7 @@ def test_up_confirms_only_when_it_has_to_deploy(monkeypatch, events):
     assert events == [("confirm", {"yes": False, "name": "demo"})]
 
 
-@pytest.mark.parametrize("command", ["deploy", "up"])
+@pytest.mark.parametrize("command", ["update", "up"])
 def test_yes_is_a_flag_of_the_commands_that_deploy(command):
     assert parse_args(["sandbox", *command.split(), "--yes"]).yes
     assert not parse_args(["sandbox", *command.split()]).yes
@@ -491,3 +505,41 @@ def test_ssh_proxy_does_not_announce_the_account(monkeypatch):
     box_commands.cmd_ssh_proxy(parse_args(["sandbox", "ssh-proxy"]))
 
     assert seen == {"quiet": True, "remember": False}
+
+
+def test_up_refuses_create_only_settings_on_an_existing_sandbox(
+    monkeypatch, events, capsys
+):
+    box = _fake_box(deployed=True)
+    monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
+    args = parse_args(["sandbox", "up", "--secret", "HF_TOKEN", "--set-env", "A=1"])
+    args.json = True
+
+    assert args.func(args) == 2
+
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert "apply only when the sandbox is created" in error["message"]
+    assert error["fixes"][0]["command"] == (
+        "fal sandbox update --secret HF_TOKEN --set-env A=..."
+    )
+    box.up.assert_not_called()
+
+
+def test_update_json_prints_one_result_object_on_a_real_run(monkeypatch, events):
+    box = _fake_box(deployed=True)
+    box.deploy.return_value = "updated sandbox-demo"
+    box.state.return_value = SimpleNamespace(machine_type="XS")
+    monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
+    args = parse_args(["sandbox", "update", "--yes", "--json"])
+    out = io.StringIO()
+    args.console = Console(file=out, width=200, force_terminal=False)
+
+    box_commands.cmd_update(args)
+
+    assert json.loads(out.getvalue()) == {
+        "app": "sandbox-demo",
+        "name": "demo",
+        "machine_type": "XS",
+        "mode": "classic",
+        "message": "updated sandbox-demo",
+    }

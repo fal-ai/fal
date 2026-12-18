@@ -23,10 +23,6 @@ if [ -n "$PS1" ]; then
   __DEVBOX_GPU=$(__devbox_gpu)
   PROMPT_DIRTRIM=3
   PS1='\[\e[1;35m\]$BOX_NAME\[\e[0m\]${__DEVBOX_GPU:+ \[\e[32m\]$__DEVBOX_GPU\[\e[0m\]} \[\e[34m\]\w\[\e[0m\]\[\e[33m\]$(__devbox_git)\[\e[0m\] \$ '
-  # --starship: setup() copied the local config here and installed starship.
-  if [ -f "$HOME/.config/starship.toml" ] && command -v starship >/dev/null 2>&1; then
-    eval "$(starship init bash)"
-  fi
 fi
 # ~/.devboxrc is the old name, kept on boxes made before the rename.
 [ -f "$WORKSPACE/.devboxrc" ] && . "$WORKSPACE/.devboxrc"

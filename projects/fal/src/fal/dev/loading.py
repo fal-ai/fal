@@ -1,4 +1,4 @@
-"""Glitch-dust loading states for `fal sandbox` waits and the dash.
+"""Glitch-dust loading states for `fal sandbox` waits.
 
 Chunky clusters of square pixels grow, flicker and fade in a panel while
 something slow happens, with the real status, the elapsed time and the typical
@@ -6,8 +6,8 @@ duration under it. More clusters burn as the progress (a time-based guess
 unless the caller knows better) moves on; now and then a cluster's row jumps
 sideways. The status text itself is never scrambled.
 
-`Loading` runs a wait in a terminal (`fal sandbox up`); the dash calls
-`dust_panel_body` from its own render loop. Without a TTY, with
+`Loading` runs a wait in a terminal (`fal sandbox up`); `dust_panel_body`
+draws one frame for a caller's own render loop. Without a TTY, with
 ``NO_COLOR``, ``TERM=dumb``, a non-UTF-8 stream or ``FAL_SANDBOX_NO_ANIMATION=1``,
 `Loading` prints plain status lines instead.
 
@@ -60,7 +60,7 @@ def runner_phase(states: str) -> str:
     return ", ".join(RUNNER_PHASES.get(s.strip(), s.strip()) for s in states.split(","))
 
 
-# Named ANSI colors, as in the dash: the terminal's palette keeps them readable.
+# Named ANSI colors: the terminal's palette keeps them readable.
 BORDER = "bright_black"
 ACCENT = "cyan"
 ERROR = "red"
@@ -286,7 +286,7 @@ def one_line(t: float, width: int, status: str, expected: float | None) -> Text:
 
 
 def panel(content: RenderableType, title: str | Text, **kwargs):
-    """A frame in the dash style: rounded, muted, bold title on the left."""
+    """A frame: rounded, muted, bold title on the left."""
     from rich.box import ROUNDED
     from rich.panel import Panel
     from rich.text import Text

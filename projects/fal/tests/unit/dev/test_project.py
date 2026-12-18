@@ -47,9 +47,7 @@ def test_autodiscovers_the_only_declared_app(tmp_path):
         root=tmp_path,
         app="demo",
         dockerfile=None,
-        serve=False,
         machine_type=None,
-        idle_timeout=None,
         persistent=False,
         ssh=False,
     )
@@ -64,7 +62,6 @@ def test_reads_config_and_resolves_dockerfile_from_its_directory(tmp_path, capsy
         """[sandbox]
 dockerfile = "containers/Dockerfile"
 machine_type = "GPU-H100"
-idle_timeout = 45
 persistent = true
 
 [features]
@@ -79,9 +76,7 @@ hot_reload = true
         root=tmp_path,
         app=None,
         dockerfile=dockerfile,
-        serve=False,
         machine_type="GPU-H100",
-        idle_timeout=45,
         persistent=True,
         ssh=True,
     )
@@ -146,18 +141,6 @@ def test_explicit_config_requires_a_source(tmp_path):
         resolve_project(tmp_path)
 
 
-def test_dockerfile_cannot_serve(tmp_path):
-    dockerfile = tmp_path / "Dockerfile"
-    write(dockerfile, "FROM scratch\n")
-    write(
-        tmp_path / "fal.sandbox.toml",
-        '[sandbox]\ndockerfile = "Dockerfile"\nserve = true\n',
-    )
-
-    with pytest.raises(DevError, match="dockerfile source cannot enable serve"):
-        resolve_project(tmp_path)
-
-
 def test_stops_searching_at_a_git_boundary(tmp_path):
     parent = tmp_path / "parent"
     project = parent / "project"
@@ -173,13 +156,26 @@ def test_stops_searching_at_a_git_boundary(tmp_path):
     "contents, match",
     [
         ("[sandbox]\nunknown = true\n", "unknown key"),
-        ("[sandbox]\nidle_timeout = true\n", "idle_timeout"),
         ("[features]\nssh = 'yes'\n", "features.ssh"),
         ("[other]\nvalue = 1\n", "unknown table"),
     ],
 )
 def test_config_is_strict(tmp_path, contents, match):
     write(tmp_path / "fal.sandbox.toml", contents)
+
+    with pytest.raises(DevError, match=match):
+        resolve_project(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "key, match",
+    [
+        ("serve = true", "serve is no longer supported.*fal run or fal deploy"),
+        ("idle_timeout = 45", "idle_timeout is no longer supported"),
+    ],
+)
+def test_removed_keys_fail_loudly(tmp_path, key, match):
+    write(tmp_path / "fal.sandbox.toml", f'[sandbox]\napp = "demo"\n{key}\n')
 
     with pytest.raises(DevError, match=match):
         resolve_project(tmp_path)
@@ -197,20 +193,21 @@ def test_multiple_declared_apps_need_an_explicit_selection(tmp_path):
 
 
 def test_fingerprint_changes_with_resolved_settings(tmp_path):
-    one = Project(tmp_path, "demo", None, False, None, None, False, False)
-    two = Project(tmp_path, "demo", None, True, None, None, False, False)
+    one = Project(tmp_path, "demo", None, None, False, False)
+    two = Project(tmp_path, "demo", None, "L", False, False)
 
     assert one.fingerprint() == one.fingerprint()
     assert one.fingerprint() != two.fingerprint()
 
 
 def test_fingerprint_matches_boxes_saved_before_hot_reload_was_removed():
-    # Hash from the CLI that still had hot_reload (always False for real boxes).
-    # If this changes, every existing project box fails `fal sandbox up`.
-    project = Project(Path("/repo"), "app.py::App", None, True, "L", 30, True, True)
+    # Hash from the CLI that still had hot_reload, serve and idle_timeout (all at
+    # their defaults for workspace boxes). If this changes, every existing
+    # project box fails `fal sandbox up`.
+    project = Project(Path("/repo"), "app.py::App", None, "L", True, True)
 
     assert project.fingerprint() == (
-        "e8f143ebb30175aad6681989bf426fbb268732057f4ec9b5234a978ada58940b"
+        "d3b62ad3ee7c367a3a4ac36857a970707de8491a5ce2e10aa1060e7b4f6167b9"
     )
 
 

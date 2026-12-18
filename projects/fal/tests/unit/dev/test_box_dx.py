@@ -273,14 +273,14 @@ def test_down_interrupted_exits_130(monkeypatch):
 # --- destroy ----------------------------------------------------------------
 
 
-def test_destroy_confirmation_lists_delete_keep_and_recreate():
+def test_delete_confirmation_lists_delete_keep_and_recreate():
     box = SimpleNamespace(
         name="demo",
         app="sandbox-demo",
         volume="sandbox-demo",
         account=SimpleNamespace(runs_as="troy"),
     )
-    lines = "\n".join(cli._destroy_summary(box, 1))
+    lines = "\n".join(cli._delete_summary(box, 1))
     assert "will delete: the app sandbox-demo and 1 runner(s)" in lines
     assert "will keep:" in lines and "sandbox-demo" in lines
     assert "snapshot" in lines and "cannot be deleted yet" in lines
@@ -329,7 +329,7 @@ def test_a_step_note_replaces_the_typical_time():
     assert "typically" not in out.getvalue()
 
 
-def test_up_warns_about_flags_ignored_by_an_existing_box(monkeypatch):
+def test_up_refuses_flags_it_cannot_apply_to_an_existing_box(monkeypatch):
     from fal.dev import guard
 
     box = make_box([make_runner("r1")])
@@ -338,10 +338,8 @@ def test_up_warns_about_flags_ignored_by_an_existing_box(monkeypatch):
     box.check_admin_key = lambda: None
     box.start = lambda *a, **k: make_runner("r1")
     monkeypatch.setattr(guard, "check_limits", lambda machine_type: None)
-    box.up(60, None, secrets=["A"], set_env={"B": "1"})
-    assert any(
-        "--secret, --set-env ignored" in m and "fal sandbox deploy" in m for m in said
-    )
+    with pytest.raises(DevError, match="only when the sandbox is created"):
+        box.up(60, None, secrets=["A"], set_env={"B": "1"})
 
 
 def test_up_help_has_the_exit_codes_and_the_default_machine():

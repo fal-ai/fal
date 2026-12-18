@@ -1,51 +1,27 @@
-"""Live terminal dashboard for a running dev box: `fal sandbox dash`.
+"""Status model for a running dev box (`fal sandbox status`).
 
-Each refresh costs one exec round trip: `remote/probe.py` runs on the box and
-returns everything as one JSON document. Runner state and logs are polled less
-often. Polling never counts as activity for the idle watchdog (see the probe).
+A status read costs one exec round trip: `remote/probe.py` runs on the box and
+returns everything as one JSON document. Reading it never counts as activity for
+the idle watchdog (see the probe).
 """
 
 from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
-import sys
-import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 
 from fal.dev import config
 from fal.dev.box import Box, BoxState
 
-HOLD_HOURS = 1.0
-# The dash rings and warns when an idle box is this close to stopping itself.
+# The sandbox warns when an idle box is this close to stopping itself.
 IDLE_WARNING_SECONDS = 600
-LOG_MINUTES = 30
-LOG_LINES = 30
-# The history request asks for several times this.
-LOG_ROWS_MAX = 200
-STATE_INTERVAL = 15.0
-LOG_INTERVAL = 10.0
-COST_INTERVAL = 60.0
-HISTORY_SECONDS = 300.0
 
-
-def log_rows() -> int:
-    """How many log lines to fetch: enough to fill a full-height Logs panel,
-    read at each poll so a resized terminal is followed."""
-    return min(LOG_ROWS_MAX, max(LOG_LINES, shutil.get_terminal_size().lines))
-
-
-# List price in USD per runner-hour by machine type, for the cost estimate shown
-# when this login cannot read usage. The SDK ships no price list and none is
-# invented here: a machine type missing from this table gets no estimate.
-LIST_PRICES: dict[str, float] = {}
 # Warnings the box writes when its idle watchdog cannot stop it.
 WATCHDOG_OFF_PATTERNS = (
     "idle shutdown is off",
@@ -108,7 +84,7 @@ def parse_probe(output: str) -> dict:
     if config.PROBE_MISSING in output:
         raise ValueError(
             "this sandbox predates the dashboard probe; redeploy with: fal sandbox "
-            "deploy"
+            "update"
         )
     text = output.split(config.PROBE_END, 1)[0]
     lines = [line for line in text.splitlines() if line.startswith("{")]
@@ -122,7 +98,7 @@ def parse_probe(output: str) -> dict:
         if value is MISSING or (subkeys and not subkeys <= value.keys()):
             raise ValueError(
                 "the sandbox's probe is from another fal version; "
-                "redeploy with: fal sandbox deploy"
+                "redeploy with: fal sandbox update"
             )
     return probe
 
@@ -216,60 +192,19 @@ def fetch_cost(box: Box, runner_uptime: float) -> Cost | None:
     return Cost(spent, rates[0] if rates else None)
 
 
-def estimate_cost(machine_type: str | None, uptime: float | None) -> Cost | None:
-    """Runner uptime at the machine type's list price; None without a known price."""
-    price = LIST_PRICES.get(machine_type or "")
-    if price is None or uptime is None:
-        return None
-    return Cost(price * uptime / 3600, price)
-
-
-# Rolling readings, by series name: (local time, percent), oldest first.
-History = dict[str, list[tuple[float, float]]]
-
-
-def record_history(history: History, probe: dict, at: float) -> History:
-    """`history` plus the probe's GPU and CPU readings, trimmed to the last 5 minutes.
-
-    Returns a new dict: the view reads snapshots from another thread.
-    """
-    readings: dict[str, float | None] = {}
-    utils = [g["util_pct"] for g in probe["gpus"] if g["util_pct"] is not None]
-    readings["gpu"] = max(utils) if utils else None
-    readings["cpu"] = (probe.get("system") or {}).get("cpu_pct")
-    cutoff = at - HISTORY_SECONDS
-    kept: History = {}
-    for name, value in readings.items():
-        points = [p for p in history.get(name, []) if p[0] >= cutoff]
-        if value is not None:
-            points.append((at, value))
-        if points:
-            kept[name] = points
-    return kept
-
-
 @dataclass
 class Snapshot:
-    """Everything the view draws; replaced as a whole by the poller."""
+    """One read of the box: runner state, one probe and the run's cost."""
 
     state: BoxState | None = None
     state_at: float | None = None  # local clock
     probe: dict | None = None
     probe_at: float | None = None  # local clock
-    probe_ms: float | None = None
-    # GPU and CPU percent of the current runner over the last HISTORY_SECONDS.
-    history: History = field(default_factory=dict)
-    logs: list[dict] = field(default_factory=list)
     # The cost of cost_runner's run; None until the platform has answered.
     cost: Cost | None = None
     cost_runner: str | None = None
     cost_hidden: bool = False  # this login may not read usage
-    cost_stale: bool = False  # the last attempt to update the cost failed
     errors: dict[str, str] = field(default_factory=dict)
-    message: str | None = None
-    message_until: float = 0.0  # local clock; the message is hidden after this
-    # Local clock when each wait in `waits()` began, while it lasts.
-    since: dict[str, float] = field(default_factory=dict)
 
     @property
     def runner_id(self) -> str | None:
@@ -280,114 +215,32 @@ class Snapshot:
         return None
 
 
-def waits(snapshot: Snapshot) -> set[str]:
-    """The slow things the dash shows a loading state for right now."""
-    found = set()
-    if snapshot.state and snapshot.state.code == "starting":
-        found.add("starting")
-    return found
+class Poller:
+    """Reads a Snapshot of the box: `prime` is the one entry point."""
 
+    def __init__(self, box: Box) -> None:
+        self.box = box
+        self.snapshot = Snapshot()
+        self._polls = 0
 
-class IdleWarning:
-    """Says once per idle stretch that the box is about to stop itself."""
-
-    def __init__(self, before: float = IDLE_WARNING_SECONDS) -> None:
-        self.before = before
-        self.warned = False
-
-    def check(self, snapshot: Snapshot, now: float) -> str | None:
-        probe = snapshot.probe
-        if not (probe and snapshot.probe_at and snapshot.runner_id):
-            return None
-        box_now = probe["now"] + (now - snapshot.probe_at)
-        view = idle_view(probe, box_now)
-        remaining = view.remaining_seconds
-        if view.watchdog != "on" or remaining is None or remaining > self.before:
-            self.warned = False  # activity came back: warn again next time
-            return None
-        if self.warned:
-            return None
-        self.warned = True
-        minutes = max(1, round(remaining / 60))
-        return (
-            f"idle: this sandbox stops itself in about {minutes} min and saves /work; "
-            f"press h to hold it {HOLD_HOURS:g}h"
+    def update(self, errors: dict[str, str | None] | None = None, **changes) -> None:
+        """Replace snapshot fields; a None in `errors` clears that source's error."""
+        merged: dict[str, str | None] = {**self.snapshot.errors, **(errors or {})}
+        self.snapshot = replace(
+            self.snapshot,
+            errors={source: text for source, text in merged.items() if text},
+            **changes,
         )
 
-
-class Poller:
-    """Refreshes a Snapshot in a background thread: one exec per `interval`."""
-
-    def __init__(
-        self,
-        box: Box,
-        interval: float = 3.0,
-        on_change: Callable[[], None] | None = None,
-    ) -> None:
-        self.box = box
-        self.interval = interval
-        self.on_change = on_change or (lambda: None)
-        self.snapshot = Snapshot()
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._wake = threading.Event()
-        self._polls = 0
-        self._next_state = 0.0
-        self._next_logs = 0.0
-        self._next_cost = 0.0
-        self._state_requested = False
-
-    def update(
-        self,
-        errors: dict[str, str | None] | None = None,
-        *,
-        if_runner: str | None = None,
-        **changes,
-    ) -> None:
-        """Replace snapshot fields; a None in `errors` clears that source's error.
-
-        With `if_runner`, nothing changes unless that is still the runner.
-        """
-        with self._lock:
-            if if_runner and self.snapshot.runner_id != if_runner:
-                return
-            merged: dict[str, str | None] = {**self.snapshot.errors, **(errors or {})}
-            snapshot = replace(
-                self.snapshot,
-                errors={source: text for source, text in merged.items() if text},
-                **changes,
-            )
-            active = waits(snapshot)
-            since = {k: v for k, v in snapshot.since.items() if k in active}
-            for wait in active - since.keys():
-                since[wait] = time.time()
-            self.snapshot = replace(snapshot, since=since)
-        self.on_change()
-
-    def say(self, message: str, seconds: float = 10.0) -> None:
-        """Show a status line in the footer for a while."""
-        self.update(message=clean(message), message_until=time.time() + seconds)
-
-    def refresh_state(self) -> None:
-        """Ask for runner state on the next tick (after an action)."""
-        self._state_requested = True
-        self._wake.set()
-
-    def poll_once(self, cost: bool = True) -> None:
-        """Refresh what is due; `cost` starts the usage lookup in a thread when due."""
+    def poll_once(self) -> None:
+        """Refresh the runner state and, while a runner is up, the probe."""
         now = time.time()
-        if now >= self._next_state or self._state_requested:
-            self._state_requested = False
-            try:
-                self.update(
-                    state=self.box.state(), state_at=now, errors={"state": None}
-                )
-            except Exception as exc:
-                self.update(errors={"state": _short(exc)})
-            # After the state, so a slow lookup never delays it; the view only
-            # draws what is already known.
-            self.box.owner()
-            self._next_state = now + STATE_INTERVAL
+        try:
+            self.update(state=self.box.state(), state_at=now, errors={"state": None})
+        except Exception as exc:
+            self.update(errors={"state": _short(exc)})
+        # After the state, so a slow lookup never delays it.
+        self.box.owner()
         runner_id = self.snapshot.runner_id
         if self.snapshot.cost_runner != runner_id:
             # Another runner (or none): the old run's cost is not this one's.
@@ -395,40 +248,21 @@ class Poller:
                 cost=None,
                 cost_runner=runner_id,
                 cost_hidden=False,
-                cost_stale=False,
-                history={},
                 errors={"cost": None},
             )
-            self._next_cost = 0.0
         if not runner_id:
-            if self.snapshot.probe is not None or self.snapshot.logs:
+            if self.snapshot.probe is not None:
                 # A stopped box has no live state; drop the last runner's.
-                self.update(probe=None, probe_at=None, logs=[], history={})
+                self.update(probe=None, probe_at=None)
             return
-        start = time.time()
         try:
-            probe = self.probe(runner_id)
             self.update(
-                probe=probe,
+                probe=self.probe(runner_id),
                 probe_at=time.time(),
-                probe_ms=(time.time() - start) * 1000,
-                history=record_history(self.snapshot.history, probe, time.time()),
                 errors={"probe": None},
             )
         except Exception as exc:
             self.update(errors={"probe": _short(exc)})
-        if now >= self._next_logs:
-            since = datetime.now(timezone.utc) - timedelta(minutes=LOG_MINUTES)
-            try:
-                logs = self.box.logs(runner_id, log_rows(), since)
-                self.update(logs=clean(logs), errors={"logs": None})
-            except Exception as exc:
-                self.update(errors={"logs": _short(exc)})
-            self._next_logs = now + LOG_INTERVAL
-        if cost and now >= self._next_cost:
-            self._next_cost = now + COST_INTERVAL
-            # In its own thread: a slow answer must not hold up the probe.
-            threading.Thread(target=self.refresh_cost, daemon=True).start()
 
     def probe(self, runner_id: str) -> dict:
         """One run of the box's probe, parsed."""
@@ -450,7 +284,7 @@ class Poller:
         return probe
 
     def refresh_cost(self) -> None:
-        """Update the run's cost; a failure keeps the last cost, marked stale."""
+        """Update the run's cost; a failure keeps the last cost."""
         state, state_at = self.snapshot.state, self.snapshot.state_at
         runner_id = self.snapshot.runner_id
         if not (state and state.runner and state_at and runner_id):
@@ -464,70 +298,23 @@ class Poller:
                 reason += (
                     " (on another host, point FAL_PLATFORM_URL at its platform API)"
                 )
-            changes: dict[str, Any] = {"cost_stale": True, "errors": {"cost": reason}}
+            changes: dict[str, Any] = {"errors": {"cost": reason}}
         else:
             changes = {
                 "cost": cost,
                 "cost_hidden": cost is None,
-                "cost_stale": False,
                 "errors": {"cost": None},
             }
-        # The runner may have been replaced while the platform was answering.
-        self.update(if_runner=runner_id, **changes)
+        self.update(**changes)
 
     def prime(self) -> None:
         """Poll until the first probe: the first poll may only find the runner."""
-        self.poll_once(cost=False)
+        self.poll_once()
         if self.snapshot.probe is None:
-            self.poll_once(cost=False)
-        self.refresh_cost()
-
-    def run(self) -> None:
-        while not self._stop.is_set():
             self.poll_once()
-            self._wake.wait(self.interval)
-            self._wake.clear()
-
-    def start(self) -> threading.Thread:
-        thread = threading.Thread(
-            target=self.run, daemon=True, name="fal-dev-dash-poller"
-        )
-        thread.start()
-        return thread
-
-    def stop(self) -> None:
-        self._stop.set()
-        self._wake.set()
+        self.refresh_cost()
 
 
 def _short(exc: BaseException) -> str:
     text = str(exc) or exc.__class__.__name__
     return clean(" ".join(text.split())[:300])
-
-
-def hold(box: Box) -> str:
-    if box.hold(HOLD_HOURS):
-        return f"idle shutdown held for {HOLD_HOURS:g}h"
-    return "a longer hold is already in place; kept it"
-
-
-def down(box: Box) -> str:
-    box.down()
-    return "stopped: /work saved, scaled to 0"
-
-
-def open_shell(box: Box, runner_id: str) -> None:
-    """Open a shell in a child process.
-
-    `fal runners shell` leaves a thread blocked reading stdin, which in this
-    process would swallow the next key.
-    """
-    command = [sys.executable, "-m", "fal", "runners", "shell", runner_id]
-    if box.account.fal_team:
-        command += ["--team", box.account.fal_team]
-    if box.host:
-        command += ["--host", box.host]
-    # close_fds=False lets subprocess use posix_spawn, which skips gRPC's fork
-    # handlers. With the poller's channel live, those stall fork() for about
-    # 60 s, so the shell would take a minute to appear.
-    subprocess.run(command, check=False, close_fds=False)

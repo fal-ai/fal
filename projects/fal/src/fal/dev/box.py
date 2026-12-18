@@ -1,6 +1,6 @@
 """A personal, persistent dev box: a private fal app kept at one runner while in use.
 
-`fal sandbox deploy` deploys remote/box_app.py as `sandbox-<name>` (an older box
+`fal sandbox update` deploys remote/box_app.py as `sandbox-<name>` (an older box
 keeps `devbox-<name>`); `up` and `down` scale it between one runner and none. Its
 files live on /data, so they survive restarts: the box's own team-owned volume
 (named like the app) mounted at /data, or with --team-data the team-shared /data.
@@ -49,7 +49,7 @@ POLL_SECONDS = 10
 SSH_READY_MARKER = b"__devbox_sshd_ready__\n"
 # Pythons the default image's torch pin has wheels for.
 SUPPORTED_PYTHON = ((3, 10), (3, 13))
-# `--dockerfile default` drops a remembered custom image.
+# `--agent-dockerfile default` drops a remembered custom image.
 DEFAULT_IMAGE = "default"
 # Commands on the runner that take longer than this are given up on.
 RUN_TIMEOUT_SECONDS = 60
@@ -91,17 +91,6 @@ COLD_START_MINUTES = 4
 def log(message: str) -> None:
     # stderr: under ssh-proxy, stdout is the SSH connection.
     print(message, file=sys.stderr, flush=True)
-
-
-def local_starship_config() -> str:
-    """Your starship.toml, the only file `--starship` sends to the box."""
-    path = Path(os.environ.get("STARSHIP_CONFIG") or "~/.config/starship.toml")
-    path = path.expanduser()
-    if not path.is_file():
-        raise DevError(
-            f"no starship config at {path}; create one or set $STARSHIP_CONFIG"
-        )
-    return path.read_text()
 
 
 def fal_spec(version: str) -> str:
@@ -596,19 +585,8 @@ class Box:
         app = self.app_info()
         if app is None:
             return BoxState("stopped", None, None)
-        code, runner = derive_state(app, self.runners(), self._live_code(app))
+        code, runner = derive_state(app, self.runners(), live_code(app))
         return BoxState(code, app, runner)
-
-    def _request_idle(self) -> bool:
-        """A served project box: it runs at min_concurrency 0 between requests."""
-        from fal.dev.project_box import saved_project
-
-        return bool(saved_project(self).get("idle_shutdown"))
-
-    def _live_code(self, app: AliasInfo | None) -> str:
-        if app and not app.min_concurrency and self._request_idle():
-            return "running"
-        return live_code(app)
 
     def require_runner(self) -> str:
         """The live runner's id."""
@@ -628,7 +606,7 @@ class Box:
                 fixes=[(f"fal sandbox up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
-        if not self.armed() and not self._request_idle():
+        if not self.armed():
             raise DevError(
                 f"sandbox {self.name} is shutting down",
                 title="the sandbox is shutting down",
@@ -803,7 +781,7 @@ class Box:
             raise DevError(
                 f"no such secret: {', '.join(missing)}. Secrets belong to the team; "
                 f"create one with: fal secrets set {missing[0]}=<value>, or stop "
-                f"asking for it with: fal sandbox deploy --unset-secret {missing[0]}",
+                f"asking for it with: fal sandbox update --unset-secret {missing[0]}",
                 title="unknown secret",
             )
 
@@ -814,7 +792,6 @@ class Box:
         num_gpus: int = config.DEFAULT_NUM_GPUS,
         idle_minutes: int = config.DEFAULT_IDLE_MINUTES,
         claude: bool = False,
-        starship: bool = False,
         no_save: bool = False,
         dockerfile: str | None = None,
         team_data: bool = False,
@@ -843,8 +820,9 @@ class Box:
             if not Path(dockerfile).is_file():
                 raise DevError(
                     f"the sandbox's Dockerfile is gone: {dockerfile}. Pass "
-                    "--dockerfile "
-                    f"<path>, or --dockerfile {DEFAULT_IMAGE} for the default image"
+                    "--agent-dockerfile "
+                    f"<path>, or --agent-dockerfile {DEFAULT_IMAGE} "
+                    "for the default image"
                 )
         python = sys.version_info[:2]
         if not dockerfile and not SUPPORTED_PYTHON[0] <= python <= SUPPORTED_PYTHON[1]:
@@ -852,7 +830,7 @@ class Box:
             raise DevError(
                 "the sandbox runs your Python version, and the default image supports "
                 f"Python {low} to {high}; run fal with one of those, or pass "
-                "--dockerfile"
+                "--agent-dockerfile"
             )
         if dockerfile and not Path(dockerfile).is_file():
             raise DevError(f"no such Dockerfile: {dockerfile}")
@@ -863,9 +841,9 @@ class Box:
         current_type = (
             existing.machine_types[0] if existing and existing.machine_types else None
         )
-        check_limits(machine_type or current_type or config.DEFAULT_GPU, num_gpus)
-        # Read first: a missing config must not fail after the box was stopped.
-        starship_toml = local_starship_config() if starship else ""
+        check_limits(
+            machine_type or current_type or config.DEFAULT_MACHINE_TYPE, num_gpus
+        )
         secret_names, user_env = merge_user_env(
             remembered,
             secrets,
@@ -897,7 +875,7 @@ class Box:
                 raise
             if not stopped:
                 raise DevError(
-                    "the sandbox is still shutting down; run `fal sandbox deploy` "
+                    "the sandbox is still shutting down; run `fal sandbox update` "
                     "again, "
                     "then `fal sandbox up`"
                 )
@@ -906,11 +884,11 @@ class Box:
             # revision must start from that save.
             raise DevError(
                 "the sandbox is still saving and shutting down; run `fal sandbox "
-                "deploy` "
+                "update` "
                 "again in a few minutes"
             )
         current = app.machine_types[0] if app and app.machine_types else None
-        machine_type = machine_type or current or config.DEFAULT_GPU
+        machine_type = machine_type or current or config.DEFAULT_MACHINE_TYPE
         settings = {
             config.ENV_NAME: self.name,
             config.ENV_APP: self.app,
@@ -926,7 +904,6 @@ class Box:
             config.ENV_PYTHON_VERSION: f"{sys.version_info[0]}.{sys.version_info[1]}",
             config.ENV_FAL_SPEC: fal_spec(__version__),
             config.ENV_VOLUME: volume or "",
-            config.ENV_STARSHIP: starship_toml,
             config.ENV_SECRETS: ",".join(secret_names),
             config.ENV_USER_ENV: json.dumps(user_env) if user_env else "",
         }
@@ -952,7 +929,7 @@ class Box:
         except BaseException:
             if not was_stopped:
                 self._say(
-                    "the sandbox was stopped for the deploy; start it with: fal "
+                    "the sandbox was stopped for the update; start it with: fal "
                     "sandbox up"
                 )
             raise
@@ -1156,7 +1133,8 @@ class Box:
             self._finish("runner")
         if runner is None:
             fixes = [(f"fal sandbox up --timeout {timeout * 2}", "wait longer")]
-            if machine_type and machine_type != "GPU-RTXPRO6000":
+            gpu = machine_type and config.is_gpu(machine_type)
+            if gpu and machine_type != "GPU-RTXPRO6000":
                 fixes.append(
                     ("fal sandbox up --machine-type GPU-RTXPRO6000", "another GPU type")
                 )
@@ -1175,7 +1153,7 @@ class Box:
             )
             raise DevError(
                 f"no machine became ready within {timeout}s{unreachable}; {outcome}",
-                title="no GPU came free",
+                title="no machine came free",
                 fixes=fixes,
                 code=EXIT_TIMEOUT,
             )
@@ -1186,7 +1164,6 @@ class Box:
         timeout: int,
         machine_type: str | None = None,
         on_wait: Callable[[str], None] | None = None,
-        starship: bool = False,
         take_over: bool = False,
         secrets: list[str] | None = None,
         set_env: dict[str, str] | None = None,
@@ -1195,31 +1172,19 @@ class Box:
 
         check_limits(machine_type)
         exists = self.app_info() is not None
-        if exists:
-            ignored = [
-                flag
-                for flag, given in (
-                    ("--starship", starship),
-                    ("--secret", secrets),
-                    ("--set-env", set_env),
-                )
-                if given
-            ]
-            if ignored:
-                self._say(
-                    f"warning: {', '.join(ignored)} ignored: the sandbox already "
-                    "exists. "
-                    "Apply them with: fal sandbox deploy (it restarts the sandbox)"
-                )
+        if exists and (secrets or set_env):
+            raise DevError(
+                "--secret and --set-env apply only when the sandbox is created. "
+                "Apply them with: fal sandbox update"
+            )
         if not exists:
             if self.progress is None:
                 log(
                     f"{self.app} does not exist yet; "
-                    "deploying it with the default image ..."
+                    "creating it with the default image ..."
                 )
             summary = self.deploy(
                 machine_type=machine_type,
-                starship=starship,
                 hint=False,
                 take_over=take_over,
                 secrets=secrets,
@@ -1253,14 +1218,6 @@ class Box:
             raise DevError(
                 f"a hold is more than 0 and at most {config.MAX_HOLD_HOURS} hours "
                 f"({config.MAX_HOLD_HOURS // 24} days); got {hours:g}",
-                code=EXIT_USAGE,
-            )
-        if self._request_idle():
-            # No watchdog reads the hold file on a project runner, so nothing would
-            # ever scale the box back down.
-            raise DevError(
-                "hold is not supported on project sandboxes; they stop when idle. "
-                "Remove idle_timeout from the project config and redeploy instead",
                 code=EXIT_USAGE,
             )
         live = newest_live(self.runners())
@@ -1338,7 +1295,7 @@ class Box:
             ) from None
         return until if until > time.time() else None
 
-    def destroy(self) -> tuple[list[str], bool]:
+    def delete(self) -> tuple[list[str], bool]:
         """Kill the runners and delete the app. Its volume is kept: there is no API.
 
         Returns the killed runner ids and whether the app still existed.
@@ -1357,7 +1314,7 @@ class Box:
         """
         from rich.console import Console
 
-        from fal.dev.project_box import prepare_ssh, restore_idle, saved_project
+        from fal.dev.project_box import prepare_ssh, saved_project
 
         if _is_windows():
             # Checked before anything starts: a box woken here would bill unused.
@@ -1365,7 +1322,7 @@ class Box:
         project = saved_project(self)
         if project and not project.get("ssh"):
             raise DevError(
-                "Enable ssh = true in [features] and run fal sandbox deploy."
+                "Enable ssh = true in [features] and run fal sandbox update."
             )
 
         # Editors give up on a failed connect, so ride out brief fal API errors.
@@ -1377,18 +1334,10 @@ class Box:
                 if attempt == 2:
                     raise
                 time.sleep(5)
-        request_idle = bool(project and project.get("idle_shutdown"))
         if state.runner and state.runner.state in LIVE_STATES:
-            if state.code == "stopping" and not request_idle:
+            if state.code == "stopping":
                 self.scale(1)
-                runner_id = state.runner.runner_id
-            elif request_idle:
-                # A served project runs with min_concurrency=0 between requests.
-                # Re-arm and wait: the runner observed above may be reaped before
-                # sshd receives the connection.
-                runner_id = self.start(timeout).runner_id
-            else:
-                runner_id = state.runner.runner_id
+            runner_id = state.runner.runner_id
         else:
             log(
                 f"fal sandbox: starting sandbox {self.app} (about {COLD_START_MINUTES} "
@@ -1405,27 +1354,23 @@ class Box:
             f"&& exec /usr/sbin/sshd -i -f {config.SSHD_CONFIG} -E {sshd_log}"
         )
         out = _HoldUntilMarker(sys.stdout.buffer)
-        try:
-            if project:
-                prepare_ssh(self, runner_id, project)
-            code = shell_session(
-                self.client,
-                runner_id,
-                ["sh", "-c", remote, "sh", *local_public_keys()],
-                interactive=True,
-                remote_tty=False,
-                # Errors go to stderr: stdout is the SSH connection.
-                console=Console(stderr=True),
-                stdout=out,
-            )
-        finally:
-            if request_idle:
-                restore_idle(self)
+        if project:
+            prepare_ssh(self, runner_id, project)
+        code = shell_session(
+            self.client,
+            runner_id,
+            ["sh", "-c", remote, "sh", *local_public_keys()],
+            interactive=True,
+            remote_tty=False,
+            # Errors go to stderr: stdout is the SSH connection.
+            console=Console(stderr=True),
+            stdout=out,
+        )
         if not out.ready:
             sys.stderr.write(out.seen.decode(errors="replace"))
             raise DevError(
                 "could not start SSH on the sandbox (redeploy it with `fal sandbox "
-                "deploy`): "
+                "update`): "
                 f"exit {code}"
             )
         return code
@@ -1439,7 +1384,7 @@ def ssh_config(
     note: str | None = None,
     alias: str | None = None,
 ) -> str:
-    """An ~/.ssh/config entry for Cursor / VS Code Remote-SSH.
+    """An ~/.ssh/config entry for Tern, Cursor or VS Code Remote-SSH.
 
     `note` is one comment line placed above the ProxyCommand. `alias` is the ssh
     host name, the box's app name (`devbox-<name>` for an older box).

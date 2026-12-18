@@ -5,9 +5,7 @@ Layout:
 - cli/: the `fal sandbox` command line. parser.py defines every command and
   imports nothing heavy; a command's handler is imported only when it runs.
 - box.py, state.py: the laptop side of a box.
-- dash/: the `fal sandbox dash` terminal dashboard.
-- media/: image and video results shown inline in the terminal
-  (`fal sandbox view`).
+- dash/: the sandbox status model (probe parsing, snapshot) and its rendering.
 - remote/: what runs on the box (its fal App, the dashboard probe). It never
   imports the laptop side.
 

@@ -39,8 +39,6 @@ def _private_box_options(
     *,
     machine_type: str | None,
     num_gpus: int | None,
-    workspace: bool,
-    idle_timeout: int | None,
 ) -> Options:
     """Copy an app's prepared environment without inheriting its runtime access."""
     result = deepcopy(options)
@@ -48,24 +46,21 @@ def _private_box_options(
         result.host.pop(key, None)
     # Omitting this field grants all default-exposed account secrets.
     result.host["secrets"] = []
-    if workspace:
-        # The source app's startup, health policy and traffic tuning belong to
-        # its service. A workspace has a separate holder and readiness path.
-        for key in (
-            "metadata",
-            "metrics_port",
-            "health_check_config",
-            "max_multiplexing",
-            "setup_function",
-        ):
-            result.host.pop(key, None)
+    # The source app's startup, health policy and traffic tuning belong to
+    # its service. A workspace has a separate holder and readiness path.
+    for key in (
+        "metadata",
+        "metrics_port",
+        "health_check_config",
+        "max_multiplexing",
+        "setup_function",
+    ):
+        result.host.pop(key, None)
 
     # A devbox is one private runner.  Keep it stopped after deploy: the box
     # command owns the explicit start, so an interrupted deploy cannot bill.
     result.host["min_concurrency"] = 0
     result.host["max_concurrency"] = 1
-    if idle_timeout is not None:
-        result.host["keep_alive"] = idle_timeout * 60
     if machine_type is not None:
         result.host["machine_type"] = machine_type
     if num_gpus is not None:
@@ -127,11 +122,9 @@ def prepare_box(
     app: str | None,
     dockerfile: Path | None,
     name: str,
-    serve: bool,
     owner: str,
     machine_type: str | None,
     num_gpus: int | None,
-    idle_timeout: int | None = None,
 ) -> PreparedDeployment:
     """Resolve one source into an isolated, private box deployment.
 
@@ -141,8 +134,6 @@ def prepare_box(
     """
     if (app is None) == (dockerfile is None):
         raise ValueError("Specify exactly one of app or dockerfile.")
-    if dockerfile is not None and serve:
-        raise ValueError("A bare Dockerfile only supports workspace mode.")
 
     if app is not None:
         # Do not pass the private identity into this call. Named app references
@@ -163,30 +154,27 @@ def prepare_box(
         source.loaded.function.options,
         machine_type=machine_type,
         num_gpus=num_gpus,
-        workspace=not serve,
-        idle_timeout=idle_timeout,
     )
     loaded = replace(source.loaded, function=target, app_name=name, app_auth="private")
 
-    if not serve:
-        if _is_image_only(loaded):
-            # The direct adapter owns its probe/startup options.  It must see
-            # the copied options, never the source deployment's mutable object.
-            from fal.dev.direct import workspace_options
+    if _is_image_only(loaded):
+        # The direct adapter owns its probe/startup options.  It must see
+        # the copied options, never the source deployment's mutable object.
+        from fal.dev.direct import workspace_options
 
-            target.options = workspace_options(target.options)
-        else:
-            target = _workspace_holder(source.host, target.options)
-            target.app_name = name
-            target.app_auth = "private"
-            # Do not register the source app's serialized module alongside the
-            # holder: it may carry target-only metadata and imports.
-            loaded = replace(
-                loaded,
-                function=target,
-                source_code=None,
-                class_name="WorkspaceHolder",
-            )
+        target.options = workspace_options(target.options)
+    else:
+        target = _workspace_holder(source.host, target.options)
+        target.app_name = name
+        target.app_auth = "private"
+        # Do not register the source app's serialized module alongside the
+        # holder: it may carry target-only metadata and imports.
+        loaded = replace(
+            loaded,
+            function=target,
+            source_code=None,
+            class_name="WorkspaceHolder",
+        )
 
     app_data = replace(
         source.app_data,

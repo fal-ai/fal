@@ -173,13 +173,13 @@ def confirm_deploy(
     box = f"{name} ({app})" if name else app
     if not sys.stdin.isatty():
         raise DevError(
-            f"{owner}; pass --yes to deploy {box} anyway",
+            f"{owner}; pass --yes to update {box} anyway",
             title="team has production apps",
-            fixes=[("--yes", "deploy next to them")],
+            fixes=[("--yes", "update next to them")],
             code=EXIT_AUTH,
         )
     err = Console(stderr=True)
-    warn(f"{owner}. {box} would be deployed next to them.", err)
+    warn(f"{owner}. {box} would be updated next to them.", err)
     if not Confirm.ask("Continue?", default=False, console=err):
         raise DevError("cancelled")
     if confirmed:

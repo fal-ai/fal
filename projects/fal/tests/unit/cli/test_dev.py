@@ -35,26 +35,22 @@ def _run(monkeypatch, module, handler, argv):
 
 
 def test_dev_deploy_defaults(monkeypatch):
-    args = _run(monkeypatch, "box", "deploy", ["sandbox", "deploy"])
+    args = _run(monkeypatch, "box", "update", ["sandbox", "update"])
 
     assert args.name is None
     assert args.machine_type is None
     # Unset here; the classic deploy handler falls back to the config defaults.
     assert args.num_gpus is None
     assert args.idle_minutes is None
-    assert not args.starship
     assert not args.no_save
     assert args.dockerfile is None
     assert not args.team_data
-    assert parse_args(["sandbox", "deploy", "--team-data"]).team_data
+    assert parse_args(["sandbox", "update", "--team-data"]).team_data
 
 
 def test_dev_box_commands_run_their_handlers(monkeypatch):
     up = _run(monkeypatch, "box", "up", ["sandbox", "up", "--machine-type", "GPU-B200"])
     assert up.machine_type == "GPU-B200"
-    assert not up.starship
-    assert parse_args(["sandbox", "up", "--starship"]).starship
-    assert parse_args(["sandbox", "deploy", "--starship"]).starship
     assert _run(monkeypatch, "box", "down", ["sandbox", "down", "--no-save"]).no_save
     proxy = _run(
         monkeypatch, "box", "ssh_proxy", ["sandbox", "ssh-proxy", "--name", "k"]
@@ -86,7 +82,7 @@ def test_dev_accepts_team():
 
 
 @pytest.mark.parametrize("name", ["Bad", "-x", "a" * 41, "has_underscore"])
-@pytest.mark.parametrize("command", ["status", "dash"])
+@pytest.mark.parametrize("command", ["status", "hold"])
 def test_dev_rejects_invalid_box_names(command, name):
     with pytest.raises(FalParserExit):
         parse_args(["sandbox", *command.split(), "--name", name])
@@ -99,20 +95,6 @@ def test_dev_exec_help_explains_shell_syntax(capsys):
     assert "need bash -c" in out
     assert "exec -- bash -c 'df -h && ls /work'" in out
     assert "python -u" in out
-
-
-def test_dev_group_includes_dash(monkeypatch):
-    assert _run(monkeypatch, "dash", "dash", ["sandbox", "dash", "--once"]).once
-    assert _run(monkeypatch, "box", "up", ["sandbox", "up", "--dash"]).dash
-
-
-def test_dev_names_are_flags_everywhere(monkeypatch):
-    assert (
-        _run(monkeypatch, "dash", "dash", ["sandbox", "dash", "--name", "k"]).name
-        == "k"
-    )
-    with pytest.raises(FalParserExit):
-        parse_args(["sandbox", "dash", "k"])
 
 
 def test_default_name_from_env(monkeypatch):
@@ -155,8 +137,8 @@ def test_building_the_parsers_imports_no_handler_module():
         "import sys\n"
         "from fal.cli.main import parse_args\n"
         "commands = [\n"
-        "    'deploy', 'up', 'down', 'status', 'shell', 'exec', 'logs', 'hold',\n"
-        "    'ssh-config', 'ssh-proxy', 'dash',\n"
+        "    'update', 'up', 'down', 'status', 'shell', 'exec', 'logs', 'hold',\n"
+        "    'ssh-config', 'ssh-proxy',\n"
         "]\n"
         "for command in commands:\n"
         "    try:\n"
@@ -192,17 +174,11 @@ def test_every_dev_command_resolves_its_handler():
         if isinstance(action, argparse._SubParsersAction)
     )
     leaves = list(_leaf_parsers(dev))
-    assert len(leaves) >= 15
+    assert len(leaves) >= 13
     for leaf in leaves:
         module, handler = leaf.get_default("func").__name__.split(".")
         implementation = importlib.import_module(f"fal.dev.cli.{module}")
         assert callable(getattr(implementation, f"cmd_{handler}")), leaf.prog
-
-
-def test_dev_dash_takes_no_app_or_idle_override():
-    for flag in (["x"], ["--idle-minutes", "30"]):
-        with pytest.raises(FalParserExit):
-            parse_args(["sandbox", "dash", *flag])
 
 
 def _runner(runner_id, state, uptime):
@@ -399,15 +375,15 @@ def test_creating_commands_remember_the_name_only_after_they_succeed(monkeypatch
     _patch_get_box(monkeypatch, box)
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
     monkeypatch.setattr(box_commands, "_confirm_deploy", lambda *a: None)
-    args = parse_args(["sandbox", "deploy", "--name", "typo"])
+    args = parse_args(["sandbox", "update", "--name", "typo"])
 
     with pytest.raises(RuntimeError):
-        box_commands.cmd_deploy(args)
+        box_commands.cmd_update(args)
     assert resolve_name(parse_args(["sandbox", "status"])) != "typo"
 
     box.deploy.side_effect = None
     box.deploy.return_value = "ok"
-    box_commands.cmd_deploy(args)
+    box_commands.cmd_update(args)
     assert resolve_name(parse_args(["sandbox", "status"])) == "typo"
 
 
@@ -477,12 +453,12 @@ def test_dev_list_status_and_destroy_parse(monkeypatch):
     assert not hasattr(listed, "name")
     assert _run(monkeypatch, "box", "status", ["sandbox", "status", "--json"]).json
     assert not _run(monkeypatch, "box", "status", ["sandbox", "status"]).json
-    destroy = _run(monkeypatch, "box", "destroy", ["sandbox", "destroy", "--name", "x"])
+    destroy = _run(monkeypatch, "box", "delete", ["sandbox", "delete", "--name", "x"])
     assert destroy.name == "x"
     assert not destroy.yes
-    assert parse_args(["sandbox", "destroy", "--yes"]).yes
+    assert parse_args(["sandbox", "delete", "--yes"]).yes
     with pytest.raises(FalParserExit):
-        parse_args(["sandbox", "destroy", "--keep-data"])
+        parse_args(["sandbox", "delete", "--keep-data"])
 
 
 def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
@@ -490,7 +466,7 @@ def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
     box.name = app.removeprefix("devbox-")
     box.volume = app
     box.app_info.return_value = MagicMock() if exists else None
-    box.destroy.return_value = (["r1", "r2"], True)
+    box.delete.return_value = (["r1", "r2"], True)
 
     def get_box(args, **kw):
         assert kw == {"remember": False, "remember_team": False}
@@ -501,14 +477,14 @@ def _destroy_box(monkeypatch, exists=True, app="devbox-gone"):
 
 
 def _destroy_args(**values):
-    args = parse_args(["sandbox", "destroy", "--name", "gone"])
+    args = parse_args(["sandbox", "delete", "--name", "gone"])
     args.console = MagicMock()
     for key, value in values.items():
         setattr(args, key, value)
     return args
 
 
-def test_destroy_with_yes_deletes_forgets_and_says_the_volume_is_kept(
+def test_delete_with_yes_deletes_forgets_and_says_the_volume_is_kept(
     monkeypatch, tmp_path
 ):
     box = _destroy_box(monkeypatch)
@@ -516,9 +492,9 @@ def test_destroy_with_yes_deletes_forgets_and_says_the_volume_is_kept(
     state.update_box("devbox-gone", args.host, team="t")
     state.update(tmp_path, args.host, name="gone")
 
-    box_commands.cmd_destroy(args)
+    box_commands.cmd_delete(args)
 
-    box.destroy.assert_called_once()
+    box.delete.assert_called_once()
     assert state.load_box("devbox-gone", args.host) == {}
     assert "name" not in state.load(tmp_path, args.host)
     said = " ".join(str(c.args[0]) for c in args.console.print.call_args_list)
@@ -527,14 +503,14 @@ def test_destroy_with_yes_deletes_forgets_and_says_the_volume_is_kept(
     assert "fal sandbox up --name gone" in said
 
 
-def test_destroy_with_yes_needs_an_explicit_name(monkeypatch):
+def test_delete_with_yes_needs_an_explicit_name(monkeypatch):
     from fal.dev.errors import DevError
 
     box = _destroy_box(monkeypatch)
 
     with pytest.raises(DevError, match="--yes needs --name"):
-        box_commands.cmd_destroy(_destroy_args(yes=True, name=None))
-    box.destroy.assert_not_called()
+        box_commands.cmd_delete(_destroy_args(yes=True, name=None))
+    box.delete.assert_not_called()
 
 
 def test_list_does_not_remember_the_team(monkeypatch):
@@ -557,21 +533,21 @@ def test_list_does_not_remember_the_team(monkeypatch):
     assert seen["remember"] is False
 
 
-def test_destroy_without_a_terminal_requires_yes(monkeypatch):
+def test_delete_without_a_terminal_requires_yes(monkeypatch):
     from fal.dev.errors import DevError
 
     box = _destroy_box(monkeypatch)
     monkeypatch.setattr(box_commands.sys, "stdin", MagicMock(isatty=lambda: False))
 
     with pytest.raises(DevError, match="--yes"):
-        box_commands.cmd_destroy(_destroy_args())
-    box.destroy.assert_not_called()
+        box_commands.cmd_delete(_destroy_args())
+    box.delete.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "typed, deleted", [("gone", True), ("nope", False), ("  gone ", True)]
 )
-def test_destroy_on_a_terminal_needs_the_box_name_typed(monkeypatch, typed, deleted):
+def test_delete_on_a_terminal_needs_the_box_name_typed(monkeypatch, typed, deleted):
     from fal.dev.errors import DevError
 
     box = _destroy_box(monkeypatch)
@@ -579,32 +555,32 @@ def test_destroy_on_a_terminal_needs_the_box_name_typed(monkeypatch, typed, dele
     monkeypatch.setattr(box_commands.Prompt, "ask", lambda *a, **k: typed)
 
     if deleted:
-        box_commands.cmd_destroy(_destroy_args())
-        box.destroy.assert_called_once()
+        box_commands.cmd_delete(_destroy_args())
+        box.delete.assert_called_once()
     else:
         with pytest.raises(DevError, match="cancelled"):
-            box_commands.cmd_destroy(_destroy_args())
-        box.destroy.assert_not_called()
+            box_commands.cmd_delete(_destroy_args())
+        box.delete.assert_not_called()
 
 
-def test_destroy_refuses_what_is_not_a_devbox(monkeypatch):
+def test_delete_refuses_what_is_not_a_devbox(monkeypatch):
     from fal.dev.errors import DevError
 
     box = _destroy_box(monkeypatch, app="dev-other")
 
     with pytest.raises(DevError, match="not a sandbox"):
-        box_commands.cmd_destroy(_destroy_args(yes=True))
-    box.destroy.assert_not_called()
+        box_commands.cmd_delete(_destroy_args(yes=True))
+    box.delete.assert_not_called()
 
 
-def test_destroy_of_a_missing_box_is_an_error(monkeypatch):
+def test_delete_of_a_missing_box_is_an_error(monkeypatch):
     from fal.dev.errors import DevError
 
     box = _destroy_box(monkeypatch, exists=False)
 
     with pytest.raises(DevError, match="no sandbox named"):
-        box_commands.cmd_destroy(_destroy_args(yes=True))
-    box.destroy.assert_not_called()
+        box_commands.cmd_delete(_destroy_args(yes=True))
+    box.delete.assert_not_called()
 
 
 def test_box_destroy_refuses_non_devbox_apps_and_keeps_the_volume(monkeypatch):
@@ -618,11 +594,11 @@ def test_box_destroy_refuses_non_devbox_apps_and_keeps_the_volume(monkeypatch):
         box_module, "_delete_app", lambda *a, **k: calls.append(a) or (["r"], True)
     )
 
-    assert box.destroy() == (["r"], True)
+    assert box.delete() == (["r"], True)
     assert calls[0][0] == "sandbox-demo"
     box.app = "dev-other"
     with pytest.raises(DevError, match="not a sandbox"):
-        box.destroy()
+        box.delete()
 
 
 def test_down_points_at_destroy(monkeypatch):
@@ -632,10 +608,10 @@ def test_down_points_at_destroy(monkeypatch):
 
     box_commands.cmd_down(args)
 
-    assert "fal sandbox destroy" in args.console.print.call_args.args[0]
+    assert "fal sandbox delete" in args.console.print.call_args.args[0]
 
 
-def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
+def test_status_json_prints_the_snapshot_and_exits_zero(monkeypatch):
     from fal.dev.cli import summary
 
     box = MagicMock()
@@ -644,7 +620,7 @@ def test_status_json_prints_the_dash_snapshot_and_exits_zero(monkeypatch):
     snap = MagicMock()
     monkeypatch.setattr(summary, "snapshot", lambda b: snap)
     monkeypatch.setattr(
-        "fal.dev.cli.dash.payload", lambda b, s: '{"info": {"state": "stopped"}}'
+        "fal.dev.cli.summary.payload", lambda b, s: '{"info": {"state": "stopped"}}'
     )
     args = parse_args(["sandbox", "status", "--json"])
     args.console = MagicMock()
@@ -706,7 +682,7 @@ def test_dev_deploy_takes_secrets_and_variables_and_their_removal():
     args = parse_args(
         [
             "sandbox",
-            "deploy",
+            "update",
             "--secret",
             "HF_TOKEN",
             "--secret",
@@ -725,7 +701,7 @@ def test_dev_deploy_takes_secrets_and_variables_and_their_removal():
     assert args.secret == ["HF_TOKEN", "REGISTRY_TOKEN"]
     assert dict(args.set_env) == {"FOO": "a=b", "EMPTY": ""}
     assert args.unset_secret == ["OLD"] and args.unset_env == ["STALE"]
-    defaults = parse_args(["sandbox", "deploy"])
+    defaults = parse_args(["sandbox", "update"])
     assert defaults.secret == [] and defaults.set_env == []
 
 
@@ -748,12 +724,12 @@ def test_dev_up_takes_secrets_and_variables_for_the_first_deploy():
 )
 def test_dev_deploy_rejects_bad_secret_and_variable_names(flags):
     with pytest.raises(FalParserExit):
-        parse_args(["sandbox", "deploy", *flags])
+        parse_args(["sandbox", "update", *flags])
 
 
 def test_deploy_help_says_secrets_are_team_level(capsys):
     with pytest.raises(FalParserExit):
-        parse_args(["sandbox", "deploy", "--help"])
+        parse_args(["sandbox", "update", "--help"])
 
     out = " ".join(capsys.readouterr().out.split())
     assert "--secret passes a team secret by name" in out
@@ -762,7 +738,7 @@ def test_deploy_help_says_secrets_are_team_level(capsys):
     assert "—" not in out
 
 
-def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
+def test_cmd_update_hands_secrets_and_variables_to_the_box(monkeypatch):
     box = _named_box(exists=False)
     box.deploy.return_value = "ok"
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
@@ -770,7 +746,7 @@ def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
     args = parse_args(
         [
             "sandbox",
-            "deploy",
+            "update",
             "--secret",
             "HF_TOKEN",
             "--set-env",
@@ -780,7 +756,7 @@ def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
         ]
     )
 
-    box_commands.cmd_deploy(args)
+    box_commands.cmd_update(args)
 
     kwargs = box.deploy.call_args.kwargs
     assert kwargs["secrets"] == ["HF_TOKEN"]
@@ -791,5 +767,5 @@ def test_cmd_deploy_hands_secrets_and_variables_to_the_box(monkeypatch):
 def test_a_secret_value_slipped_into_a_flag_is_never_echoed(capsys):
     for flags in (["--secret", "HF_TOKEN=hf_leak"], ["--set-env", "hf_leak"]):
         with pytest.raises(FalParserExit):
-            parse_args(["sandbox", "deploy", *flags])
+            parse_args(["sandbox", "update", *flags])
         assert "hf_leak" not in capsys.readouterr().err

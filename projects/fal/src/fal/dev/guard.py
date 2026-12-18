@@ -95,13 +95,13 @@ def check_owner(box: Box, *, take_over: bool) -> None:
         return
     pick = suggested_name(mine, box.name)
     raise DevError(
-        f"{box.app} belongs to {theirs} (you are {mine}); deploying would replace "
+        f"{box.app} belongs to {theirs} (you are {mine}); updating would replace "
         "their sandbox and end their shells",
         title="this sandbox is someone else's",
         fixes=[
-            (f"fal sandbox deploy --name {pick}", "make a sandbox of your own"),
+            (f"fal sandbox update --name {pick}", "make a sandbox of your own"),
             (
-                f"fal sandbox deploy --name {box.name} --take-over",
+                f"fal sandbox update --name {box.name} --take-over",
                 "replace theirs anyway",
             ),
         ],

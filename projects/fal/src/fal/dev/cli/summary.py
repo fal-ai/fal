@@ -1,11 +1,13 @@
 """A box in one place: the ready card after `fal sandbox up`, and `fal sandbox status`.
 
-Both read the same Snapshot the dash draws (one probe of the box, plus the
+Both read the same Snapshot (one probe of the box, plus the
 run's cost when this login may read it).
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import time
 from datetime import timedelta
 
@@ -25,7 +27,7 @@ MUTED = "dim"
 
 
 def snapshot(box: Box) -> Snapshot:
-    """What the dash would show now: runner state, one probe and the cost."""
+    """What a status read shows now: runner state, one probe and the cost."""
     poller = Poller(box)
     poller.prime()
     snap = poller.snapshot
@@ -37,6 +39,40 @@ def snapshot(box: Box) -> Snapshot:
         )
     _correct_uptime(box, snap)
     return snap
+
+
+def _info(box: Box, snapshot: Snapshot) -> dict | None:
+    state = snapshot.state
+    if state is None:
+        return None
+    runner = state.runner
+    return {
+        "name": box.name,
+        "app_name": box.app,
+        "team": box.account.team,
+        "owner": box.owner(),
+        "machine_type": state.machine_type,
+        "state": state.code,
+        "runner_id": runner.runner_id if runner else None,
+        "runner_state": runner.state.value.lower() if runner else None,
+        "uptime_seconds": runner.uptime.total_seconds() if runner else None,
+        "min_concurrency": state.app.min_concurrency if state.app else None,
+        "fetched_at": snapshot.state_at,
+    }
+
+
+def payload(box: Box, snapshot: Snapshot) -> str:
+    """The snapshot as the JSON that `status --json` prints."""
+    cost = dataclasses.asdict(snapshot.cost) if snapshot.cost else None
+    return json.dumps(
+        {
+            "info": _info(box, snapshot),
+            "probe": snapshot.probe,
+            "cost": cost,
+            "errors": snapshot.errors,
+        },
+        default=str,
+    )
 
 
 def _correct_uptime(box: Box, snap: Snapshot) -> None:
@@ -249,7 +285,6 @@ def ready_card(
     commands.add_column(style="bold", no_wrap=True)
     commands.add_column(style=MUTED)
     commands.add_row("shell", "fal sandbox shell", "")
-    commands.add_row("watch", "fal sandbox dash", "usage, idle shutdown, logs")
     commands.add_row(
         "editor", f"ssh {box.app}", "after: fal sandbox ssh-config --install"
     )

@@ -1,4 +1,4 @@
-"""`fal sandbox` box commands: deploy, up, down, shell, logs and friends."""
+"""`fal sandbox` box commands: update, up, down, shell, logs and friends."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from rich.text import Text
 from fal.api.client import SyncServerlessClient
 from fal.cli.runners import LogPrinter, _iter_logs, _stream_logs, shell_session
 from fal.cli.runners import _get_runner_info as get_runner_info
+from fal.console.icons import get_inline_separator_icon as sep
 from fal.dev import config, execute, inventory, project_box, state
 from fal.dev import copy as file_copy
 from fal.dev.box import (
@@ -82,9 +83,7 @@ def _preview(args, project):
         args.console.print("Local preview only. No app imported or runner started.")
 
 
-def cmd_deploy(args):
-    if _json(args) and not getattr(args, "dry_run", False):
-        raise DevError("fal sandbox deploy --json requires --dry-run.")
+def cmd_update(args):
     project = project_box.selection(args)
     if getattr(args, "dry_run", False):
         return _preview(args, project)
@@ -95,25 +94,33 @@ def cmd_deploy(args):
     if project:
         project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
-        if project.idle_timeout is not None:
-            print(
-                f"Deployed {box.app} privately. It stops after "
-                f"{project.idle_timeout} min without requests."
+        message = f"Updated {box.app} privately. Stop manually with fal sandbox down."
+        if _json(args):
+            emit_json(
+                args,
+                {
+                    "app": box.app,
+                    "name": box.name,
+                    "machine_type": args.machine_type
+                    or project.machine_type
+                    or config.DEFAULT_MACHINE_TYPE,
+                    "mode": "workspace",
+                    "message": message,
+                },
             )
         else:
-            print(f"Deployed {box.app} privately. Stop manually with fal sandbox down.")
+            print(message)
         return
     if project_box.saved_project(box):
         raise DevError(
-            "Project sandbox. Pass its app (fal sandbox deploy APP) or another --name."
+            "Project sandbox. Pass its app (fal sandbox update APP) or another --name."
         )
     message = box.deploy(
         machine_type=args.machine_type,
         num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,
         idle_minutes=args.idle_minutes or config.DEFAULT_IDLE_MINUTES,
-        starship=args.starship,
         no_save=args.no_save,
-        dockerfile=args.dockerfile,
+        dockerfile=args.agent_dockerfile,
         team_data=args.team_data,
         take_over=args.take_over,
         secrets=args.secret,
@@ -122,7 +129,20 @@ def cmd_deploy(args):
         unset_env=args.unset_env,
     )
     remember_name(args, box.name)
-    print(message)
+    if _json(args):
+        emit_json(
+            args,
+            {
+                "app": box.app,
+                "name": box.name,
+                "machine_type": args.machine_type
+                or getattr(box.state(), "machine_type", None),
+                "mode": "classic",
+                "message": message,
+            },
+        )
+    else:
+        print(message)
 
 
 def _host(args) -> str | None:
@@ -164,7 +184,11 @@ def _up_steps(box, args, first_deploy: bool, info) -> Steps:
         ("ready", "ready"),
     ]
     types = getattr(info, "machine_types", None)
-    machine = args.machine_type or (types[0] if types else None) or config.DEFAULT_GPU
+    machine = (
+        args.machine_type
+        or (types[0] if types else None)
+        or config.DEFAULT_MACHINE_TYPE
+    )
     account = box.account
     team = "personal" if account.personal else str(account.team or "unnamed")
     steps = Steps(
@@ -200,12 +224,45 @@ def _up_result(box, snap, waited, total, already_running) -> dict:
     }
 
 
+NO_IDLE_SHUTDOWN = (
+    "No idle shutdown for app sandboxes: it bills until you run fal sandbox down."
+)
+
+
+def _reject_create_only(args, box) -> None:
+    """`up` on an existing sandbox cannot apply --secret or --set-env: refuse."""
+    flags = [f"--secret {name}" for name in getattr(args, "secret", None) or []]
+    # Names only: values can be secrets and this lands in terminal and CI logs.
+    flags += [f"--set-env {k}=..." for k, _ in getattr(args, "set_env", None) or []]
+    if not flags:
+        return
+    names = " and ".join(
+        flag
+        for flag, given in (
+            ("--secret", getattr(args, "secret", None)),
+            ("--set-env", getattr(args, "set_env", None)),
+        )
+        if given
+    )
+    target = f" --name {box.name}" if getattr(args, "name", None) else ""
+    raise usage_error(
+        args,
+        f"{names} apply only when the sandbox is created",
+        [
+            (
+                f"fal sandbox update{target} {' '.join(flags)}",
+                "apply them to this sandbox",
+            )
+        ],
+    )
+
+
 def _start_project(args, box, project, saved, started):
     from fal.dev.guard import check_limits
 
     check_limits(args.machine_type)
-    if saved and getattr(args, "secret", None):
-        raise DevError("Use fal sandbox deploy --secret to change an existing sandbox.")
+    if saved:
+        _reject_create_only(args, box)
     if saved and args.machine_type:
         live = newest_live(box.runners())
         if live and live[0].machine_type != args.machine_type:
@@ -215,19 +272,10 @@ def _start_project(args, box, project, saved, started):
         remember_name(args, box.name)
         saved = project_box.saved_project(box)
     err = err_console(args)
-    if not saved.get("idle_shutdown"):
-        err.print(
-            "No automatic idle shutdown. Stop billing with "
-            f"fal sandbox down --name {box.name}."
-        )
     before = time.monotonic()
     runner = box.start(args.timeout, args.machine_type, lambda phase: err.print(phase))
-    # A served project can rely on the platform's request-aware keep_alive timer.
-    # Workspace activity is not visible to that timer, so selection rejects it.
-    idle_timeout = saved.get("idle_minutes")
-    if idle_timeout is not None:
-        project_box.restore_idle(box)
     remember_name(args, box.name)
+    err.print(NO_IDLE_SHUTDOWN, markup=False)
     waited = time.monotonic() - before
     _record_use(box, args, waited if box.was_live is False else None)
     if _json(args):
@@ -235,25 +283,19 @@ def _start_project(args, box, project, saved, started):
             box, None, waited, time.monotonic() - started, box.was_live is True
         )
         card.update(
-            mode=saved["mode"],
+            mode="workspace",
             source=saved["source"],
             runner_id=runner.runner_id,
             machine_type=runner.machine_type,
             persistent=saved["persistent"],
-            idle_shutdown=idle_timeout is not None,
-            idle_minutes=idle_timeout,
+            idle_shutdown=False,
+            idle_minutes=None,
         )
         emit_json(args, card)
     else:
         args.console.print(
-            f"{box.name} ready · {runner.machine_type} · "
-            f"{saved['mode']} · {saved['source']}"
-            + (
-                f" · request-idle shutdown after {idle_timeout} min"
-                if idle_timeout is not None
-                else " · no automatic idle shutdown"
-            )
-            + "\n"
+            f"{box.name} ready {sep()} {runner.machine_type} {sep()} "
+            f"workspace {sep()} {saved['source']} {sep()} idle shutdown: never\n"
             f"fal sandbox shell --name {box.name}    fal sandbox down --name "
             f"{box.name}",
             markup=False,
@@ -266,12 +308,6 @@ def cmd_up(args):
         return _preview(args, project)
     started = time.monotonic()
     _cleanup_on_hangup()
-    if _json(args) and args.dash:
-        raise usage_error(
-            args,
-            "--json prints one result and exits; --dash keeps running",
-            [("fal sandbox up --json", "print the result and exit")],
-        )
     box = get_box(args, creates=True)
     err = err_console(args)
     info = box.app_info()
@@ -285,6 +321,8 @@ def cmd_up(args):
         raise DevError("Project sandbox. Choose another --name for a classic sandbox.")
     if project or saved:
         return _start_project(args, box, project, saved, started)
+    if info is not None:
+        _reject_create_only(args, box)
     steps = _up_steps(box, args, info is None, info)
     box.progress = steps
     steps.open()
@@ -305,7 +343,6 @@ def cmd_up(args):
             args.timeout,
             args.machine_type,
             on_wait,
-            starship=args.starship,
             take_over=args.take_over,
             secrets=args.secret,
             set_env=dict(args.set_env),
@@ -335,15 +372,6 @@ def cmd_up(args):
     # Only a real start says how long the next one takes.
     fresh = getattr(box, "was_live", None) is False
     _record_use(box, args, waited if fresh else None)
-    if args.dash:
-        steps.finish("ready")
-        steps.done()
-        if steps.verbose:
-            show_log()
-        from fal.dev.cli.dash import show
-
-        show(box, args.console)
-        return None
     from fal.dev.cli import summary
 
     steps.hint = "the sandbox is up and billing; Ctrl-C stops waiting, not the sandbox"
@@ -515,7 +543,7 @@ def cmd_down(args):
                 },
             )
         else:
-            err.print(f"stopped {box.name} · {', '.join(kept)} kept")
+            err.print(f"stopped {box.name} {sep()} {', '.join(kept)} kept")
         return None
     if _json(args):
         emit_json(
@@ -544,7 +572,7 @@ def cmd_down(args):
         f"stopped {box.name}",
         f"  {work}",
         f"  {config.VOLUME_MOUNT} kept",
-        f"  start again: {_up_again(args)} (to delete it instead: fal sandbox destroy)",
+        f"  start again: {_up_again(args)} (to delete it instead: fal sandbox delete)",
     ):
         err.print(line, markup=False, highlight=False)
     return None
@@ -594,33 +622,30 @@ def cmd_status(args):
                     "app": box.app,
                     "state": current.code,
                     "machine_type": current.machine_type,
-                    "mode": project["mode"],
+                    "mode": "workspace",
                     "source": project["source"],
                     "persistent": project["persistent"],
-                    "idle_shutdown": project.get("idle_shutdown", False),
-                    "idle_minutes": project.get("idle_minutes"),
+                    "idle_shutdown": False,
+                    "idle_minutes": None,
                     "sandbox": sandbox,
                 },
             )
         else:
             machine = current.machine_type or "unknown machine"
             args.console.print(
-                f"{box.name} · {current.code} · {machine} · "
-                f"{project['mode']} · {project['source']} · {classification} · "
-                + (
-                    f"request-idle shutdown after {project['idle_minutes']} min"
-                    if project.get("idle_shutdown")
-                    else "no automatic idle shutdown"
-                ),
+                f"{box.name} {sep()} {current.code} {sep()} {machine} {sep()} "
+                f"workspace {sep()} {project['source']} {sep()} "
+                f"{classification} {sep()} "
+                "idle shutdown: never",
                 markup=False,
             )
         return
     snap = summary.snapshot(box)
     if args.json:
-        from fal.dev.cli.dash import payload
+        from fal.dev.cli.summary import payload
 
         # Exit 0 for a stopped box: only a state that could not be read fails; probe
-        # and cost errors are in the JSON's "errors" (`dash --json` exits 1 on them).
+        # and cost errors are in the JSON's "errors".
         data = _null_sentinels(json.loads(payload(box, snap)))
         data["sandbox"] = sandbox
         args.console.print_json(json.dumps(data))
@@ -634,6 +659,14 @@ def _hold_text(row, now: float | None = None) -> str:
         return "?"
     left = inventory.hold_left(row, now)
     return "-" if left is None else f"{duration(left)} left"
+
+
+def _idle_text(row, account, host) -> str:
+    """`never` for an app sandbox (it has no idle watcher); else not known here."""
+    project = state.load_box(row.app, host).get("project")
+    if isinstance(project, dict) and project.get("team") == account.team:
+        return "never"
+    return "-"
 
 
 LIST_STOPPED_SHOWN = 10
@@ -690,7 +723,7 @@ def cmd_list(args):
         hidden = len(rows) - len(shown)
     args.console.print(_summary_line(rows), markup=False)
     table = Table(box=None, pad_edge=False)
-    for column in ("NAME", "STATE", "MACHINE", "UPTIME", "HOLD", "VOLUME"):
+    for column in ("NAME", "STATE", "MACHINE", "UPTIME", "IDLE", "HOLD", "VOLUME"):
         table.add_column(column)
     for row in shown:
         name = Text(row.name)
@@ -701,6 +734,7 @@ def cmd_list(args):
             row.state,
             row.machine_type or "-",
             duration(row.uptime_seconds) if row.uptime_seconds is not None else "-",
+            _idle_text(row, account, args.host),
             _hold_text(row),
             escape(row.volume),
         )
@@ -722,7 +756,7 @@ def _live_runner_count(box) -> int | None:
         return None
 
 
-def _destroy_summary(box, runners: int | None) -> list[str]:
+def _delete_summary(box, runners: int | None) -> list[str]:
     """The confirmation text: what goes, what stays, how to get a box back."""
     count = "its runners" if runners is None else f"{runners} runner(s)"
     volume = box.volume
@@ -745,26 +779,26 @@ def _destroy_summary(box, runners: int | None) -> list[str]:
     ]
 
 
-def _confirm_destroy(box, args) -> None:
+def _confirm_delete(box, args) -> None:
     if args.yes:
         return
     if not sys.stdin.isatty():
         raise DevError(f"pass --yes to delete {box.app} without a terminal to ask on")
     err = Console(stderr=True)
-    for line in _destroy_summary(box, _live_runner_count(box)):
+    for line in _delete_summary(box, _live_runner_count(box)):
         err.print(line, markup=False, highlight=False)
     typed = Prompt.ask(f"Type the sandbox name ({box.name}) to confirm", console=err)
     if typed.strip() != box.name:
         raise DevError("cancelled")
 
 
-def cmd_destroy(args):
+def cmd_delete(args):
     if args.yes and not args.name:
         # A remembered folder box must not be deleted without being named.
         raise usage_error(
             args,
             "--yes needs --name: say which sandbox to delete",
-            [("fal sandbox destroy --name <sandbox> --yes", "name the sandbox")],
+            [("fal sandbox delete --name <sandbox> --yes", "name the sandbox")],
         )
     box = get_box(args, remember=False, remember_team=False)
     if config.box_name_of(box.app) is None:
@@ -780,10 +814,10 @@ def cmd_destroy(args):
             code=EXIT_NO_BOX,
         )
     box.ensure_sandbox()
-    _confirm_destroy(box, args)
+    _confirm_delete(box, args)
     project = project_box.saved_project(box)
     work_volume = box.work_volume if project.get("persistent") else None
-    killed, _ = box.destroy()
+    killed, _ = box.delete()
     with contextlib.suppress(OSError):
         state.forget_box(box.app, args.host)
     with contextlib.suppress(OSError):
@@ -846,7 +880,7 @@ def cmd_exec(args):
         raise usage_error(
             args,
             "nothing to run: put the command after --",
-            [("fal sandbox exec -- nvidia-smi", "run a command on the sandbox")],
+            [("fal sandbox exec -- ls /work", "run a command on the sandbox")],
         )
     stdin = getattr(args, "stdin", False)
     if stdin and sys.stdin.isatty():

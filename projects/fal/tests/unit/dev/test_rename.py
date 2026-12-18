@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +12,6 @@ from fal.dev import envvars, guard, loading, state, transport
 from fal.dev.cli.common import default_name
 from fal.dev.cli.parser import LEGACY_NOTE
 from fal.dev.errors import DevError
-from fal.dev.media import preview, term_media
 from fal.dev.project import resolve_project
 
 
@@ -168,19 +166,6 @@ def _limits(machine_type, num_gpus):
         ("ALLOWED_MACHINES", "M", lambda: _limits("GPU-H100", 1), "refused"),
         ("CONNECT_TIMEOUT", "12.5", transport._connect_timeout, 12.5),
         ("NO_ANIMATION", "1", lambda: loading.animation_enabled(_Tty()), False),
-        ("PREVIEW_MAX_MB", "1", preview.max_bytes, 1024 * 1024),
-        (
-            "PREVIEW_ROWS",
-            "12",
-            lambda: term_media.max_rows_for(term_media.detect(isatty=False)),
-            11,
-        ),
-        (
-            "PREVIEW",
-            "blocks",
-            lambda: term_media.detect(isatty=False).protocol,
-            "blocks",
-        ),
     ],
 )
 def test_each_setting_still_reads_its_old_name(
@@ -190,12 +175,3 @@ def test_each_setting_still_reads_its_old_name(
     monkeypatch.setenv(f"FAL_DEV_{name}", value)
 
     assert read() == expected
-
-
-def test_the_preview_flag_wins_over_the_old_preview_off(monkeypatch):
-    monkeypatch.setenv("TERM_PROGRAM", "iTerm.app")
-    monkeypatch.setenv("FAL_DEV_PREVIEW", "off")
-
-    term = term_media.terminal_for(SimpleNamespace(preview=True))
-
-    assert term.protocol != term_media.OFF

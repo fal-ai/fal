@@ -38,18 +38,6 @@ def test_lists_only_devbox_apps_sorted():
     client.apps.runners.assert_not_called()
 
 
-def test_served_idle_runner_is_running_in_list_and_status(monkeypatch):
-    runner = make_runner("r1")
-    app = _app("sandbox-demo", min_concurrency=0, active_runners=1)
-    monkeypatch.setattr(
-        "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
-    )
-    client = _client([app], {app.alias: [runner]})
-    (row,) = inventory.list_boxes(client, ACCOUNT, None, holds=False)
-    assert row.state == "RUNNING"
-    assert make_box([runner], min_concurrency=0).state().code == "running"
-
-
 def test_states_and_uptime():
     live = make_runner("r1", uptime=125, machine="GPU-B200")
     client = _client(

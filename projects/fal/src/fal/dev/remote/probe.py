@@ -1,4 +1,4 @@
-"""Status probe that `fal sandbox dash` runs on the box, once per refresh.
+"""Status probe that `fal sandbox status` runs on the box, once per refresh.
 
 Standard library only, run by the box's python3 from the directory box_app.py
 installs it in, next to config.py and signals.py. It prints one JSON document,

@@ -218,8 +218,6 @@ def test_bashrc_default_prompt_shows_box_gpu_path_and_branch(tmp_path):
     assert "PS1=" in text
     # The prompt is set before .devboxrc, so a user's PS1 there wins.
     assert text.index("PS1=") < text.index('.devboxrc"')
-    # Starship is only used when setup() installed it with --starship.
-    assert "command -v starship" in text
 
     nvidia = tmp_path / "nvidia-smi"
     nvidia.write_text(
@@ -389,7 +387,6 @@ def _home_module(monkeypatch, tmp_path):
     for name, value in (
         ("WORKSPACE", tmp_path / "ws"),
         ("CLAUDE_CONFIG_DIR", tmp_path / "ws" / "c"),
-        ("STARSHIP_TOML", None),
     ):
         monkeypatch.setitem(glb, name, value)
     return module, home
@@ -436,7 +433,6 @@ def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     for name, value in (
         ("WORKSPACE", tmp_path / "ws"),
         ("CLAUDE_CONFIG_DIR", tmp_path / "ws" / "c"),
-        ("STARSHIP_TOML", None),
     ):
         monkeypatch.setitem(glb, name, value)
 
@@ -450,84 +446,6 @@ def test_prepare_home_links_sandboxrc_and_puts_env_first(monkeypatch, tmp_path):
     assert text.index("# >>> devbox-env >>>") < text.index("return")
     assert (home / ".sandboxrc").readlink() == tmp_path / "ws" / ".sandboxrc"
     assert (home / ".sandboxrc").exists()
-
-
-def test_starship_off_by_default_and_failed_install_keeps_default(
-    monkeypatch, tmp_path
-):
-    module = runpy.run_path(str(BOX_APP))
-    assert module["STARSHIP_TOML"] is None
-
-    warnings = []
-    module["_setup_starship"].__globals__["_warn"] = warnings.append
-
-    def boom(*a, **k):
-        raise OSError("no network")
-
-    monkeypatch.setattr(module["subprocess"], "run", boom)
-    module["_setup_starship"](tmp_path, "format = '$all'")
-
-    assert not (tmp_path / ".config" / "starship.toml").exists()
-    assert "default prompt" in warnings[0]
-
-
-def test_starship_installs_then_writes_only_the_config(monkeypatch, tmp_path):
-    module = runpy.run_path(str(BOX_APP))
-    calls = []
-    monkeypatch.setenv(config.ADMIN_KEY_SECRET, "secret")
-    monkeypatch.setattr(
-        module["subprocess"], "run", lambda cmd, **kw: calls.append((cmd, kw))
-    )
-
-    module["_setup_starship"](tmp_path, "format = '$all'")
-
-    assert "starship.rs/install.sh" in calls[0][0][-1]
-    assert config.ADMIN_KEY_SECRET not in calls[0][1]["env"]
-    assert (tmp_path / ".config" / "starship.toml").read_text() == "format = '$all'"
-
-
-def test_local_starship_config_reads_env_or_default(monkeypatch, tmp_path):
-    from fal.dev.box import local_starship_config
-    from fal.dev.errors import DevError
-
-    cfg = tmp_path / "s.toml"
-    cfg.write_text("add_newline = false\n")
-    monkeypatch.setenv("STARSHIP_CONFIG", str(cfg))
-    assert local_starship_config() == "add_newline = false\n"
-
-    monkeypatch.setenv("STARSHIP_CONFIG", str(tmp_path / "missing.toml"))
-    with pytest.raises(DevError):
-        local_starship_config()
-
-
-def test_bashrc_uses_starship_only_when_installed_with_its_config(tmp_path):
-    import subprocess
-
-    rc = tmp_path / "rc"
-    rc.write_text(_bashrc().replace("/tmp/devbox-gpu-short", str(tmp_path / "gpu")))
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    starship = fake / "starship"
-    starship.write_text("#!/bin/sh\necho 'PS1=STARSHIP '\n")
-    starship.chmod(0o755)
-
-    def prompt(home, path):
-        done = subprocess.run(
-            ["bash", "-c", f'HOME={home} PATH={path}; PS1=x; . {rc}; echo "$PS1"'],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return done.stdout
-
-    path = f"{fake}:/usr/bin:/bin"
-    home = tmp_path / "home"
-    (home / ".config").mkdir(parents=True)
-    assert "demo" in prompt(home, path)
-    (home / ".config" / "starship.toml").write_text("")
-    assert prompt(home, path).strip().splitlines()[-1] == "STARSHIP"
-    # Config copied but the install failed: the default prompt stays.
-    assert "demo" in prompt(home, "/usr/bin:/bin")
 
 
 def _user_env_module(monkeypatch, tmp_path, secrets="HF_TOKEN,DEVBOX_ADMIN_KEY"):

@@ -146,24 +146,6 @@ def test_require_runner():
         make_box([make_runner("r1")], min_concurrency=0).require_runner()
 
 
-def test_require_runner_accepts_a_served_project_box_between_requests(monkeypatch):
-    monkeypatch.setattr(
-        "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
-    )
-    box = make_box([make_runner("r1")], min_concurrency=0)
-    assert box.require_runner() == "r1"
-
-
-def test_hold_is_refused_on_a_project_box(monkeypatch):
-    monkeypatch.setattr(
-        "fal.dev.project_box.saved_project", lambda _: {"idle_shutdown": True}
-    )
-    box = make_box([make_runner("r1")], min_concurrency=0)
-    with pytest.raises(DevError, match="hold is not supported"):
-        box.hold(1)
-    box.client.apps.scale.assert_not_called()
-
-
 def test_ssh_proxy_on_windows_does_not_start_the_box(monkeypatch):
     monkeypatch.setattr(box_module, "_is_windows", lambda: True)
     box = make_box([], min_concurrency=0)
@@ -532,43 +514,6 @@ def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_failed_ssh_setup_restores_idle_shutdown(monkeypatch):
-    box = make_box([make_runner("r1")], min_concurrency=0)
-    box.start = MagicMock(return_value=make_runner("r1"))
-    monkeypatch.setattr(
-        "fal.dev.project_box.saved_project",
-        lambda _: {"ssh": True, "idle_shutdown": True},
-    )
-    monkeypatch.setattr(
-        "fal.dev.project_box.prepare_ssh", MagicMock(side_effect=DevError("no sshd"))
-    )
-    with pytest.raises(DevError, match="no sshd"):
-        box.ssh_proxy(timeout=1)
-    box.client.apps.scale.assert_called_once_with(
-        box.app, min_concurrency=0, machine_types=None
-    )
-
-
-def test_ssh_proxy_rearms_and_restores_request_idle_project(monkeypatch):
-    monkeypatch.setattr(
-        box_module,
-        "shell_session",
-        lambda *a, **k: k["stdout"].write(box_module.SSH_READY_MARKER) or 0,
-    )
-    monkeypatch.setattr(box_module.sys, "stdout", MagicMock())
-    box = make_box([make_runner("r1")], min_concurrency=0)
-    box.start = MagicMock(return_value=make_runner("r1"))
-    monkeypatch.setattr(
-        "fal.dev.project_box.saved_project",
-        lambda _box: {"ssh": True, "idle_shutdown": True},
-    )
-    monkeypatch.setattr("fal.dev.project_box.prepare_ssh", lambda *args: None)
-
-    assert box.ssh_proxy(timeout=1) == 0
-    box.start.assert_called_once_with(1)
-    assert box.client.apps.scale.call_args_list[-1].kwargs["min_concurrency"] == 0
-
-
 def test_save_work_runs_on_the_older_runner_while_the_newer_one_restores():
     box = make_box([make_runner("new", uptime=5), make_runner("old", uptime=600)])
     box.run = MagicMock(
@@ -625,7 +570,7 @@ def test_run_starts_each_attempt_with_an_empty_buffer(monkeypatch):
     assert box.run("r1", ["ls"]) == (0, "partial")
 
 
-def test_a_new_box_defaults_to_the_rtx_pro_6000_not_an_h100():
+def test_a_new_box_defaults_to_the_fal_deploy_machine_type():
     box = make_box(deployed=False)
     box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
@@ -636,8 +581,11 @@ def test_a_new_box_defaults_to_the_rtx_pro_6000_not_an_h100():
 
     message = box.deploy()
 
-    assert seen["machine"] == "GPU-RTXPRO6000"
-    assert "1x GPU-RTXPRO6000" in message
+    from fal.api.api import FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
+
+    assert config.DEFAULT_MACHINE_TYPE == FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
+    assert seen["machine"] == "XS"
+    assert "on XS" in message
 
 
 def test_local_public_keys_reads_ssh_dir(monkeypatch, tmp_path):
@@ -744,20 +692,6 @@ def test_state_of_a_box_never_deployed_does_not_list_runners():
     box.client.apps.runners.side_effect = AssertionError("listed runners")
     state = box.state()
     assert state.code == "stopped" and state.app is None
-
-
-def test_deploy_reads_the_starship_config_before_stopping_the_box(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setenv("STARSHIP_CONFIG", str(tmp_path / "missing.toml"))
-    box = make_box()
-    box.ensure_volume = lambda: pytest.fail(
-        "touched the sandbox before reading the config"
-    )
-    box.stop = lambda: pytest.fail("stopped the sandbox before reading the config")
-
-    with pytest.raises(DevError, match="starship"):
-        box.deploy(starship=True)
 
 
 def test_clear_hold_reports_whether_one_was_set():
@@ -997,7 +931,8 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     existing.start = MagicMock()
     existing.check_admin_key = MagicMock()
     existing.runners = MagicMock(return_value=[])
-    existing.up(1, secrets=["HF_TOKEN"])
+    with pytest.raises(DevError, match="only when the sandbox is created"):
+        existing.up(1, secrets=["HF_TOKEN"])
     existing.deploy.assert_not_called()
 
 

@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from rich.console import Console
 
 from fal.dev import box as box_module
-from fal.dev import config
 from fal.dev.steps import ACTIVE, DONE, FAILED, PENDING, Steps
 
 SPECS = [
@@ -286,7 +285,7 @@ def test_up_steps_for_a_first_deploy_and_for_an_existing_box():
         "runner",
         "ready",
     ]
-    assert (first.team, first.machine) == ("personal", config.DEFAULT_GPU)
+    assert (first.team, first.machine) == ("personal", "XS")
     info = SimpleNamespace(machine_types=["GPU-RTXPRO6000"])
     team = SimpleNamespace(
         name="voice", account=SimpleNamespace(personal=False, team="red")
@@ -335,10 +334,8 @@ def test_a_failed_up_marks_the_step_and_prints_the_log_tail():
         args = SimpleNamespace(
             timeout=9,
             machine_type=None,
-            dash=False,
             console=console,
             yes=True,
-            starship=False,
             take_over=False,
             secret=[],
             set_env=[],
@@ -421,10 +418,8 @@ def test_plain_ready_line_carries_the_billing_hint_not_the_cancel_hint(monkeypat
     args = SimpleNamespace(
         timeout=9,
         machine_type=None,
-        dash=False,
         console=Console(file=io.StringIO()),
         yes=True,
-        starship=False,
         take_over=False,
         secret=[],
         set_env=[],

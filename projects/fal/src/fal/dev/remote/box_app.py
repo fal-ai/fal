@@ -35,8 +35,8 @@ from fal.container import ContainerImage
 from fal.dev import config
 from fal.dev.remote import agent_login, signals, ssh_setup
 
-# Evaluated on your laptop during `fal sandbox deploy` (see config.py) and shipped
-# with the app (fal itself ships by value). Always deploy through `fal sandbox deploy`,
+# Evaluated on your laptop during `fal sandbox update` (see config.py) and shipped
+# with the app (fal itself ships by value). Always deploy through `fal sandbox update`,
 # not `fal deploy`.
 BOX_NAME = os.environ.get(config.ENV_NAME, "default")
 IDLE_MINUTES = int(os.environ.get(config.ENV_IDLE_MINUTES, config.DEFAULT_IDLE_MINUTES))
@@ -45,8 +45,6 @@ CLAUDE_ENABLED = os.environ.get(config.ENV_CLAUDE) == "1"
 TEAM_BOX = os.environ.get(config.ENV_TEAM_BOX) == "1"
 # The box's volume, mounted at /data; None for the team-shared /data.
 VOLUME = os.environ.get(config.ENV_VOLUME) or None
-# Your starship.toml, when deployed with --starship.
-STARSHIP_TOML = os.environ.get(config.ENV_STARSHIP) or None
 # The fal secrets (by name) and plain variables that reach your shells and jobs.
 # Never the watchdog's ADMIN key, even if listed.
 SECRET_NAMES = [
@@ -434,7 +432,7 @@ def _scale_to_zero() -> bool:
 
 
 def _publish_idle_state(last_active: float, reasons: list[str]) -> None:
-    """Write the watchdog's view for `fal sandbox dash`, which cannot see all of it."""
+    """Write the watchdog's view for `fal sandbox status`, which cannot see it all."""
     state = {
         "last_active": last_active,
         "idle_minutes": IDLE_MINUTES,
@@ -820,34 +818,6 @@ def _prepare_home() -> None:
             BOX_NAME=BOX_NAME,
         )
         bashrc.write_text(f"{existing}\n{block}")
-    if STARSHIP_TOML:
-        # Off the startup path: a slow download must not delay the box. Shells that
-        # open before it finishes get the default prompt.
-        threading.Thread(
-            target=_setup_starship, args=(home, STARSHIP_TOML), daemon=True
-        ).start()
-
-
-def _setup_starship(home: Path, toml: str) -> None:
-    """Install starship and your config; the default prompt stays if that fails."""
-    try:
-        subprocess.run(
-            [
-                "sh",
-                "-c",
-                "command -v starship >/dev/null 2>&1 || "
-                f"curl -fsSL {config.STARSHIP_INSTALL_URL} | sh -s -- -y",
-            ],
-            check=True,
-            capture_output=True,
-            # Not the watchdog's ADMIN key; the installer is an unpinned script.
-            env=_user_env(),
-            timeout=config.STARSHIP_INSTALL_TIMEOUT_SECONDS,
-        )
-        (home / ".config").mkdir(parents=True, exist_ok=True)
-        _write_atomic(home / ".config" / "starship.toml", toml)
-    except Exception as exc:
-        _warn(f"starship is unavailable, using the default prompt ({exc})")
 
 
 def _sshd_config(host_key: Path) -> str:
@@ -878,7 +848,7 @@ class Sandbox(fal.App):
         str(DOCKERFILE),
         build_args={"PYTHON_VERSION": PYTHON_VERSION, "FAL_SPEC": FAL_SPEC},
     )
-    machine_type = os.environ.get(config.ENV_MACHINE_TYPE, config.DEFAULT_GPU)
+    machine_type = os.environ.get(config.ENV_MACHINE_TYPE, config.DEFAULT_MACHINE_TYPE)
     num_gpus = int(os.environ.get(config.ENV_NUM_GPUS, config.DEFAULT_NUM_GPUS))
     # Opt in to the watchdog's key, set with --not-exposed-by-default so that only
     # apps listing it receive it, and to the secrets you listed (--secret).

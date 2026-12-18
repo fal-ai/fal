@@ -48,7 +48,6 @@ def test_prepare_sdk_workspace_replaces_target_and_isolates_runtime(monkeypatch)
         app="source",
         dockerfile=None,
         name="devbox-work",
-        serve=False,
         owner="troy",
         machine_type="GPU-A100",
         num_gpus=2,
@@ -79,51 +78,6 @@ def test_prepare_sdk_workspace_replaces_target_and_isolates_runtime(monkeypatch)
     assert source.loaded.function.options == original_options
 
 
-def test_prepare_sdk_serve_keeps_source_target(monkeypatch):
-    source = _prepared()
-    loader = Mock(return_value=source)
-    monkeypatch.setattr("fal.api.deploy.prepare_deployment", loader)
-
-    prepared = prepare_box(
-        Mock(),
-        app="source",
-        dockerfile=None,
-        name="devbox-work",
-        serve=True,
-        owner="troy",
-        machine_type=None,
-        num_gpus=None,
-    )
-
-    assert prepared.loaded.function.raw_func is source.loaded.function.raw_func
-    assert prepared.loaded.function.options.host["machine_type"] == [
-        "GPU-H100",
-        "GPU-A100",
-    ]
-    assert prepared.loaded.function.options.host["setup_function"] == "source hook"
-
-
-def test_prepare_served_project_can_scale_to_zero_after_request_idle(monkeypatch):
-    source = _prepared()
-    monkeypatch.setattr("fal.api.deploy.prepare_deployment", Mock(return_value=source))
-
-    prepared = prepare_box(
-        Mock(),
-        app="source",
-        dockerfile=None,
-        name="devbox-work",
-        serve=True,
-        owner="troy",
-        machine_type=None,
-        num_gpus=None,
-        idle_timeout=45,
-    )
-
-    host = prepared.loaded.function.options.host
-    assert host["min_concurrency"] == 0
-    assert host["keep_alive"] == 45 * 60
-
-
 def test_prepare_dockerfile_uses_image_only_workspace_options(tmp_path, monkeypatch):
     dockerfile = tmp_path / "Dockerfile"
     dockerfile.write_text("FROM scratch\n")
@@ -140,7 +94,6 @@ def test_prepare_dockerfile_uses_image_only_workspace_options(tmp_path, monkeypa
         app=None,
         dockerfile=dockerfile,
         name="devbox-work",
-        serve=False,
         owner="troy",
         machine_type=None,
         num_gpus=None,
@@ -163,21 +116,6 @@ def test_prepare_box_requires_exactly_one_source(app, dockerfile):
             app=app,
             dockerfile=dockerfile,
             name="devbox-work",
-            serve=False,
-            owner="troy",
-            machine_type=None,
-            num_gpus=None,
-        )
-
-
-def test_prepare_box_rejects_serving_a_bare_dockerfile(tmp_path):
-    with pytest.raises(ValueError, match="workspace mode"):
-        prepare_box(
-            Mock(),
-            app=None,
-            dockerfile=tmp_path / "Dockerfile",
-            name="devbox-work",
-            serve=True,
             owner="troy",
             machine_type=None,
             num_gpus=None,

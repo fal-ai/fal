@@ -56,10 +56,10 @@ def test_status_reads_the_server_sandbox_tag(monkeypatch, fields, expected):
 
 def test_preview_does_not_authenticate(monkeypatch, capsys):
     monkeypatch.setattr(cli, "get_box", lambda *a, **kw: pytest.fail("authenticated"))
-    cli.cmd_up(parse_args(["sandbox", "up", "--dry-run", "--json", "--serve"]))
+    cli.cmd_up(parse_args(["sandbox", "up", "--dry-run", "--json"]))
     plan = json.loads(capsys.readouterr().out)
     assert plan["source"] == "api"
-    assert plan["mode"] == "serve"
+    assert plan["mode"] == "workspace"
     assert plan["machine_type"] == "M"
     assert plan["auth"] == "private"
 
@@ -89,62 +89,10 @@ def test_project_lifecycle(monkeypatch, tmp_path, capsys):
     box.client.apps.list.return_value = [MagicMock(alias=box.app, min_concurrency=1)]
     cli.cmd_up(parse_args(args))
     deploy.assert_called_once()
-    with pytest.raises(DevError, match="deploy"):
-        cli.cmd_up(parse_args([*args, "--serve"]))
     assert box.start.call_count == 2
     box.save_work = MagicMock(side_effect=AssertionError("no snapshot script"))
     cli.cmd_down(parse_args(["sandbox", "down", "--yes"]))
     assert box.stop.call_count == 2
-
-
-def test_served_project_idle_timeout_uses_platform_request_idle(monkeypatch, tmp_path):
-    from fal.dev import project_box
-
-    (tmp_path / "fal.sandbox.toml").write_text(
-        '[sandbox]\napp = "api"\nserve = true\nidle_timeout = 45\n'
-    )
-    box = make_box(deployed=False)
-    box.ensure_volume = MagicMock(return_value="sandbox-demo")
-    box.start = MagicMock(return_value=make_runner("cpu", machine="M"))
-    box.stop = MagicMock(return_value=True)
-    monkeypatch.setattr(cli, "get_box", lambda *a, **kw: box)
-    monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
-
-    cli.cmd_up(parse_args(["sandbox", "up", "--name", "demo"]))
-
-    box.client.apps.scale.assert_called_once_with(
-        box.app, min_concurrency=0, machine_types=None
-    )
-
-
-def test_live_idle_redeploy_waits_for_replacement(monkeypatch, tmp_path):
-    from fal.dev import project_box
-
-    (tmp_path / "fal.sandbox.toml").write_text(
-        '[sandbox]\napp = "api"\nserve = true\nidle_timeout = 5\n'
-    )
-    box = make_box([make_runner("cpu", machine="M")], min_concurrency=0)
-    box.ensure_volume = MagicMock(return_value="sandbox-demo")
-    box.stop = MagicMock(return_value=True)
-    box.start = MagicMock(return_value=make_runner("new", machine="M"))
-    monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
-    monkeypatch.setattr(project_box, "saved_project", lambda _: {"idle_shutdown": True})
-    args = parse_args(["sandbox", "deploy", "--name", "demo"])
-    project_box.deploy_project(box, project_box.selection(args), args)
-    box.start.assert_called_once()
-    box.client.apps.scale.assert_called_once_with(
-        box.app, min_concurrency=0, machine_types=None
-    )
-
-
-def test_workspace_project_rejects_idle_timeout_before_lookup(monkeypatch, tmp_path):
-    (tmp_path / "fal.sandbox.toml").write_text(
-        '[sandbox]\napp = "api"\nidle_timeout = 45\n'
-    )
-    monkeypatch.setattr(cli, "get_box", lambda *a, **kw: pytest.fail("authenticated"))
-
-    with pytest.raises(DevError, match="served project apps"):
-        cli.cmd_up(parse_args(["sandbox", "up"]))
 
 
 def test_no_project_no_implicit_gpu_preview(tmp_path, monkeypatch, capsys):
@@ -155,24 +103,22 @@ def test_no_project_no_implicit_gpu_preview(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["mode"] == "classic"
 
 
-@pytest.mark.parametrize("command", ["up", "deploy"])
-def test_explicit_sandbox_overrides_serving_app(command, tmp_path, capsys):
+@pytest.mark.parametrize("command", ["up", "update"])
+def test_explicit_sandbox_overrides_configured_app(command, tmp_path, capsys):
     (tmp_path / "fal.sandbox.toml").write_text(
-        '[sandbox]\napp = "api"\nserve = true\nmachine_type = "S"\n'
+        '[sandbox]\napp = "api"\nmachine_type = "S"\n'
     )
-    argv = ["sandbox", command, "--sandbox", "Dockerfile", "--dry-run", "--json"]
+    argv = ["sandbox", command, "--dockerfile", "Dockerfile", "--dry-run", "--json"]
     args = parse_args(argv)
     args.func(args)
     plan = json.loads(capsys.readouterr().out)
     assert plan["mode"] == "workspace"
     assert plan["machine_type"] == "S"
-    with pytest.raises(DevError, match="cannot enable serve"):
-        cli.cmd_up(parse_args(["sandbox", "up", "--sandbox", "Dockerfile", "--serve"]))
 
 
 def test_standalone_sandbox_preview(capsys):
     args = parse_args(
-        ["sandbox", "up", "--sandbox", "Dockerfile", "--dry-run", "--json"]
+        ["sandbox", "up", "--dockerfile", "Dockerfile", "--dry-run", "--json"]
     )
     args.func(args)
     result = json.loads(capsys.readouterr().out)
@@ -199,7 +145,7 @@ def test_project_box_isolated_storage_and_secrets(tmp_path, monkeypatch, persist
     box.stop = MagicMock(return_value=True)
     deploy = MagicMock()
     monkeypatch.setattr(project_box, "execute_prepared_deployment", deploy)
-    args = parse_args(["sandbox", "deploy", "--name", "demo"])
+    args = parse_args(["sandbox", "update", "--name", "demo"])
     project_box.deploy_project(box, project_box.selection(args), args)
     host = deploy.call_args.args[0].loaded.function.options.host
     assert host["secrets"] == []
@@ -217,21 +163,20 @@ def test_redeploy_rejects_bad_source_before_stopping(monkeypatch, tmp_path):
     state.update_box(
         box.app, None, project={"team": box.account.team, "mode": "workspace"}
     )
-    args = parse_args(["sandbox", "deploy", "missing"])
+    args = parse_args(["sandbox", "update", "missing"])
     with pytest.raises(DevError, match="missing"):
         project_box.deploy_project(box, project_box.selection(args), args)
     box.stop.assert_not_called()
     box.client.apps.scale.assert_not_called()
 
 
-def test_resume_does_not_switch_to_workspace_after_explicit_serve(monkeypatch):
+def test_resume_ignores_serve_fields_saved_by_older_boxes(monkeypatch):
     from fal.dev import project_box
 
     box = make_box()
-    box.start = MagicMock(return_value=make_runner("already-serving"))
+    box.start = MagicMock(return_value=make_runner("cpu"))
     monkeypatch.setattr(cli, "get_box", lambda *a, **kw: box)
-    args = parse_args(["sandbox", "up", "--serve"])
-    project = project_box.selection(args)
+    project = project_box.selection(parse_args(["sandbox", "up"]))
     state.update_box(
         box.app,
         None,
@@ -239,11 +184,22 @@ def test_resume_does_not_switch_to_workspace_after_explicit_serve(monkeypatch):
             "team": box.account.team,
             "fingerprint": project.fingerprint(),
             **project_box.describe(project),
+            "mode": "serve",
             "serve_override": True,
+            "idle_shutdown": True,
+            "idle_minutes": 45,
         },
     )
+    box.client.apps.scale.reset_mock()
     cli.cmd_up(parse_args(["sandbox", "up"]))
     box.start.assert_called_once()
+    box.client.apps.scale.assert_not_called()
+
+
+def test_serve_flags_are_gone():
+    for flag in ("--serve", "--workspace"):
+        with pytest.raises(FalParserExit):
+            parse_args(["sandbox", "up", flag])
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
@@ -305,7 +261,7 @@ def test_up_remembers_choice_in_multi_app_folder(tmp_path, monkeypatch):
     box.ensure_volume = MagicMock(return_value="sandbox-demo")
     box.stop = MagicMock(return_value=True)
     monkeypatch.setattr(project_box, "execute_prepared_deployment", MagicMock())
-    args = parse_args(["sandbox", "deploy", "api", "--name", "demo"])
+    args = parse_args(["sandbox", "update", "api", "--name", "demo"])
     box.host = args.host
     project_box.deploy_project(box, project_box.selection(args), args)
     resume = parse_args(["sandbox", "up", "--name", "demo"])
@@ -314,13 +270,75 @@ def test_up_remembers_choice_in_multi_app_folder(tmp_path, monkeypatch):
         project_box.selection(parse_args(["sandbox", "up", "--name", "other"]))
 
 
-def test_dockerfile_alias_is_only_for_up():
+def test_dockerfile_selects_the_same_mode_on_up_and_update():
     from fal.dev import project_box
 
     up = parse_args(["sandbox", "up", "--dockerfile", "Dockerfile"])
+    update = parse_args(["sandbox", "update", "--dockerfile", "Dockerfile"])
     assert project_box.selection(up).dockerfile.name == "Dockerfile"
-    deploy = parse_args(["sandbox", "deploy", "--dockerfile", "Dockerfile"])
-    assert project_box.selection(deploy) is None
+    assert project_box.selection(update).dockerfile.name == "Dockerfile"
+
+
+def test_agent_dockerfile_is_a_classic_sandbox_and_conflicts_with_a_source():
+    from fal.dev import project_box
+
+    update = parse_args(["sandbox", "update", "--agent-dockerfile", "Dockerfile"])
+    assert project_box.selection(update) is None
+    assert update.agent_dockerfile == "Dockerfile"
+    both = parse_args(
+        ["sandbox", "update", "--agent-dockerfile", "A", "--dockerfile", "B"]
+    )
+    with pytest.raises(DevError, match="not both"):
+        project_box.selection(both)
+
+
+def test_sandbox_flag_is_gone():
+    with pytest.raises(FalParserExit):
+        parse_args(["sandbox", "up", "--sandbox", "Dockerfile"])
+
+
+def test_agent_dockerfile_is_update_only():
+    with pytest.raises(FalParserExit):
+        parse_args(["sandbox", "up", "--agent-dockerfile", "Dockerfile"])
+
+
+@pytest.mark.parametrize("command", ["deploy", "destroy", "dash", "view"])
+def test_renamed_and_removed_commands_are_gone(command):
+    with pytest.raises(FalParserExit):
+        parse_args(["sandbox", command])
+
+
+def test_explicit_serve_false_still_loads(tmp_path):
+    from fal.dev.project import resolve_project
+
+    (tmp_path / "fal.sandbox.toml").write_text(
+        '[sandbox]\ndockerfile = "Dockerfile"\nserve = false\n'
+    )
+    (tmp_path / "Dockerfile").write_text("FROM python:3.12\n")
+    explicit = resolve_project(tmp_path)
+    (tmp_path / "fal.sandbox.toml").write_text('[sandbox]\ndockerfile = "Dockerfile"\n')
+    assert explicit.fingerprint() == resolve_project(tmp_path).fingerprint()
+
+
+def test_serve_true_is_rejected(tmp_path):
+    from fal.dev.project import resolve_project
+
+    (tmp_path / "fal.sandbox.toml").write_text(
+        '[sandbox]\ndockerfile = "Dockerfile"\nserve = true\n'
+    )
+    (tmp_path / "Dockerfile").write_text("FROM python:3.12\n")
+    with pytest.raises(DevError, match="serve is no longer supported"):
+        resolve_project(tmp_path)
+
+
+def test_up_rejection_does_not_echo_set_env_values():
+    box = make_box()
+    args = parse_args(["sandbox", "up", "--set-env", "TOKEN=s3cret"])
+    with pytest.raises(DevError) as exc:
+        cli._reject_create_only(args, box)
+    shown = str(exc.value) + repr(exc.value.fixes)
+    assert "s3cret" not in shown
+    assert "--set-env TOKEN=" in shown
 
 
 def test_reject_source_alias_collision(monkeypatch):
@@ -331,24 +349,24 @@ def test_reject_source_alias_collision(monkeypatch):
     box.stop = MagicMock(return_value=True)
     deploy = MagicMock()
     monkeypatch.setattr(project_box, "execute_prepared_deployment", deploy)
-    args = parse_args(["sandbox", "deploy", "--name", "demo"])
+    args = parse_args(["sandbox", "update", "--name", "demo"])
     with pytest.raises(DevError, match="source"):
         project_box.deploy_project(box, project_box.selection(args), args)
     deploy.assert_not_called()
     box.client.volumes.create.assert_not_called()
 
 
-def test_destroy_project_mentions_both_volumes():
+def test_delete_project_mentions_both_volumes():
     box = make_box()
     state.update_box(
         box.app, box.host, project={"team": box.account.team, "persistent": True}
     )
-    summary = " ".join(cli._destroy_summary(box, 1))
+    summary = " ".join(cli._delete_summary(box, 1))
     assert "sandbox-demo" in summary and "sandboxwork-demo" in summary
     assert "snapshot" not in summary
 
 
-@pytest.mark.parametrize("command", ["up", "deploy"])
+@pytest.mark.parametrize("command", ["up", "update"])
 def test_the_app_is_positional_like_fal_deploy(command):
     from fal.dev import project_box
 
