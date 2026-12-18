@@ -430,6 +430,8 @@ class AliasInfo:
     valid_regions: list[str]
     environment_name: str | None = None
     request_start_timeout: int | None = None
+    # Weight per revision while the alias serves a split, else empty
+    revisions: dict[str, int] = field(default_factory=dict)
 
 
 class RunnerState(Enum):
@@ -674,6 +676,7 @@ def _from_grpc_alias_info(message: isolate_proto.AliasInfo) -> AliasInfo:
         startup_timeout=message.startup_timeout,
         valid_regions=list(message.valid_regions),
         environment_name=message.environment_name,
+        revisions={r.revision: r.weight for r in message.revisions},
     )
 
 
@@ -1058,6 +1061,7 @@ class FalServerlessConnection:
         build_environment: bool | None = None,
         attach_to_deployment: bool | None = None,
         in_place: bool = False,
+        build_only: bool = False,
     ) -> Iterator[RegisterApplicationResult]:
         if (
             function is None
@@ -1187,6 +1191,8 @@ class FalServerlessConnection:
             request.build_environment = build_environment
         if attach_to_deployment is not None:
             request.attach_to_deployment = attach_to_deployment
+        if build_only:
+            request.build_only = True
         for partial_result in self.stub.RegisterApplication(request):
             yield from_grpc(partial_result)
 
@@ -1451,6 +1457,7 @@ class FalServerlessConnection:
         *,
         environment_name: str | None = None,
         deployment_strategy: DeploymentStrategyLiteral | None = None,
+        revisions: dict[str, int] | None = None,
     ) -> AliasInfo:
         if auth_mode == "public":
             auth = isolate_proto.ApplicationAuthMode.PUBLIC
@@ -1475,6 +1482,10 @@ class FalServerlessConnection:
             auth_mode=auth,
             environment_name=environment_name,
             deployment_strategy=deployment_strategy_proto,
+            revisions=[
+                isolate_proto.AliasRevision(revision=revision_id, weight=weight)
+                for revision_id, weight in (revisions or {}).items()
+            ],
         )
         res = self.stub.SetAlias(request)
         return from_grpc(res.alias_info)

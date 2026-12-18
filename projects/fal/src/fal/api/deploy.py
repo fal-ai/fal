@@ -13,9 +13,10 @@ if TYPE_CHECKING:
     from openapi_fal_rest.client import Client
 
     from fal.cli._utils import AppData
+    from fal.sdk import RegisterApplicationResult
     from fal.utils import LoadedFunction
 
-    from .api import FalServerlessHost, ResultHandler
+    from .api import FalServerlessHost, IsolatedFunction, ResultHandler
     from .client import SyncServerlessClient
 
 import json
@@ -90,6 +91,12 @@ class DeploymentResult:
     urls: dict[str, dict[str, str]]
     log_url: str
     auth_mode: str
+
+
+@dataclass
+class BuildResult:
+    revision: str
+    app_name: str
 
 
 @dataclass
@@ -324,21 +331,17 @@ def _deploy_from_reference(
     )
 
 
-def _execute_loaded_deployment(
+def _build_and_register(
     *,
     host: FalServerlessHost,
     loaded: LoadedFunction,
     app_data: AppData,
-    display_name: str | None,
-    environment_name: str | None = None,
-    result_handler: ResultHandler | None = None,
-    build_result_handler: ResultHandler | None = None,
-    prepare_options_handler: ProgressCallback | None = None,
-) -> DeploymentResult:
-    from fal.api import FalServerlessError
-
-    _validate_rolling_options(app_data)
-    strategy = app_data.deployment_strategy or "rolling"
+    environment_name: str | None,
+    result_handler: ResultHandler | None,
+    build_result_handler: ResultHandler | None,
+    prepare_options_handler: ProgressCallback | None,
+    build_only: bool = False,
+) -> tuple[RegisterApplicationResult | None, IsolatedFunction]:
     build_result_handler = (
         result_handler if build_result_handler is None else build_result_handler
     )
@@ -379,7 +382,7 @@ def _execute_loaded_deployment(
         application_auth_mode=loaded.app_auth,  # type: ignore
         source_code=loaded.source_code,
         metadata=metadata,
-        deployment_strategy=strategy,
+        deployment_strategy=app_data.deployment_strategy or "rolling",
         scale=app_data.reset_scale,
         attach_to_deployment=app_data.attach_to_deployment,
         in_place=app_data.in_place,
@@ -387,6 +390,33 @@ def _execute_loaded_deployment(
         result_handler=result_handler,
         entrypoint=isolated_function.run_entrypoint,
         build_environment=False,
+        build_only=build_only,
+    )
+    return result, isolated_function
+
+
+def _execute_loaded_deployment(
+    *,
+    host: FalServerlessHost,
+    loaded: LoadedFunction,
+    app_data: AppData,
+    display_name: str | None,
+    environment_name: str | None = None,
+    result_handler: ResultHandler | None = None,
+    build_result_handler: ResultHandler | None = None,
+    prepare_options_handler: ProgressCallback | None = None,
+) -> DeploymentResult:
+    from fal.api import FalServerlessError
+
+    _validate_rolling_options(app_data)
+    result, isolated_function = _build_and_register(
+        host=host,
+        loaded=loaded,
+        app_data=app_data,
+        environment_name=environment_name,
+        result_handler=result_handler,
+        build_result_handler=build_result_handler,
+        prepare_options_handler=prepare_options_handler,
     )
 
     if not result or not result.result:
@@ -512,4 +542,56 @@ def deploy(
         environment_name=environment_name,
         result_handler=result_handler,
         build_result_handler=build_result_handler,
+    )
+
+
+def build(
+    client: SyncServerlessClient,
+    app_ref: str | tuple[str | None, str | None] | None = None,
+    *,
+    app_name: str | None = None,
+    auth: AuthModeLiteral | None = None,
+    force_env_build: bool = False,
+    environment_name: str | None = None,
+    message: str | None = None,
+    annotations: dict[str, str] | None = None,
+    result_handler: ResultHandler | None = None,
+    build_result_handler: ResultHandler | None = None,
+) -> BuildResult:
+    """Build a new revision of an app without pointing its alias at it."""
+    from fal.api import FalServerlessError
+
+    resolved_app_ref, app_data = _resolve_deployment_reference(
+        app_ref,
+        app_name=app_name,
+        auth=auth,
+        message=message,
+        annotations=annotations,
+    )
+    prepared = _prepare_deployment_from_reference(
+        client,
+        resolved_app_ref,
+        app_data,
+        force_env_build=force_env_build,
+        environment_name=environment_name,
+    )
+    result, _ = _build_and_register(
+        host=prepared.host,
+        loaded=prepared.loaded,
+        app_data=prepared.app_data,
+        environment_name=prepared.environment_name,
+        result_handler=result_handler,
+        build_result_handler=build_result_handler,
+        prepare_options_handler=None,
+        build_only=True,
+    )
+    if not result or not result.result:
+        raise FalServerlessError(
+            "Build failed: The server did not confirm the revision. "
+            "Please try again."
+        )
+    assert prepared.loaded.app_name
+    return BuildResult(
+        revision=result.result.application_id,
+        app_name=prepared.loaded.app_name,
     )

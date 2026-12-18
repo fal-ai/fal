@@ -245,6 +245,52 @@ def test_execute_prepared_deployment_reuses_result_handler_for_build_by_default(
     assert isolated_function.options.environment["requirements"] == ["."]
 
 
+@patch("fal.api.deploy._prepare_deployment_from_reference")
+def test_build_registers_without_binding_the_alias(mock_prepare):
+    from fal.api.deploy import BuildResult, PreparedDeployment, build
+    from fal.sdk import RegisterApplicationResult, RegisterApplicationResultType
+
+    host = MagicMock()
+    host.prepare_options.return_value = Options()
+    host.register.return_value = RegisterApplicationResult(
+        result=RegisterApplicationResultType(application_id="canary-id"),
+        service_urls=None,
+    )
+    isolated_function = IsolatedFunction(
+        host=host,
+        raw_func=lambda: None,
+        options=Options(),
+        app_name="my-app",
+        app_auth="private",
+    )
+    mock_prepare.return_value = PreparedDeployment(
+        host=host,
+        loaded=SimpleNamespace(
+            function=isolated_function,
+            app_name="my-app",
+            app_auth="private",
+            source_code=None,
+        ),
+        app_data=AppData(),
+        display_name="MyApp",
+    )
+
+    result = build(MagicMock(), ("app.py", "MyApp"), app_name="my-app")
+
+    _, register_kwargs = host.register.call_args
+    assert register_kwargs["application_name"] == "my-app"
+    assert register_kwargs["build_only"] is True
+    assert result == BuildResult(revision="canary-id", app_name="my-app")
+
+
+def test_build_command():
+    from fal.cli.build import _build
+
+    args = parse_args(["build", "app.py::MyApp", "--app-name", "my-app"])
+    assert args.func == _build
+    assert args.app_name == "my-app"
+
+
 def test_execute_prepared_deployment_builds_no_isolate_container():
     from fal.api.deploy import PreparedDeployment, execute_prepared_deployment
     from fal.sdk import (
