@@ -393,7 +393,7 @@ def test_a_failed_token_read_does_not_echo_the_output():
 
     secret = "s3cretTokenValue1234567890"
     box = MagicMock()
-    box.run.return_value = (1, secret + "\n")
+    box.run.return_value = (0, f"{secret}\n\n1 {agent_module.TOKEN_END}\n")
 
     with pytest.raises(DevError) as exc:
         agent_module.read_token(box, "runner-1")
@@ -407,11 +407,129 @@ def test_the_box_token_is_not_kept_between_invocations():
 
     token = "t" * 24
     box = MagicMock()
-    box.run.return_value = (0, token + "\n")
+    box.run.return_value = (0, f"{token}\n\n0 {agent_module.TOKEN_END}\n")
     box.app = "sandbox-demo"
 
     assert agent_module.read_token(box, "runner-1") == token
-    box.run.return_value = (0, "\n")
+    box.run.return_value = (0, f"\n0 {agent_module.TOKEN_END}\n")
 
     with pytest.raises(DevError, match="no token yet"):
         agent_module.read_token(box, "runner-1")
+
+
+def test_the_token_read_reports_cats_status_not_the_last_commands():
+    from fal.dev import agent as agent_module
+
+    box = MagicMock()
+    box.run.return_value = (
+        0,
+        f"cat: Permission denied\n\n1 {agent_module.TOKEN_END}\n",
+    )
+
+    with pytest.raises(DevError, match="exit status 1"):
+        agent_module.read_token(box, "runner-1")
+    assert box.run.call_args.kwargs["until"] == agent_module.TOKEN_END.encode()
+
+
+def test_a_token_read_cut_off_before_the_marker_is_an_error():
+    from fal.dev import agent as agent_module
+
+    box = MagicMock()
+    box.run.return_value = (0, "")
+
+    with pytest.raises(DevError, match="could not read"):
+        agent_module.read_token(box, "runner-1")
+
+
+class Flaky(ScriptedAgent):
+    """Answers `state` with a network failure `fails` times first."""
+
+    def __init__(self, answers, fails):
+        super().__init__(answers)
+        self.fails = fails
+
+    def call(self, action, payload=None, timeout=90):
+        if action == "state" and self.fails:
+            self.fails -= 1
+            self.calls.append(action)
+            return 0, {"error": "connection reset"}
+        return super().call(action, payload, timeout)
+
+
+def test_one_failed_poll_does_not_cancel_a_code_being_verified(monkeypatch):
+    agent = Flaky([{"state": "verifying"}, {"state": "signed_in"}], fails=1)
+    err = type("E", (), {"print": lambda self, m, **k: None})()
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+    info = cli_agent._ask_for_code(agent, err)
+
+    assert info["state"] == "signed_in"
+    assert "cancel" not in agent.calls
+
+
+def test_one_failed_poll_does_not_abort_the_connected_wait():
+    agent = Flaky([{"state": "connected"}], fails=2)
+
+    assert cli_agent._wait_connected(agent, {"state": "signed_in"})["state"] == (
+        "connected"
+    )
+
+
+def test_polls_that_keep_failing_still_end_the_wait():
+    agent = Flaky([], fails=cli_agent.POLL_ATTEMPTS)
+
+    with pytest.raises(DevError, match="connection reset"):
+        cli_agent._wait_connected(agent, {"state": "signed_in"})
+
+
+def test_a_malformed_code_asks_again_instead_of_cancelling(monkeypatch):
+    agent = ScriptedAgent(
+        [
+            {"state": "error", "message": "copy it again"},
+            {"state": "waiting_for_code"},
+            {"state": "signed_in"},
+        ]
+    )
+    printed = []
+    err = type("E", (), {"print": lambda self, m, **k: printed.append(m)})()
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+    info = cli_agent._ask_for_code(agent, err)
+
+    assert info["state"] == "signed_in"
+    assert agent.calls == ["code", "state", "code"]
+    assert "copy it again" in printed
+
+
+def test_a_code_error_with_no_sign_in_waiting_still_cancels(monkeypatch):
+    agent = ScriptedAgent(
+        [{"state": "error", "message": "start again"}, {"state": "signed_out"}, {}]
+    )
+    err = type("E", (), {"print": lambda self, m, **k: None})()
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
+
+    with pytest.raises(DevError, match="start again"):
+        cli_agent._ask_for_code(agent, err)
+    assert agent.calls == ["code", "state", "cancel"]
+
+
+def test_a_forced_login_that_finishes_without_a_link_is_accepted():
+    agent = ScriptedAgent([{"state": "signed_in"}])
+
+    assert cli_agent._start_login(agent)["state"] == "signed_in"
+    assert agent.calls == ["start"]
+
+
+def test_ctrl_c_during_start_cancels_the_login():
+    class Interrupting(ScriptedAgent):
+        def call(self, action, payload=None, timeout=90):
+            self.calls.append(action)
+            if action == "start":
+                raise KeyboardInterrupt
+            return 200, {}
+
+    agent = Interrupting([])
+
+    with pytest.raises(KeyboardInterrupt):
+        cli_agent._start_login(agent)
+    assert agent.calls == ["start", "cancel"]

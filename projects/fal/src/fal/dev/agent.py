@@ -13,6 +13,7 @@ from fal.dev.transport import post_json
 
 AGENTS = ("claude",)
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{20,}")
+TOKEN_END = "__fal_token_end__"
 
 
 def plain_error(body: bytes | str) -> str:
@@ -50,13 +51,17 @@ def read_token(box: Box, runner_id: str) -> str:
     Never persisted: a file cache would keep answering after the credential that
     passed the admin-only exec check changed.
     """
-    # The trailing sleep keeps runner exec from dropping the output at exit.
-    command = f"cat {config.BOX_TOKEN_FILE}; sleep 1"
-    code, out = box.run(runner_id, ["sh", "-c", command])
-    token = out.strip().splitlines()[-1] if out.strip() else ""
-    if code != 0 and "No such file" not in out:
+    # Runner exec can report the exit before the last output, so the command ends
+    # with cat's status and a marker, and output is read up to the marker.
+    command = f'cat {config.BOX_TOKEN_FILE}; rc=$?; echo; echo "$rc {TOKEN_END}"'
+    _, out = box.run(runner_id, ["sh", "-c", command], until=TOKEN_END.encode())
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    end = next((i for i, line in enumerate(lines) if TOKEN_END in line), -1)
+    status = lines[end].split()[0] if end >= 0 else "unknown"
+    token = lines[end - 1] if end >= 1 else ""
+    if status != "0" and "No such file" not in out:
         # `out` may already hold the token; report only the exit status.
-        raise DevError(f"could not read the sandbox's token (exit status {code})")
+        raise DevError(f"could not read the sandbox's token (exit status {status})")
     if not TOKEN_PATTERN.fullmatch(token):
         raise DevError(
             "this sandbox has no token yet; "

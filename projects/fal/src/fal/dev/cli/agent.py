@@ -18,6 +18,8 @@ CONNECT_TIMEOUT = 120
 # restarting.
 WAITING_STATES = ("verifying", "signed_in")
 CODE_ATTEMPTS = 3
+# Polls in a row that may fail (network, 5xx) before a wait gives up.
+POLL_ATTEMPTS = 3
 
 
 def _check(status: int, info: dict) -> dict:
@@ -28,12 +30,24 @@ def _check(status: int, info: dict) -> dict:
     return info
 
 
+def _poll(agent: AgentBox) -> dict:
+    """Read the box's state; ride out a few transient failures, which would
+    otherwise cancel a sign-in Claude is still finishing."""
+    for attempt in range(POLL_ATTEMPTS):
+        status, info = agent.call("state")
+        if status != 0 and status < 500:
+            break
+        if attempt < POLL_ATTEMPTS - 1:
+            time.sleep(POLL_SECONDS)
+    return _check(status, info)
+
+
 def _wait_connected(agent: AgentBox, info: dict) -> dict:
     """Remote Control restarts after a login; wait until the box is listed."""
     deadline = time.time() + CONNECT_TIMEOUT
     while info.get("state") in WAITING_STATES and time.time() < deadline:
         time.sleep(POLL_SECONDS)
-        info = _check(*agent.call("state"))
+        info = _poll(agent)
     if info.get("state") != "connected":
         raise DevError(
             f"Claude Code is {info.get('state')} and not listed in the Claude app "
@@ -52,16 +66,25 @@ def _start_login(agent: AgentBox) -> dict:
     """`start` returns `starting` when claude has not printed its URL within the
     box's short wait; keep reading state instead of failing a healthy sign-in."""
     deadline = time.time() + CONNECT_TIMEOUT
+    try:
+        status, info = agent.call("start")
+    except KeyboardInterrupt:
+        # The start may have gone through; a reply that never arrived can't say.
+        _cancel(agent)
+        raise
     # A failed start left nothing to cancel, and cancel would end another sign-in.
-    info = _check(*agent.call("start"))
+    info = _check(status, info)
     try:
         while info.get("state") == "starting" and time.time() < deadline:
             time.sleep(POLL_SECONDS)
-            info = _check(*agent.call("state"))
+            info = _poll(agent)
     except (KeyboardInterrupt, DevError):
         _cancel(agent)
         raise
     state = info.get("state")
+    # --force on a box that is already signed in can finish without a link.
+    if state in ("connected", "signed_in"):
+        return info
     if state != "waiting_for_code" or not info.get("url"):
         _cancel(agent)
         raise DevError(f"no sign-in link from the sandbox (state: {state})")
@@ -87,11 +110,13 @@ def cmd_login(args):
         err.print(escape(info.get("message") or "The last sign-in failed."))
     if info["state"] not in ("connected", "signed_in") or args.force:
         info = _start_login(agent)
-        err.print("Open this link on any device and sign in:")
-        # Plain print: the URL must not wrap or pick up markup.
-        # In --json mode stdout holds only the final JSON object.
-        print(info["url"], file=sys.stderr if args.json else sys.stdout, flush=True)
-        info = _ask_for_code(agent, err)
+        if info.get("state") == "waiting_for_code":
+            err.print("Open this link on any device and sign in:")
+            # Plain print: the URL must not wrap or pick up markup.
+            # In --json mode stdout holds only the final JSON object.
+            out = sys.stderr if args.json else sys.stdout
+            print(info["url"], file=out, flush=True)
+            info = _ask_for_code(agent, err)
     info = _wait_connected(agent, info)
     if args.json:
         return emit_json(args, info)
@@ -104,7 +129,7 @@ def _settle(agent: AgentBox, info: dict) -> dict:
     deadline = time.time() + CONNECT_TIMEOUT
     while info.get("state") == "verifying" and time.time() < deadline:
         time.sleep(POLL_SECONDS)
-        info = _check(*agent.call("state"))
+        info = _poll(agent)
     return info
 
 
@@ -118,8 +143,13 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
             if not code:
                 err.print("No code entered.")
                 continue
-            info = _check(*agent.call("code", {"code": code}))
-            info = _settle(agent, info)
+            status, info = agent.call("code", {"code": code})
+            if status == 200 and info.get("state") == "error":
+                # A malformed code is refused with the sign-in still waiting.
+                if _poll(agent).get("state") == "waiting_for_code":
+                    err.print(escape(info.get("message") or "Copy the code again."))
+                    continue
+            info = _settle(agent, _check(status, info))
             if info.get("state") != "waiting_for_code":
                 return info
             err.print(escape(info.get("message") or "That code was not accepted."))
