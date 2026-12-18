@@ -68,9 +68,14 @@ class AgentBox:
 
     def __init__(self, box: Box, agent: str) -> None:
         self.box = box
-        # The run host follows the host Box found the runner on (--host), so the
-        # box token never goes to another environment's fal.run.
-        run_host = flags.run_host_for(box.host) if box.host else flags.FAL_RUN_HOST
+        # An explicit --host picks its environment's fal.run, so the box token never
+        # goes to another one. The parser fills in the default host, which must
+        # keep the configured FAL_RUN_HOST.
+        host = box.host
+        if host and host != flags.GRPC_HOST:
+            run_host = flags.run_host_for(host)
+        else:
+            run_host = flags.FAL_RUN_HOST
         self.base = f"https://{run_host}/{_owner(box)}/{box.app}/agent/{agent}"
         self.token: str | None = None
 

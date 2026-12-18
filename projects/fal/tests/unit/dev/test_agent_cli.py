@@ -278,6 +278,23 @@ def test_ctrl_c_while_waiting_for_the_link_cancels_the_login(monkeypatch):
     assert agent.calls == ["state", "start", "state", "cancel"]
 
 
+def test_a_failed_start_does_not_cancel_the_box_wide_session(monkeypatch):
+    class Failing(ScriptedAgent):
+        def call(self, action, payload=None, timeout=90):
+            if action == "start":
+                self.calls.append(action)
+                return 503, {"error": "bad gateway"}
+            return super().call(action, payload, timeout)
+
+    agent = Failing([{"state": "signed_out"}])
+    _login(monkeypatch, agent)
+
+    with pytest.raises(DevError, match="bad gateway"):
+        cli_agent.cmd_login(LoginArgs())
+
+    assert agent.calls == ["state", "start"]
+
+
 def test_a_code_rejected_after_verifying_is_asked_for_again():
     agent = ScriptedAgent(
         [
@@ -299,11 +316,11 @@ def test_a_code_rejected_after_verifying_is_asked_for_again():
     assert "Invalid code." in said
 
 
-def _agent_box(monkeypatch, host):
+def _agent_box(monkeypatch, host, run_host="fal.run"):
     from fal import flags
     from fal.dev import agent as agent_module
 
-    monkeypatch.setattr(flags, "FAL_RUN_HOST", "fal.run")
+    monkeypatch.setattr(flags, "FAL_RUN_HOST", run_host)
     monkeypatch.setattr(agent_module, "_owner", lambda box: "me")
     box = MagicMock(app="sandbox-demo", host=host)
     return agent_module.AgentBox(box, "claude")
@@ -314,6 +331,15 @@ def test_the_run_host_follows_the_host_override(monkeypatch):
 
     assert agent.base.startswith("https://eu.fal.run/me/sandbox-demo/")
     assert _agent_box(monkeypatch, None).base.startswith("https://fal.run/me/")
+
+
+def test_the_default_host_keeps_the_configured_run_host(monkeypatch):
+    from fal import flags
+
+    monkeypatch.setattr(flags, "GRPC_HOST", "api.fal.dev")
+    agent = _agent_box(monkeypatch, "api.fal.dev", run_host="run.fal.dev")
+
+    assert agent.base.startswith("https://run.fal.dev/me/")
 
 
 def test_a_failed_token_read_does_not_echo_the_output():

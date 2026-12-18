@@ -52,8 +52,9 @@ def _start_login(agent: AgentBox) -> dict:
     """`start` returns `starting` when claude has not printed its URL within the
     box's short wait; keep reading state instead of failing a healthy sign-in."""
     deadline = time.time() + CONNECT_TIMEOUT
+    # A failed start left nothing to cancel, and cancel would end another sign-in.
+    info = _check(*agent.call("start"))
     try:
-        info = _check(*agent.call("start"))
         while info.get("state") == "starting" and time.time() < deadline:
             time.sleep(POLL_SECONDS)
             info = _check(*agent.call("state"))
