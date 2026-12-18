@@ -1,4 +1,5 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import cast
 
 import pytest
 
@@ -204,7 +205,9 @@ def test_fingerprint_matches_boxes_saved_before_hot_reload_was_removed():
     # Hash from the CLI that still had hot_reload, serve and idle_timeout (all at
     # their defaults for workspace boxes). If this changes, every existing
     # project box fails `fal sandbox up`.
-    project = Project(Path("/repo"), "app.py::App", None, "L", True, True)
+    # The hash covers str(root), which is `\repo` on Windows: pin a POSIX path.
+    root = cast(Path, PurePosixPath("/repo"))
+    project = Project(root, "app.py::App", None, "L", True, True)
 
     assert project.fingerprint() == (
         "d3b62ad3ee7c367a3a4ac36857a970707de8491a5ce2e10aa1060e7b4f6167b9"

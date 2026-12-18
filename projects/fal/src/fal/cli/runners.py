@@ -213,7 +213,8 @@ def shell_session(
 
     stub = stub or client._create_host()._connection.stub
 
-    if interactive and os.name == "nt":
+    # Only a terminal shell needs termios; piped stdin is plain os.read.
+    if interactive and os.name == "nt" and (remote_tty or sys.stdin.isatty()):
         message = "Interactive runner shell is not supported on Windows."
         if console is None:
             raise NotImplementedError(message)

@@ -1,9 +1,16 @@
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from fal.dev import config
 from fal.dev.box import REMOTE
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="the probe reads /proc and cgroups on the Linux sandbox"
+)
 
 
 def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
@@ -153,7 +160,7 @@ def test_disks_count_a_filesystem_once_and_skip_what_is_missing(monkeypatch):
     signals = _signals(monkeypatch)
     devices = {"/work": 1, "/data": 2, "/": 1}
 
-    def stat(path):
+    def stat(path, *, dir_fd=None, follow_symlinks=True):
         if path not in devices:
             raise FileNotFoundError(path)
         return SimpleNamespace(st_dev=devices[path])
@@ -185,7 +192,7 @@ def test_disks_count_a_filesystem_once_and_skip_what_is_missing(monkeypatch):
 
 def test_disks_leave_out_a_filesystem_with_no_size(monkeypatch):
     signals = _signals(monkeypatch)
-    monkeypatch.setattr(signals.os, "stat", lambda p: SimpleNamespace(st_dev=1))
+    monkeypatch.setattr(signals.os, "stat", lambda p, **kw: SimpleNamespace(st_dev=1))
     monkeypatch.setattr(
         signals.os,
         "statvfs",

@@ -209,21 +209,29 @@ def deploy_project(box, project: Project, args) -> None:
                     "Old sandbox stopped. Check fal sandbox status before restarting."
                 )
             raise
-        state.update_box(
-            box.app,
-            box.host,
-            project={
-                "team": box.account.team,
-                "directory": directory,
-                "app": project.app,
-                "environment": loaded.function.options.environment.get("kind"),
-                "fingerprint": project.fingerprint(),
-                **describe(project),
-            },
-            env=None,
-            secrets=secrets,
-            dockerfile=None,
-        )
+        saved = {
+            "team": box.account.team,
+            "directory": directory,
+            "app": project.app,
+            "environment": loaded.function.options.environment.get("kind"),
+            "fingerprint": project.fingerprint(),
+            **describe(project),
+        }
+        # The deploy already succeeded; a state-file failure must not skip the restart.
+        try:
+            state.update_box(
+                box.app,
+                box.host,
+                project=saved,
+                env=None,
+                secrets=secrets,
+                dockerfile=None,
+            )
+        except OSError as exc:
+            box._say(
+                f"deployed, but could not save local state ({exc}); "
+                "later commands may not recognise this sandbox"
+            )
         if running:
             box.scale(1)
         elif not box.stop():

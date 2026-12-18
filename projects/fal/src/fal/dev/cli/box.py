@@ -648,7 +648,7 @@ def cmd_status(args):
         # and cost errors are in the JSON's "errors".
         data = _null_sentinels(json.loads(payload(box, snap)))
         data["sandbox"] = sandbox
-        args.console.print_json(json.dumps(data))
+        emit_json(args, data)
         return
     args.console.print(summary.status_line(snap, box))
     args.console.print(classification)
@@ -697,14 +697,12 @@ def cmd_list(args):
     from rich.table import Table
 
     # Without --team this is your personal account; a team is never remembered here.
-    account = resolve_account(args.team, config.APP_PREFIX, args.host, remember=False)
+    account = resolve_account(args.team, config.APP_PREFIX, args.host)
     client = SyncServerlessClient(host=args.host, team=account.fal_team)
     mine = remembered_name(args)
     rows = _ordered(inventory.list_boxes(client, account, args.host), args.host)
     if args.json:
-        args.console.print_json(
-            json.dumps([{**r.as_dict(), "remembered": r.name == mine} for r in rows])
-        )
+        emit_json(args, [{**r.as_dict(), "remembered": r.name == mine} for r in rows])
         return
     announce(account, verbose=getattr(args, "verbose", False) is True)
     if not rows:
@@ -993,8 +991,7 @@ def _print_history(box, runner_id, printer, since, tail) -> None:
         return
     rest = box.client._create_rest_client()
     info = get_runner_info(rest, runner_id)
-    if info.started_at is not None and since < info.started_at:
-        since = info.started_at
+    # Not clamped to started_at: setup output is logged before the runner starts.
     entries = list(_iter_logs(rest, {"job_id": runner_id}, since, info.ended_at))
     for entry in reversed(entries):
         printer.print(entry)
@@ -1213,9 +1210,9 @@ def cmd_cp(args):
         err.print("[dim]connecting to the sandbox (starts it if stopped) ...[/]")
         if copy.upload:
             size = file_copy.human_size(file_copy.tree_size(copy.local))
-            err.print(f"[dim]uploading about {size} to :{copy.remote}[/]")
+            err.print(f"[dim]uploading about {size} to :{escape(copy.remote)}[/]")
         else:
-            err.print(f"[dim]downloading :{copy.remote}[/]")
+            err.print(f"[dim]downloading :{escape(copy.remote)}[/]")
         began = time.monotonic()
         code = _run_scp(argv)
         took = format_elapsed(time.monotonic() - began)
@@ -1258,7 +1255,7 @@ def cmd_ssh_proxy(args):
         # Logged out, not deployed, unreachable: the CLI's mapping, with its exit code.
         from fal.dev.cli.parser import known_failure
 
-        known = known_failure(exc)
+        known = known_failure(exc, getattr(args, "host", None))
         if known is not None:
             raise known from exc
         # Editors show only stderr; ssh itself reports a bare "Connection closed".

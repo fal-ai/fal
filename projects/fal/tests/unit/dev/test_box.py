@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import time
 from unittest.mock import MagicMock
 
@@ -12,6 +13,16 @@ from fal.dev.account import Account
 from fal.dev.box import BOX_APP, _HoldUntilMarker, fal_spec, newest_live, ssh_config
 from fal.dev.errors import DevError
 from fal.sdk import RunnerState
+
+box_side = pytest.mark.skipif(
+    os.name == "nt", reason="runs a script that only ever executes on the Linux sandbox"
+)
+
+
+@pytest.fixture
+def ssh_proxy_allowed(monkeypatch):
+    # `ssh-proxy` refuses Windows by design; these tests cover what it does elsewhere.
+    monkeypatch.setattr(box_module, "_is_windows", lambda: False)
 
 
 @pytest.fixture(autouse=True)
@@ -356,7 +367,7 @@ def test_start_never_stops_a_box_that_was_already_up():
 
 
 def test_deploy_rejects_an_unsupported_python(monkeypatch):
-    monkeypatch.setattr(box_module.sys, "version_info", (3, 14, 0))
+    monkeypatch.setattr(box_module, "local_python", lambda: (3, 14))
     box = make_box([])
 
     with pytest.raises(DevError, match="Python 3.10 to 3.13"):
@@ -471,7 +482,9 @@ def test_deploy_of_a_new_box_does_not_look_up_its_runners():
     box.client.deploy.assert_called_once()
 
 
-def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(monkeypatch):
+def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(
+    monkeypatch, ssh_proxy_allowed
+):
     monkeypatch.setattr(box_module.time, "sleep", lambda s: None)
     monkeypatch.setattr(
         box_module,
@@ -488,7 +501,9 @@ def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(monkeypatch):
     assert box.ssh_proxy(timeout=1) == 0
 
 
-def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(capsys):
+def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(
+    capsys, ssh_proxy_allowed
+):
     box = make_box([])
     box.start = MagicMock(side_effect=DevError("no capacity"))
 
@@ -501,7 +516,7 @@ def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(capsys):
     )
 
 
-def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys):
+def test_ssh_proxy_stays_quiet_on_a_running_box(monkeypatch, capsys, ssh_proxy_allowed):
     monkeypatch.setattr(
         box_module,
         "shell_session",
@@ -600,7 +615,9 @@ def test_local_public_keys_reads_ssh_dir(monkeypatch, tmp_path):
     assert box_module.local_public_keys() == ["ssh-ed25519 AAAA me@laptop"]
 
 
-def test_ssh_proxy_authorizes_the_local_keys_before_sshd(monkeypatch):
+def test_ssh_proxy_authorizes_the_local_keys_before_sshd(
+    monkeypatch, ssh_proxy_allowed
+):
     monkeypatch.setattr(box_module, "local_public_keys", lambda: ["ssh-ed25519 K"])
     seen = []
 
@@ -620,6 +637,7 @@ def test_ssh_proxy_authorizes_the_local_keys_before_sshd(monkeypatch):
     assert script.index("authorized_keys") < script.index("sshd -i")
 
 
+@box_side
 def test_the_authorize_script_is_idempotent(tmp_path):
     import subprocess
 
@@ -650,6 +668,7 @@ def test_the_authorize_script_never_fails_when_the_dir_is_unwritable(tmp_path):
     assert result.stdout.strip() == b"ready"
 
 
+@box_side
 def test_the_authorize_script_keeps_a_key_file_without_a_final_newline(tmp_path):
     import subprocess
 

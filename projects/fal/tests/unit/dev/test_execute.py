@@ -150,6 +150,7 @@ def _fake_proc(tmp_path, uptime=100000.0):
     return process
 
 
+@pytest.mark.skipif(os.name == "nt", reason="reads /proc on the Linux sandbox")
 def test_exec_commands_counts_only_tagged_shells(tmp_path):
     process = _fake_proc(tmp_path)
     tagged = signals.EXEC_TAG + "\nsleep 30\n"
@@ -162,6 +163,7 @@ def test_exec_commands_counts_only_tagged_shells(tmp_path):
     assert signals.exec_commands(str(tmp_path / "missing")) == 0
 
 
+@pytest.mark.skipif(os.name == "nt", reason="reads /proc on the Linux sandbox")
 def test_an_abandoned_exec_stops_counting_as_activity(tmp_path):
     process = _fake_proc(tmp_path)
     tagged = signals.EXEC_TAG + "\nsleep 1"
