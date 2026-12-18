@@ -448,21 +448,18 @@ def test_container_shell_keeps_the_default_shell_and_its_bashrc():
 @pytest.mark.parametrize(
     ("kind", "exports"), [("project", False), (None, True), ("boom", True)]
 )
-def test_exec_without_local_state_decides_by_the_servers_kind(
-    kind, exports, tmp_path, monkeypatch
-):
-    from fal.dev import project_box, state
+def test_exec_without_local_state_decides_by_the_servers_kind(kind, exports):
+    from fal.dev import project_box
 
-    monkeypatch.setattr(state, "_path", lambda *a: tmp_path / "box.json")
     box = MagicMock()
     box.name = "mybox"
     box.app = "sandbox-mybox"
     box.host = None
     box.account.team = "t"
     if kind == "boom":
-        box._stored_annotations.side_effect = DevError("lookup failed")
+        box.stored_kind.side_effect = DevError("lookup failed")
     else:
-        box._stored_annotations.return_value = _annotations(kind)
+        box.stored_kind.return_value = kind
     project = project_box.exec_project(box)
     cmd = project_box.runtime_command(project, ["ls"], "mybox")
     assert (cmd != ["ls"] and bool(cmd[4])) is exports
@@ -475,54 +472,3 @@ def test_classic_exec_wrapper_does_not_depend_on_the_users_path(tmp_path):
     cmd = runtime_command({}, ["/bin/echo", "hi"], "mybox")
     out = subprocess.check_output(cmd, text=True, env={"PATH": str(tmp_path)})
     assert out == "hi\n"
-
-
-def _kind_box(kind):
-    box = MagicMock()
-    box.name = "mybox"
-    box.app = "sandbox-mybox"
-    box.host = None
-    box.account.team = "t"
-    box._stored_annotations.return_value = _annotations(kind)
-    return box
-
-
-def _annotations(kind):
-    return {"devbox_kind": kind} if kind else {}
-
-
-@pytest.mark.parametrize("kind", ["project", None])
-def test_exec_looks_up_the_servers_kind_once_per_box(kind, tmp_path, monkeypatch):
-    from fal.dev import project_box, state
-
-    monkeypatch.setattr(state, "_path", lambda *a: tmp_path / "box.json")
-    box = _kind_box(kind)
-    first = project_box.exec_project(box)
-    assert project_box.exec_project(box) == first
-    assert box._stored_annotations.call_count == 1
-    # Another account's same-named app does not reuse it.
-    other = _kind_box("project" if kind is None else None)
-    other.account.team = "other"
-    project_box.exec_project(other)
-    assert other._stored_annotations.call_count == 1
-
-
-def test_exec_does_not_remember_a_failed_kind_lookup(tmp_path, monkeypatch):
-    from fal.dev import project_box, state
-
-    monkeypatch.setattr(state, "_path", lambda *a: tmp_path / "box.json")
-    box = _kind_box("project")
-    box._stored_annotations.side_effect = [DevError("down"), _annotations("project")]
-    assert project_box.exec_project(box) == {}
-    assert project_box.exec_project(box)["remote"] is True
-    assert box._stored_annotations.call_count == 2
-
-
-def test_exec_does_not_remember_an_app_that_is_not_deployed(tmp_path, monkeypatch):
-    from fal.dev import project_box, state
-
-    monkeypatch.setattr(state, "_path", lambda *a: tmp_path / "box.json")
-    box = _kind_box(None)
-    box._stored_annotations.side_effect = [None, _annotations("project")]
-    assert project_box.exec_project(box) == {}
-    assert project_box.exec_project(box)["remote"] is True

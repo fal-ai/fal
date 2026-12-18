@@ -471,9 +471,9 @@ class Box:
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
 
-    def stored_kind(self) -> str | None:
+    def stored_kind(self, attempts: int = 3) -> str | None:
         """`project` for a project sandbox, read from the live app; else None."""
-        annotations = self._stored_annotations()
+        annotations = self._stored_annotations(attempts)
         kind = annotations.get(config.KIND_ANNOTATION) if annotations else None
         return kind if isinstance(kind, str) else None
 
@@ -937,7 +937,6 @@ class Box:
                 self.host,
                 secrets=secret_names,
                 env=user_env,
-                kind=None,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
                 num_gpus=num_gpus,
                 idle_minutes=idle_minutes,
