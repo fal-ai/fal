@@ -1195,7 +1195,9 @@ class Box:
         configured = app.machine_types[0] if app and app.machine_types else None
         target = machine_type or configured
         if exists and target:
-            self._check_image_fits(target, explicit=machine_type is not None)
+            self._check_image_fits(
+                target, explicit=machine_type not in (None, configured)
+            )
         if not exists:
             if self.progress is None:
                 log(

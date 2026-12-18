@@ -1038,6 +1038,15 @@ def test_up_refuses_gpu_when_the_image_cannot_be_looked_up(monkeypatch):
     box.start.assert_not_called()
 
 
+def test_up_with_the_type_it_already_has_survives_a_failed_image_lookup(monkeypatch):
+    box = _up_box(monkeypatch, "GPU-H100", None)
+    box.stored_annotations = MagicMock(return_value=None)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
 def test_deploy_stamps_the_image_it_builds():
     own = str(Path(__file__).with_name("test_box.py"))
     for machine_type, dockerfile, stamp in [
