@@ -1440,6 +1440,11 @@ class Box:
                 self.scale(1)
             runner_id = state.runner.runner_id
         else:
+            if not project:
+                # `up` refuses a lean box configured to a GPU type; a wake must too.
+                app = self.app_info()
+                if app and app.machine_types:
+                    self._check_image_fits(app.machine_types[0], explicit=False)
             log(
                 f"fal sandbox: starting sandbox {self.app} (about {COLD_START_MINUTES} "
                 "min)"

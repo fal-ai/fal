@@ -1047,6 +1047,16 @@ def test_up_with_the_type_it_already_has_survives_a_failed_image_lookup(monkeypa
     box.start.assert_called_once()
 
 
+def test_ssh_will_not_wake_a_lean_box_configured_to_a_gpu(monkeypatch):
+    box = _up_box(monkeypatch, "GPU-H100", config.IMAGE_LEAN)
+    monkeypatch.setattr(box_module, "_is_windows", lambda: False)
+    box.stored_kind = lambda: None
+
+    with pytest.raises(DevError, match="update --classic"):
+        box.ssh_proxy(timeout=5)
+    box.start.assert_not_called()
+
+
 def test_deploy_stamps_the_image_it_builds():
     own = str(Path(__file__).with_name("test_box.py"))
     for machine_type, dockerfile, stamp in [
