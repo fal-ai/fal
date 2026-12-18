@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import runpy
 from unittest.mock import MagicMock
 
@@ -370,6 +371,9 @@ def test_a_forced_restart_is_not_connected_until_the_new_server_is_up(box, tmp_p
     assert login.state()["state"] == "connected"
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="kills processes with POSIX signals on the Linux sandbox"
+)
 def test_killing_the_server_also_kills_claude_under_the_pane(
     box, tmp_path, monkeypatch
 ):

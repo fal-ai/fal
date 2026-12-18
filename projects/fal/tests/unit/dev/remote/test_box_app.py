@@ -1,3 +1,4 @@
+import os
 import re
 import runpy
 
@@ -43,6 +44,7 @@ def test_cpu_box_builds_the_lean_image_unless_you_bring_a_dockerfile(
     assert "BASE_IMAGE" not in args and "ML_STACK" not in args
 
 
+@pytest.mark.skipif(os.name == "nt", reason="runs bash scripts of the Linux sandbox")
 @pytest.mark.parametrize("script", ["sandbox-save.sh", "bashrc.sh"])
 def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
     import subprocess
@@ -228,6 +230,7 @@ def _bashrc(**values):
     )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="runs bash scripts of the Linux sandbox")
 def test_bashrc_default_prompt_shows_box_gpu_path_and_branch(tmp_path):
     import subprocess
 
@@ -262,6 +265,7 @@ def test_bashrc_default_prompt_shows_box_gpu_path_and_branch(tmp_path):
     assert "(main)" in plain
 
 
+@pytest.mark.skipif(os.name == "nt", reason="runs bash scripts of the Linux sandbox")
 def test_bashrc_prompt_skips_gpu_without_nvidia_smi(tmp_path):
     import subprocess
 
@@ -308,6 +312,7 @@ def _uv_notes(tmp_path, cases):
     return results
 
 
+@pytest.mark.skipif(os.name == "nt", reason="runs bash scripts of the Linux sandbox")
 def test_bashrc_warns_about_environments_on_the_data_volume(tmp_path):
     cases = [
         ("/data/voice", "uv venv"),

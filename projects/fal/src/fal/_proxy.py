@@ -30,7 +30,7 @@ _grpc_env_proxy = False
 
 def enable_grpc_env_proxy() -> None:
     """Make later gRPC channels follow HTTPS_PROXY and NO_PROXY (`fal sandbox`)."""
-    global _grpc_env_proxy
+    global _grpc_env_proxy  # noqa: PLW0603
     _grpc_env_proxy = True
 
 
@@ -48,13 +48,14 @@ def grpc_proxy_options(target: str) -> list[tuple[str, str | int]]:
     import urllib.request  # noqa: PLC0415
 
     host = urllib.parse.urlsplit(target).hostname or target.partition(":")[0]
+    # An explicit gRPC proxy is the user's choice; gRPC honors no_grpc_proxy only.
+    if os.environ.get("grpc_proxy"):
+        return []
     if urllib.request.getproxies_environment().get(  # type: ignore[attr-defined]
         "https"
     ) and urllib.request.proxy_bypass_environment(host):  # type: ignore[attr-defined]
         # gRPC itself ignores NO_PROXY and would still use a lowercase https_proxy.
         return [("grpc.enable_http_proxy", 0)]
-    if os.environ.get("grpc_proxy"):
-        return []
     proxy = https_proxy_for(target)
     return [("grpc.http_proxy", proxy)] if proxy else []
 

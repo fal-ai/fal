@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from fal.dev import state, team
 from fal.dev.account import Account
 from fal.dev.cli import box as box_cli
 from fal.dev.cli import error_panel, summary
+from fal.dev.cli.common import emit_json
 from fal.dev.errors import DevError
 
 
@@ -47,7 +49,10 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
 
     assert "Personal sandboxes (CPU or GPU)" in text
     listed = text.split("Commands:")[1].split("Quick start")[0]
-    names = [line.split()[0] for line in listed.splitlines()[2:] if line.strip()]
+    # Python < 3.12 wraps a long name's help onto its own, deeper-indented line.
+    names = [
+        line.split()[0] for line in listed.splitlines() if re.match(r"    \S", line)
+    ]
     assert names == [
         *("up", "shell", "exec", "cp", "status", "list", "logs"),
         *("hold", "down", "delete"),
@@ -469,6 +474,16 @@ def test_a_failure_under_json_prints_an_error_object_and_exits_non_zero(capsys):
     assert "error: fal sandbox hold:" in err
 
 
+def test_json_has_no_color_codes_when_stdout_is_not_a_terminal():
+    # A console made while stdout looked like a terminal keeps its color system.
+    out = io.StringIO()
+    console = Console(file=out, color_system="truecolor", force_terminal=False)
+
+    emit_json(SimpleNamespace(console=console), {"a": 1})
+
+    assert json.loads(out.getvalue()) == {"a": 1}
+
+
 def test_a_failure_without_json_prints_nothing_on_stdout(capsys):
     args = parse_args(["sandbox", "hold", "500"])
 
@@ -737,3 +752,46 @@ def test_delete_json_prints_one_result_object(monkeypatch):
         "volume_kept": "sandbox-demo",
     }
     assert errors.getvalue() == ""
+
+
+def test_an_explicit_team_is_remembered_only_after_the_sandbox_check(monkeypatch):
+    from fal.dev.cli import common
+
+    class FakeBox:
+        fail = True
+
+        def __init__(self, name, host=None, account=None):
+            self.account = account
+
+        def ensure_sandbox(self):
+            if FakeBox.fail:
+                raise DevError("not a sandbox")
+
+    monkeypatch.setattr(common, "Box", FakeBox)
+    monkeypatch.setattr(
+        common, "resolve_account", lambda *a, **k: Account("red", False)
+    )
+    args = parse_args(["sandbox", "status", "--name", "demo", "--team", "red"])
+    args.console = _console()[0]
+
+    with pytest.raises(DevError, match="not a sandbox"):
+        common.get_box(args, quiet=True)
+    assert "team" not in state.load_box("sandbox-demo", args.host)
+
+    FakeBox.fail = False
+    common.get_box(args, quiet=True)
+    assert state.load_box("sandbox-demo", args.host)["team"] == "red"
+
+
+def test_a_failed_json_command_passes_highlight_to_print_json():
+    from fal.dev.cli import parser
+
+    console = SimpleNamespace(
+        is_terminal=False, print_json=lambda *a, **k: calls.append(k)
+    )
+    calls: list = []
+    args = SimpleNamespace(json=True, console=console)
+
+    parser._fail(args, DevError("boom"), "status", _console()[0])
+
+    assert calls == [{"highlight": False}]

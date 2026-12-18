@@ -85,9 +85,19 @@ def test_downloaded_path_unknown_for_globs_and_roots(tmp_path):
 
 def test_a_local_colon_is_not_read_by_scp_as_a_host():
     assert copy.plan("notes:v2.txt", ":/x").local == "./notes:v2.txt"
+    assert copy.plan("1:x", ":/x").local == "./1:x"
     assert copy.plan(":/a", "out:1").local == "./out:1"
     assert copy.plan("/tmp/a:b", ":/x").local == "/tmp/a:b"
     assert copy.plan("./a:b", ":/x").local == "./a:b"
+
+
+def test_a_windows_drive_path_is_left_alone(monkeypatch):
+    monkeypatch.setattr(copy, "_WINDOWS", True)
+
+    assert copy.plan("C:\\Users\\x\\a.txt", ":/x").local == "C:\\Users\\x\\a.txt"
+    assert copy.plan(":/a", "C:/out").local == "C:/out"
+    assert copy.plan("notes:v2.txt", ":/x").local == "./notes:v2.txt"
+    assert copy.plan("1:x", ":/x").local == "./1:x"
 
 
 def test_cmd_cp_runs_scp_with_the_ssh_config(monkeypatch, tmp_path):
@@ -139,3 +149,20 @@ def test_cp_help_explains_the_colon(capsys):
     out = capsys.readouterr().out
     assert "fal sandbox cp :/work/out.mp4 ." in out
     assert "lands inside it" in out
+
+
+def test_cmd_cp_prints_remote_paths_literally(monkeypatch, tmp_path):
+    from rich.console import Console
+
+    monkeypatch.setattr(copy, "find_scp", lambda: "scp")
+    monkeypatch.setattr(box_commands, "_run_scp", lambda argv: 0)
+    monkeypatch.setattr(box_commands, "_fal_command", lambda: "/bin/fal")
+    out = Console(record=True, width=200, force_terminal=False)
+    args = parse_args(
+        ["sandbox", "cp", ":/work/[/oops][b]x", str(tmp_path), "--name", "b"]
+    )
+    args.console = out
+
+    box_commands.cmd_cp(args)
+
+    assert "downloading :/work/[/oops][b]x" in out.export_text()

@@ -9,11 +9,14 @@ on your own runner), so its host key is not checked and nothing is written to
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from fal.dev.errors import EXIT_USAGE, DevError
+
+_WINDOWS = os.name == "nt"
 
 # Overrides on the command line win over the ssh-config entry.
 SCP_OPTIONS = (
@@ -60,7 +63,10 @@ def plan(src: str, dst: str) -> CopyPlan:
     if not local:
         raise DevError("the local path is empty", code=EXIT_USAGE)
     # scp reads `name:path` as a remote host, so keep a colon out of the first part.
-    if ":" in local.split("/", 1)[0]:
+    # A Windows drive (`C:\x`) is the exception: Windows scp treats it as local,
+    # but only for an ASCII letter (ntpath.splitdrive also accepts `1:x`).
+    is_drive = _WINDOWS and re.match(r"[A-Za-z]:", local)
+    if ":" in local.split("/", 1)[0] and not is_drive:
         local = f"./{local}"
     return CopyPlan(
         upload=dst_remote,

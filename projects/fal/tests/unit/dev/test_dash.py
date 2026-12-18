@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -207,6 +208,7 @@ def test_probe_command_names_the_boxs_workspace():
     assert json.loads(command[4])["workspace"] == "/data/devboxes/demo"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the probe runs on the Linux sandbox")
 def test_probe_script_reads_box_state(tmp_path):
     """Run the real probe, installed like the box does, against a fake box layout."""
     workspace = tmp_path / "devboxes" / "demo"
