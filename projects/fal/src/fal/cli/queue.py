@@ -60,7 +60,10 @@ def _queue_size(args):
 
         args.console.print(f"Total queue size: {size}")
         if in_progress is not None:
-            args.console.print(f"Active requests: {in_progress}")
+            args.console.print(
+                f"Active requests: {in_progress} "
+                "(including requests waiting for a runner)"
+            )
 
 
 def _queue_flush(args):
@@ -92,8 +95,8 @@ def _queue_flush(args):
         "/requests/<request-id>/cancel"
     )
     args.console.print(
-        "Waiting requests flushed. Requests already picked up by the service, "
-        "including those still waiting for a runner, are not cancelled. "
+        "Waiting requests flushed. Running requests are not cancelled. "
+        "On older servers, requests waiting for a runner may survive. "
         f"Cancel one by request ID with PUT {cancel_url}."
     )
 
@@ -114,7 +117,7 @@ def add_parser(main_subparsers, parents):
         parser_class=FalClientParser,
     )
 
-    size_help = "Show waiting queue size and active requests for an application."
+    size_help = "Show waiting queue size and active requests (including runner waits)."
     size_parser = subparsers.add_parser(
         "size",
         description=size_help,
@@ -134,9 +137,9 @@ def add_parser(main_subparsers, parents):
     size_parser.set_defaults(func=_queue_size)
 
     flush_help = (
-        "Flush waiting requests (including scheduled retries). Requests already "
-        "picked up by the service, including those still waiting for a runner, "
-        "are not cancelled; cancel a single request by ID with PUT "
+        "Flush waiting requests (including scheduled retries). Running requests "
+        "are not cancelled; on older servers, requests waiting for a runner may "
+        "survive. Cancel a single request by ID with PUT "
         "/<owner>/<app>/requests/<request-id>/cancel."
     )
     flush_parser = subparsers.add_parser(

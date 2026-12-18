@@ -56,7 +56,9 @@ def test_size_text_reports_zero_waiting_one_active(rest):
 
     lines = out.lower().splitlines()
     assert any("queue" in line and "0" in line for line in lines)
-    assert any("active" in line and "1" in line for line in lines)
+    active_line = next(line for line in lines if "active" in line)
+    assert "1" in active_line
+    assert "runner" in active_line
     (request,) = rest.requests
     assert request.method == "GET"
     assert request.url.path == "/applications/owner/my-app/queue"
@@ -96,6 +98,8 @@ def test_flush_reports_scope_and_sends_caller_filter(rest):
     assert request.url.params["caller_user_id"] == "caller-1"
     text = out.lower()
     assert "waiting" in text
-    assert "runner" in text
+    assert "running" in text
     assert "not cancelled" in text
+    assert "older servers" in text
+    assert "runner" in text
     assert "/requests/<request-id>/cancel" in out
