@@ -75,7 +75,7 @@ NOISE_PREFIXES = ("Skipping authentication for /Isolate/",)
 # What the box's watchdog counts as activity (also in `fal sandbox dash --help`).
 IDLE_RESETS = (
     "terminal input, SSH or editor clients, GPU use of "
-    f"{config.GPU_BUSY_PCT:g}% or more, Claude sessions, holds"
+    f"{config.GPU_BUSY_PCT:g}% or more, holds"
 )
 NOT_RUNNING_HINTS = {
     "stopped": "The sandbox is stopped. Start it with `fal sandbox up`.",

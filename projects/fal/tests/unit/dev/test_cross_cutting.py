@@ -49,7 +49,7 @@ def test_top_level_help_has_a_quick_start_and_lists_commands_in_journey_order(ca
     listed = text.split("Commands:")[1].split("Quick start")[0]
     names = [line.split()[0] for line in listed.splitlines()[2:] if line.strip()]
     assert names == [
-        *("up", "shell", "login", "exec", "cp", "status", "list", "logs"),
+        *("up", "shell", "exec", "cp", "status", "list", "logs"),
         *("dash", "hold"),
         *("view", "down", "destroy"),
         *("deploy", "ssh-config", "ssh-proxy"),

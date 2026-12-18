@@ -28,7 +28,7 @@ RUN $PIP torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.o
 RUN $PIP transformers==4.56.1 diffusers==0.35.1 accelerate==1.10.1 \
         safetensors==0.6.2 huggingface_hub==0.34.4
 
-# Claude Code, for `fal dev deploy --claude`. Auto-update is off so the binary
+# Claude Code, for agents on the sandbox. Auto-update is off so the binary
 # the server started from stays in place; redeploy to update.
 ENV DISABLE_AUTOUPDATER=1
 RUN curl -fsSL https://claude.ai/install.sh | bash \

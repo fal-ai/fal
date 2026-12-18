@@ -144,9 +144,6 @@ def test_require_runner():
         make_box([make_runner("r1", state=RunnerState.PENDING)]).require_runner()
     with pytest.raises(DevError, match="shutting down"):
         make_box([make_runner("r1")], min_concurrency=0).require_runner()
-    # A runner that requests woke still answers requests.
-    box = make_box([make_runner("r1")], min_concurrency=0)
-    assert box.require_runner(armed=False) == "r1"
 
 
 def test_require_runner_accepts_a_served_project_box_between_requests(monkeypatch):

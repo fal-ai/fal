@@ -42,7 +42,6 @@ def test_dev_deploy_defaults(monkeypatch):
     # Unset here; the classic deploy handler falls back to the config defaults.
     assert args.num_gpus is None
     assert args.idle_minutes is None
-    assert not args.claude
     assert not args.starship
     assert not args.no_save
     assert args.dockerfile is None
@@ -193,7 +192,7 @@ def test_every_dev_command_resolves_its_handler():
         if isinstance(action, argparse._SubParsersAction)
     )
     leaves = list(_leaf_parsers(dev))
-    assert len(leaves) > 15
+    assert len(leaves) >= 15
     for leaf in leaves:
         module, handler = leaf.get_default("func").__name__.split(".")
         implementation = importlib.import_module(f"fal.dev.cli.{module}")

@@ -1,4 +1,4 @@
-"""Sign the box's coding agent in, from the dashboard or `fal sandbox login`.
+"""Sign the box's coding agent in, from the dashboard.
 
 Claude Code's `claude auth login` prints a URL, then waits for the code that
 the browser shows after sign-in. It runs in a tmux session on the box; this
@@ -76,7 +76,7 @@ def run(argv: list[str], timeout: float = 30, env: dict | None = None):
 def caller_allowed(
     method: str, given_token: str, token: str, sessions: bool = True
 ) -> bool:
-    """A fal sign-in, or the box's own token (read over admin-only runner exec).
+    """A fal sign-in, or the box's own token (no client reads it yet).
 
     `sessions` is off on team boxes: any team member's sign-in reaches the
     app, but only team admins may run code on it, and Remote Control does.

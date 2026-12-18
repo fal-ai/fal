@@ -111,7 +111,6 @@ def cmd_deploy(args):
         machine_type=args.machine_type,
         num_gpus=args.num_gpus or config.DEFAULT_NUM_GPUS,
         idle_minutes=args.idle_minutes or config.DEFAULT_IDLE_MINUTES,
-        claude=args.claude,
         starship=args.starship,
         no_save=args.no_save,
         dockerfile=args.dockerfile,

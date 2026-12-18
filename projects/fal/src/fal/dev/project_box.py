@@ -71,7 +71,6 @@ def selection(args) -> Project | None:
                 project.idle_timeout is not None and not project.serve,
             ),
             ("--dash", getattr(args, "dash", False)),
-            ("--claude", getattr(args, "claude", False)),
             ("--starship", getattr(args, "starship", False)),
             ("--team-data", getattr(args, "team_data", False)),
             ("--set-env", getattr(args, "set_env", None)),

@@ -93,29 +93,3 @@ def retry_connect(
                 ) from exc
             time.sleep(backoff[min(attempt - 1, len(backoff) - 1)])
     raise AssertionError("unreachable")
-
-
-def post_json(
-    url: str,
-    payload: dict,
-    headers: dict[str, str],
-    timeout: float = 60,
-    *,
-    step: str = "calling the sandbox",
-) -> httpx.Response:
-    """POST a JSON body to `url` with the given (authorization) headers.
-
-    Request I/O storage is switched off, because payloads carry project source
-    and box tokens that must not be kept. A failed connect is tried again
-    (see `retry_connect`); anything else is raised as is.
-    """
-    return retry_connect(
-        lambda: client().post(
-            url,
-            json=payload,
-            headers={**headers, "X-Fal-Store-IO": "0"},
-            timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT),
-        ),
-        host=host_of(url),
-        step=step,
-    )

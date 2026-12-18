@@ -26,7 +26,7 @@ def sleeps(monkeypatch):
 
 
 def use_handler(monkeypatch, handler):
-    """Route post_json through `handler`; returns the list of requests it saw."""
+    """Route the transport through `handler`; returns the list of requests it saw."""
     seen = []
 
     def wrapped(request):
@@ -42,7 +42,11 @@ def use_handler(monkeypatch, handler):
 
 
 def post():
-    return transport.post_json(URL, {}, {}, step="testing")
+    return transport.retry_connect(
+        lambda: transport.client().post(URL, json={}),
+        host=transport.host_of(URL),
+        step="testing",
+    )
 
 
 def test_connect_errors_then_success(monkeypatch):
@@ -81,16 +85,6 @@ def test_gives_up_naming_host_and_step(monkeypatch, sleeps):
     assert sleeps == [1.0, 2.0, 3.0]
     message = str(caught.value)
     assert "could not reach fal.run while testing after 4 tries" in message
-
-
-def test_requests_use_a_short_connect_and_the_given_read_timeout(monkeypatch):
-    seen = use_handler(monkeypatch, lambda n, request: httpx.Response(200))
-
-    post()
-
-    timeout = seen[0].extensions["timeout"]
-    assert timeout["connect"] == transport.CONNECT_TIMEOUT
-    assert timeout["read"] == 60
 
 
 def test_read_timeout_is_not_retried(monkeypatch):

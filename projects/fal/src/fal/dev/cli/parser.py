@@ -589,7 +589,7 @@ def _add_box_commands(subparsers, parents) -> None:
     # What keeps a box from idle shutdown; stated once, in the hold help.
     activity = (
         "Idle shutdown counts terminal input, a connected SSH client or editor, "
-        "GPU use of 10% or more, Claude sessions and holds as activity."
+        "GPU use of 10% or more and holds as activity."
     )
 
     p = add_box(
@@ -644,14 +644,6 @@ def _add_box_commands(subparsers, parents) -> None:
         ),
     )
     p.add_argument("--no-save", action="store_true", help=no_save_help)
-    p.add_argument(
-        "--claude",
-        action="store_true",
-        help=(
-            "Run `claude remote-control` on the sandbox, to use it from the Claude app "
-            "(not remembered)."
-        ),
-    )
     p.add_argument("--starship", action="store_true", help=STARSHIP_HELP)
     p.add_argument(
         "--dockerfile",
@@ -840,36 +832,6 @@ def _add_box_commands(subparsers, parents) -> None:
             "restarts (one made before the rename also reads ~/.devboxrc)."
         ),
     )
-
-    p = add(
-        subparsers,
-        "agent",
-        [*parents, box],
-        "login",
-        "Sign the sandbox's coding agent in, so the sandbox shows in the Claude app.",
-        description=(
-            "Starts the agent's sign-in on the sandbox, prints its link, and types "
-            "the code you paste back into it, as the dashboard's Sign in card "
-            "does. Claude Code's Remote Control needs this full sign-in: a "
-            "CLAUDE_CODE_OAUTH_TOKEN secret is limited to inference. The sandbox "
-            "must be deployed with --claude."
-        ),
-        epilog=examples(
-            (
-                "fal sandbox login claude",
-                "sign in and list the sandbox in the Claude app",
-            ),
-            ("fal sandbox login claude --status", "show the sign-in state"),
-        ),
-    )
-    p.add_argument("agent", choices=["claude"], help="The agent to sign in.")
-    p.add_argument(
-        "--status", action="store_true", help="Show the state; start nothing."
-    )
-    p.add_argument(
-        "--force", action="store_true", help="Sign in again, even if signed in."
-    )
-    _add_json(p)
 
     p = add_box(
         "exec",
@@ -1087,7 +1049,6 @@ def _add_view_command(subparsers, parents) -> None:
 COMMAND_ORDER = (
     "up",
     "shell",
-    "login",
     "exec",
     "cp",
     "status",

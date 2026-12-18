@@ -610,9 +610,8 @@ class Box:
             return "running"
         return live_code(app)
 
-    def require_runner(self, armed: bool = True) -> str:
-        """The live runner's id. `armed=False` also takes one that requests woke
-        at min_concurrency 0, which keep_alive stops once idle."""
+    def require_runner(self) -> str:
+        """The live runner's id."""
         runners = self.runners()
         live = newest_live(runners)
         if not live:
@@ -629,7 +628,7 @@ class Box:
                 fixes=[(f"fal sandbox up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
-        if armed and not self.armed() and not self._request_idle():
+        if not self.armed() and not self._request_idle():
             raise DevError(
                 f"sandbox {self.name} is shutting down",
                 title="the sandbox is shutting down",

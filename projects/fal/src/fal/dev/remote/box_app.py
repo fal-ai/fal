@@ -222,7 +222,7 @@ def _claude_server() -> None:
 
     It runs in server mode, so new sessions can be started from the app. It needs
     a full Claude login (the token secret is refused), so it waits for one, from
-    the dashboard or `fal sandbox login claude`; a new login restarts it at once. It
+    the dashboard; a new login restarts it at once. It
     exits on its own after a long network outage, so it is restarted.
     """
     # Its folder is under /work: anything written there before the restore would
@@ -279,10 +279,7 @@ def _claude_server() -> None:
                     # Up for a while: drop a stale "exits right away" warning.
                     _clear_warning("claude remote-control exits right away")
             elif not CLAUDE_LOGIN.signed_in():
-                _warn(
-                    "Claude Code is not signed in: sign in from the dashboard or "
-                    "with `fal sandbox login claude`"
-                )
+                _warn("Claude Code is not signed in: sign in from the dashboard")
                 CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
                 continue
             else:
@@ -950,7 +947,7 @@ class Sandbox(fal.App):
 
     @fal.endpoint("/agent/{agent}/{action}")
     async def agent(self, agent: str, action: str, request: Request) -> Response:
-        """Sign the box's coding agent in: the dashboard and `fal sandbox login`."""
+        """Sign the box's coding agent in, from the dashboard."""
         try:
             token = Path(config.BOX_TOKEN_FILE).read_text().strip()
         except OSError:
@@ -963,8 +960,8 @@ class Sandbox(fal.App):
         ):
             detail = {
                 "error": (
-                    "on a team, or on a sandbox deployed with an API key, sign "
-                    "the agent in with `fal sandbox login claude` (team admins)"
+                    "on a team, or on a sandbox deployed with an API key, the "
+                    "agent cannot be signed in yet"
                     if TEAM_BOX
                     else "sign in to fal (dashboard or `fal auth login`); "
                     "an API key cannot sign the sandbox's agent in"
@@ -978,7 +975,7 @@ class Sandbox(fal.App):
             )
         if not CLAUDE_ENABLED:
             return Response(
-                b'{"error": "this box has no agent host; redeploy with --claude"}',
+                b'{"error": "this sandbox has no Claude app connection"}',
                 409,
                 media_type=JSON_TYPE,
             )
