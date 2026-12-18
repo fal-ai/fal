@@ -101,9 +101,8 @@ def cmd_update(args):
                 {
                     "app": box.app,
                     "name": box.name,
-                    "machine_type": args.machine_type
-                    or project.machine_type
-                    or config.DEFAULT_MACHINE_TYPE,
+                    # None when the app's own machine type applies.
+                    "machine_type": args.machine_type or project.machine_type,
                     "mode": "workspace",
                     "message": message,
                 },
