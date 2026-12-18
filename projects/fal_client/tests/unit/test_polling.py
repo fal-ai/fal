@@ -1,3 +1,4 @@
+import json
 from itertools import islice
 from types import SimpleNamespace
 
@@ -5,9 +6,11 @@ import httpx
 import pytest
 
 from fal_client.client import (
+    AsyncClient,
     AsyncRequestHandle,
     Completed,
     PollBackoff,
+    SyncClient,
     SyncRequestHandle,
 )
 
@@ -154,3 +157,179 @@ async def test_async_iter_events_fixed_interval_ignores_backoff(sleeps):
         pass
 
     assert sleeps == [0.5, 0.5]
+
+
+REQUEST_URL = "https://queue.fal.run/fal-ai/test/requests/request-id"
+REQUEST_PATH = "/fal-ai/test/requests/request-id"
+COMPLETED = {"status": "COMPLETED", "logs": None, "metrics": {}}
+
+
+def _sse(*events):
+    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+def _queue_server(stream, sent):
+    def respond(request):
+        sent.append(f"{request.method} {request.url.raw_path.decode()}")
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={
+                    "request_id": "request-id",
+                    "response_url": REQUEST_URL,
+                    "status_url": REQUEST_URL + "/status",
+                    "cancel_url": REQUEST_URL + "/cancel",
+                },
+            )
+        if request.url.path.endswith("/status/stream"):
+            return stream(request)
+        if request.url.path.endswith("/status"):
+            return httpx.Response(200, json=COMPLETED)
+        return httpx.Response(200, json={"result": "from GET"})
+
+    return respond
+
+
+async def _subscribe(monkeypatch, async_mode, stream, sent, via_get=False, **kwargs):
+    transport = httpx.MockTransport(_queue_server(stream, sent))
+    monkeypatch.setattr("fal_client.client.BackupDomainTransport", lambda: transport)
+    monkeypatch.setattr(
+        "fal_client.client.AsyncBackupDomainTransport", lambda: transport
+    )
+    if async_mode:
+        client = AsyncClient(key="key")
+        if via_get:
+            return await (await client.submit("fal-ai/test", {})).get(**kwargs)
+        return await client.subscribe("fal-ai/test", {}, **kwargs)
+    client = SyncClient(key="key")
+    if via_get:
+        return client.submit("fal-ai/test", {}).get(**kwargs)
+    return client.subscribe("fal-ai/test", {}, **kwargs)
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("on_queue_update", [None, lambda status: None])
+async def test_default_mode_sends_the_same_requests(
+    monkeypatch, async_mode, on_queue_update
+):
+    sent = []
+    result = await _subscribe(
+        monkeypatch,
+        async_mode,
+        lambda request: _sse(COMPLETED),
+        sent,
+        on_queue_update=on_queue_update,
+    )
+
+    polls = 1 if on_queue_update is None else 2
+    assert result == {"result": "from GET"}
+    assert sent == [
+        "POST /fal-ai/test",
+        *[f"GET {REQUEST_PATH}/status?logs=false"] * polls,
+        f"GET {REQUEST_PATH}",
+    ]
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("via_get", [False, True])
+async def test_streaming_returns_result_from_final_event(
+    monkeypatch, async_mode, via_get
+):
+    sent = []
+    final_event = {**COMPLETED, "response": {"result": "from event"}}
+    result = await _subscribe(
+        monkeypatch,
+        async_mode,
+        lambda request: _sse(
+            {"status": "IN_PROGRESS", "logs": None},
+            {**final_event, "response_status": 200},
+        ),
+        sent,
+        via_get=via_get,
+        mode="streaming",
+    )
+
+    assert result == {"result": "from event"}
+    assert sent == [
+        "POST /fal-ai/test",
+        f"GET {REQUEST_PATH}/status/stream?logs=false&fal_response=true",
+    ]
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize(
+    "final_event",
+    [COMPLETED, {**COMPLETED, "response": {"detail": "bad"}, "response_status": 422}],
+)
+async def test_streaming_gets_result_without_success_response_in_event(
+    monkeypatch, async_mode, final_event
+):
+    sent = []
+    result = await _subscribe(
+        monkeypatch,
+        async_mode,
+        lambda request: _sse(final_event),
+        sent,
+        mode="streaming",
+    )
+
+    assert result == {"result": "from GET"}
+    assert sent[1:] == [
+        f"GET {REQUEST_PATH}/status/stream?logs=false&fal_response=true",
+        f"GET {REQUEST_PATH}",
+    ]
+
+
+def _raise_read_timeout(request):
+    raise httpx.ReadTimeout("no event", request=request)
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize(
+    "stream",
+    [
+        lambda request: _sse({"status": "IN_PROGRESS", "logs": None}),
+        lambda request: _sse({"detail": "Internal server error"}),
+        lambda request: httpx.Response(404, json={"detail": "Not found"}),
+        _raise_read_timeout,
+    ],
+    ids=["ends-early", "error-event", "open-error", "read-timeout"],
+)
+async def test_streaming_falls_back_to_polling(monkeypatch, async_mode, stream):
+    sent = []
+    result = await _subscribe(monkeypatch, async_mode, stream, sent, mode="streaming")
+
+    assert result == {"result": "from GET"}
+    assert sent[2:] == [f"GET {REQUEST_PATH}/status?logs=false", f"GET {REQUEST_PATH}"]
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_streaming_updates_carry_all_logs_so_far(monkeypatch, async_mode):
+    first, second, third = {"message": "1"}, {"message": "2"}, {"message": "3"}
+    final_event = {**COMPLETED, "logs": [third], "response": {"result": "done"}}
+    sent, updates = [], []
+    await _subscribe(
+        monkeypatch,
+        async_mode,
+        lambda request: _sse(
+            {"status": "IN_QUEUE", "queue_position": 0},
+            {"status": "IN_PROGRESS", "logs": [first]},
+            {"status": "IN_PROGRESS", "logs": []},
+            {"status": "IN_PROGRESS", "logs": [second]},
+            {**final_event, "response_status": 200},
+        ),
+        sent,
+        mode="streaming",
+        with_logs=True,
+        on_queue_update=updates.append,
+    )
+
+    assert sent[1] == f"GET {REQUEST_PATH}/status/stream?logs=true&fal_response=true"
+    assert [getattr(update, "logs", None) for update in updates] == [
+        None,
+        [first],
+        [first],
+        [first, second],
+        [first, second, third],
+    ]

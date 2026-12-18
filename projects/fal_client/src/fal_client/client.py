@@ -14,15 +14,17 @@ import base64
 import threading
 import logging
 import concurrent.futures
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import aclosing, asynccontextmanager, closing, contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 from typing import (
     Any,
+    AsyncGenerator,
     AsyncIterator,
     Awaitable,
     Dict,
+    Generator,
     Iterator,
     Mapping,
     TYPE_CHECKING,
@@ -724,6 +726,24 @@ class _BaseRequestHandle:
             )
         else:
             raise ValueError(f"Unknown status: {data['status']}")
+
+    def _parse_stream_event(
+        self, data: AnyJSON, logs_so_far: list[dict[str, Any]]
+    ) -> Status:
+        status = self._parse_status(data)
+        if isinstance(status, (InProgress, Completed)) and status.logs is not None:
+            logs_so_far.extend(status.logs)
+            status.logs = list(logs_so_far)
+        return status
+
+    @staticmethod
+    def _has_success_response(event: AnyJSON) -> bool:
+        response_status = event.get("response_status")
+        return (
+            "response" in event
+            and isinstance(response_status, int)
+            and 200 <= response_status < 300
+        )
 
 
 APP_NAMESPACES = ["workflows", "comfy"]
@@ -1645,16 +1665,77 @@ class SyncRequestHandle(_BaseRequestHandle):
         *,
         interval: float | None = None,
         backoff: PollBackoff | None = None,
+        mode: Literal["polling", "streaming"] = "polling",
     ) -> AnyJSON:
-        """Wait for the result. See `iter_events` for `interval` and `backoff`."""
+        """Wait for the result. See `iter_events` for `interval` and `backoff`,
+        and `SyncClient.subscribe` for `mode`."""
+        if mode == "streaming":
+            return self._get_from_stream(
+                with_logs=False,
+                on_queue_update=None,
+                interval=interval,
+                backoff=backoff,
+            )
+
         for _ in self.iter_events(with_logs=False, interval=interval, backoff=backoff):
             continue
 
+        return self._fetch_result()
+
+    def _fetch_result(self) -> AnyJSON:
         response = _maybe_retry_request(
             self.client, "GET", self.response_url, timeout=QUEUE_POLL_TIMEOUT
         )
         _raise_for_status(response)
         return response.json()
+
+    def _iter_stream_events(
+        self, *, with_logs: bool
+    ) -> Generator[tuple[Status, AnyJSON], None, None]:
+        logs_so_far: list[dict[str, Any]] = []
+        try:
+            with connect_sse(
+                self.client,
+                "GET",
+                self.status_url + "/stream",
+                params={"logs": with_logs, "fal_response": True},
+                timeout=QUEUE_POLL_TIMEOUT,
+            ) as source:
+                for event in source.iter_sse():
+                    data = event.json()
+                    yield self._parse_stream_event(data, logs_so_far), data
+        except (httpx.HTTPError, KeyError, ValueError):
+            return
+
+    def _get_from_stream(
+        self,
+        *,
+        with_logs: bool,
+        on_queue_update: Callable[[Status], None] | None,
+        interval: float | None,
+        backoff: PollBackoff | None,
+    ) -> AnyJSON:
+        with_logs = with_logs and on_queue_update is not None
+        final_event = None
+        with closing(self._iter_stream_events(with_logs=with_logs)) as events:
+            for status, data in events:
+                if on_queue_update is not None:
+                    on_queue_update(status)
+                if isinstance(status, Completed):
+                    final_event = data
+                    break
+
+        if final_event is None:
+            if on_queue_update is not None:
+                for status in self.iter_events(
+                    with_logs=with_logs, interval=interval, backoff=backoff
+                ):
+                    on_queue_update(status)
+            return self.get(interval=interval, backoff=backoff)
+
+        if self._has_success_response(final_event):
+            return final_event["response"]
+        return self._fetch_result()
 
     def cancel(self) -> None:
         """Cancel the request."""
@@ -1743,13 +1824,26 @@ class AsyncRequestHandle(_BaseRequestHandle):
         *,
         interval: float | None = None,
         backoff: PollBackoff | None = None,
+        mode: Literal["polling", "streaming"] = "polling",
     ) -> AnyJSON:
-        """Wait for the result. See `iter_events` for `interval` and `backoff`."""
+        """Wait for the result. See `iter_events` for `interval` and `backoff`,
+        and `AsyncClient.subscribe` for `mode`."""
+        if mode == "streaming":
+            return await self._get_from_stream(
+                with_logs=False,
+                on_queue_update=None,
+                interval=interval,
+                backoff=backoff,
+            )
+
         async for _ in self.iter_events(
             with_logs=False, interval=interval, backoff=backoff
         ):
             continue
 
+        return await self._fetch_result()
+
+    async def _fetch_result(self) -> AnyJSON:
         response = await _async_maybe_retry_request(
             self.client,
             "GET",
@@ -1758,6 +1852,58 @@ class AsyncRequestHandle(_BaseRequestHandle):
         )
         _raise_for_status(response)
         return response.json()
+
+    async def _iter_stream_events(
+        self, *, with_logs: bool
+    ) -> AsyncGenerator[tuple[Status, AnyJSON], None]:
+        logs_so_far: list[dict[str, Any]] = []
+        try:
+            async with aconnect_sse(
+                self.client,
+                "GET",
+                self.status_url + "/stream",
+                params={"logs": with_logs, "fal_response": True},
+                timeout=QUEUE_POLL_TIMEOUT,
+            ) as source:
+                async for event in source.aiter_sse():
+                    data = event.json()
+                    yield self._parse_stream_event(data, logs_so_far), data
+        except (httpx.HTTPError, KeyError, ValueError):
+            return
+
+    async def _get_from_stream(
+        self,
+        *,
+        with_logs: bool,
+        on_queue_update: Callable[[Status], None | Awaitable[None]] | None,
+        interval: float | None,
+        backoff: PollBackoff | None,
+    ) -> AnyJSON:
+        with_logs = with_logs and on_queue_update is not None
+        final_event = None
+        async with aclosing(self._iter_stream_events(with_logs=with_logs)) as events:
+            async for status, data in events:
+                if on_queue_update is not None:
+                    result = on_queue_update(status)
+                    if inspect.isawaitable(result):
+                        await result
+                if isinstance(status, Completed):
+                    final_event = data
+                    break
+
+        if final_event is None:
+            if on_queue_update is not None:
+                async for status in self.iter_events(
+                    with_logs=with_logs, interval=interval, backoff=backoff
+                ):
+                    result = on_queue_update(status)
+                    if inspect.isawaitable(result):
+                        await result
+            return await self.get(interval=interval, backoff=backoff)
+
+        if self._has_success_response(final_event):
+            return final_event["response"]
+        return await self._fetch_result()
 
     async def cancel(self) -> None:
         """Cancel the request."""
@@ -1970,6 +2116,7 @@ class AsyncClient:
         with_logs: bool = False,
         interval: float | None = None,
         backoff: PollBackoff | None = None,
+        mode: Literal["polling", "streaming"] = "polling",
         on_enqueue: Optional[Callable[[str], None | Awaitable[None]]] = None,
         on_queue_update: Optional[Callable[[Status], None | Awaitable[None]]] = None,
         priority: Optional[Priority] = None,
@@ -1985,6 +2132,11 @@ class AsyncClient:
                 the delay follows `backoff`.
             backoff: Exponential backoff between status checks. Defaults to
                 `PollBackoff()`. Ignored when `interval` is set.
+            mode: How to wait for the result. `"polling"` (the default) checks
+                the status with repeated requests. `"streaming"` waits on the
+                status stream, and reads the result from the final event when
+                the server includes it. If the stream fails, the client
+                continues with polling, and `interval` and `backoff` apply.
             start_timeout: Server-side request timeout in seconds. Limits total time spent
                 waiting before processing starts (includes queue wait, retries, and
                 routing). Does not apply once the application begins processing.
@@ -2022,6 +2174,14 @@ class AsyncClient:
                 result = on_enqueue(handle.request_id)
                 if inspect.isawaitable(result):
                     await result
+
+            if mode == "streaming":
+                return await handle._get_from_stream(
+                    with_logs=with_logs,
+                    on_queue_update=on_queue_update,
+                    interval=interval,
+                    backoff=backoff,
+                )
 
             if on_queue_update is not None:
                 async for event in handle.iter_events(
@@ -2524,6 +2684,7 @@ class SyncClient:
         with_logs: bool = False,
         interval: float | None = None,
         backoff: PollBackoff | None = None,
+        mode: Literal["polling", "streaming"] = "polling",
         on_enqueue: Optional[Callable[[str], None]] = None,
         on_queue_update: Optional[Callable[[Status], None]] = None,
         priority: Optional[Priority] = None,
@@ -2539,6 +2700,11 @@ class SyncClient:
                 the delay follows `backoff`.
             backoff: Exponential backoff between status checks. Defaults to
                 `PollBackoff()`. Ignored when `interval` is set.
+            mode: How to wait for the result. `"polling"` (the default) checks
+                the status with repeated requests. `"streaming"` waits on the
+                status stream, and reads the result from the final event when
+                the server includes it. If the stream fails, the client
+                continues with polling, and `interval` and `backoff` apply.
             start_timeout: Server-side request timeout in seconds. Limits total time spent
                 waiting before processing starts (includes queue wait, retries, and
                 routing). Does not apply once the application begins processing.
@@ -2574,6 +2740,14 @@ class SyncClient:
 
             if on_enqueue is not None:
                 on_enqueue(handle.request_id)
+
+            if mode == "streaming":
+                return handle._get_from_stream(
+                    with_logs=with_logs,
+                    on_queue_update=on_queue_update,
+                    interval=interval,
+                    backoff=backoff,
+                )
 
             if on_queue_update is not None:
                 for event in handle.iter_events(
