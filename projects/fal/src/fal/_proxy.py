@@ -22,6 +22,18 @@ def https_proxy_for(url_or_host: str) -> str | None:
     return proxy
 
 
+# gRPC keeps its own proxy handling for every command except `fal sandbox`, which
+# turns this on: deploys and runs must not start going through a proxy that
+# only HTTPS_PROXY (which gRPC ignores) names.
+_grpc_env_proxy = False
+
+
+def enable_grpc_env_proxy() -> None:
+    """Make later gRPC channels follow HTTPS_PROXY and NO_PROXY (`fal sandbox`)."""
+    global _grpc_env_proxy
+    _grpc_env_proxy = True
+
+
 def grpc_proxy_options(target: str) -> list[tuple[str, str | int]]:
     """Channel options that send a gRPC channel to `target` through the proxy.
 
@@ -29,6 +41,9 @@ def grpc_proxy_options(target: str) -> list[tuple[str, str | int]]:
     proxy is passed as the `grpc.http_proxy` option, which also covers an
     uppercase HTTPS_PROXY. An explicit grpc_proxy variable keeps precedence.
     """
+    if not _grpc_env_proxy:
+        return []
+
     import urllib.parse  # noqa: PLC0415
     import urllib.request  # noqa: PLC0415
 

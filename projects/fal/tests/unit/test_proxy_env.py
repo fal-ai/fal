@@ -28,6 +28,28 @@ PROXY_VARS = (
 def clean_env(monkeypatch):
     for name in PROXY_VARS:
         monkeypatch.delenv(name, raising=False)
+    # What `fal sandbox` turns on; other commands leave gRPC's own handling alone.
+    monkeypatch.setattr(_proxy, "_grpc_env_proxy", True)
+
+
+def test_grpc_ignores_the_proxy_env_outside_fal_sandbox(monkeypatch):
+    monkeypatch.setattr(_proxy, "_grpc_env_proxy", False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8898")
+    monkeypatch.setenv("NO_PROXY", "localhost,.fal.ai")
+    assert _proxy.grpc_proxy_options("api.alpha.fal.ai") == []
+
+
+def test_running_a_fal_sandbox_command_turns_the_grpc_proxy_on(monkeypatch):
+    import argparse
+
+    monkeypatch.setattr(_proxy, "_grpc_env_proxy", False)
+    run = dev_parser._command("box", "list", "list")
+    monkeypatch.setattr("fal.dev.cli.box.cmd_list", lambda args: 0)
+    assert run(argparse.Namespace()) == 0
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8898")
+    assert _proxy.grpc_proxy_options("api.alpha.fal.ai") == [
+        ("grpc.http_proxy", "http://127.0.0.1:8898")
+    ]
 
 
 def test_grpc_gets_proxy_from_uppercase_var(monkeypatch):

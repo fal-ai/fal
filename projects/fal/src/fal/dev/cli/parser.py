@@ -261,6 +261,9 @@ def _command(
             # a note there would land in every ssh session's output.
             if getattr(args, LEGACY_FLAG, False) and handler != "ssh_proxy":
                 err.print(LEGACY_NOTE, highlight=False)
+        from fal._proxy import enable_grpc_env_proxy
+
+        enable_grpc_env_proxy()
         implementation = importlib.import_module(f"fal.dev.cli.{module}")
         try:
             return getattr(implementation, f"cmd_{handler}")(args)
