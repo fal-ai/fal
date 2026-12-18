@@ -895,7 +895,7 @@ def cmd_exec(args):
     box = get_box(args)
     warn_if_foreign(box, args)
     wrapped = project_box.runtime_command(
-        project_box.saved_project(box), command, box.name
+        project_box.exec_project(box), command, box.name
     )
     assert wrapped is not None
     code = execute.run(

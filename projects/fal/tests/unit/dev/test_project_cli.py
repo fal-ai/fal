@@ -415,7 +415,7 @@ def test_classic_exec_still_runs_shell_builtins_and_keeps_the_exit_code(tmp_path
     )
     assert builtin.strip().endswith("sh")
     cmd = runtime_command({}, ["sh", "-c", "exit 3"], "mybox")
-    assert subprocess.run(cmd).returncode == 3
+    assert subprocess.run(cmd, check=False).returncode == 3
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
@@ -443,3 +443,23 @@ def test_container_shell_keeps_the_default_shell_and_its_bashrc():
 
     assert runtime_command({"environment": "container"}, None, "b") is None
     assert runtime_command({}, None, "b") is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "exports"), [("project", False), (None, True), ("boom", True)]
+)
+def test_exec_without_local_state_decides_by_the_servers_kind(kind, exports):
+    from fal.dev import project_box
+
+    box = MagicMock()
+    box.name = "mybox"
+    box.app = "sandbox-mybox"
+    box.host = None
+    box.account.team = "t"
+    if kind == "boom":
+        box.stored_kind.side_effect = DevError("lookup failed")
+    else:
+        box.stored_kind.return_value = kind
+    project = project_box.exec_project(box)
+    cmd = project_box.runtime_command(project, ["ls"], "mybox")
+    assert (cmd != ["ls"] and bool(cmd[4])) is exports

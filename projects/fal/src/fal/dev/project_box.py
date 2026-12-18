@@ -58,6 +58,27 @@ def stopping_project(box, no_save: bool = False) -> dict:
     return {}
 
 
+def exec_project(box) -> dict:
+    """The project record exec wraps by: local state, else the live app's kind.
+
+    Shell takes the Claude dir from ~/.bashrc, which a project image lacks, so
+    exec must not export it for a project sandbox whose local state is gone.
+    An unreadable kind falls back to classic rather than blocking the command.
+    """
+    saved = saved_project(box)
+    if saved:
+        return saved
+    try:
+        kind = box.stored_kind()
+    except DevError:
+        return {}
+    return (
+        {"source": None, "persistent": False, "remote": True}
+        if (kind == config.KIND_PROJECT)
+        else {}
+    )
+
+
 def selection(args) -> Project | None:
     if getattr(args, "agent_dockerfile", None) or getattr(args, "classic", False):
         if getattr(args, "app", None) or getattr(args, "dockerfile", None):

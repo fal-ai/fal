@@ -543,6 +543,7 @@ def test_exec_adds_the_note_on_127(monkeypatch, capsys):
         client=None,
         require_runner=lambda: "r1",
         state=lambda: SimpleNamespace(machine_type="M"),
+        stored_kind=lambda: None,
     )
     monkeypatch.setattr(cli, "get_box", lambda args: box)
     monkeypatch.setattr(cli, "warn_if_foreign", lambda box, args: None)
