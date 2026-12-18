@@ -1390,7 +1390,8 @@ class Box:
                 f"fal sandbox: starting sandbox {self.app} (about {COLD_START_MINUTES} "
                 "min)"
             )
-            runner_id = self.start(timeout).runner_id
+            left = math.ceil(deadline - time.monotonic())
+            runner_id = self.start(max(1, left)).runner_id
         if not project:
             # A runner is ready before /work is restored, and editors open several
             # connections at once; a copy in now would be renamed away.
