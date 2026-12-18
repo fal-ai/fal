@@ -8,11 +8,12 @@ import pytest
 from fal.dev import config
 from fal.dev.box import REMOTE
 
-pytestmark = pytest.mark.skipif(
+linux_only = pytest.mark.skipif(
     os.name == "nt", reason="the probe reads /proc and cgroups on the Linux sandbox"
 )
 
 
+@linux_only
 def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
     import shutil
     import subprocess
@@ -39,6 +40,7 @@ def test_the_probe_as_installed_on_the_box_satisfies_the_dashboard(tmp_path):
     assert probe["hot"] == {"running": False}
 
 
+@linux_only
 def test_a_file_with_an_old_mtime_but_a_new_ctime_counts_as_unsaved(
     monkeypatch, tmp_path
 ):
@@ -70,6 +72,7 @@ def _signals(monkeypatch):
     return importlib.import_module("signals")
 
 
+@linux_only
 def test_system_reads_the_container_cgroup(monkeypatch, tmp_path):
     signals = _signals(monkeypatch)
     (tmp_path / "cpu.max").write_text("400000 100000\n")
@@ -93,6 +96,7 @@ def test_system_reads_the_container_cgroup(monkeypatch, tmp_path):
     }
 
 
+@linux_only
 def test_system_without_a_cgroup_falls_back_to_the_host(monkeypatch, tmp_path):
     signals = _signals(monkeypatch)
     monkeypatch.setattr(signals, "_meminfo", lambda: (2 * 2**30, 16 * 2**30))
@@ -113,6 +117,7 @@ def test_system_without_a_cgroup_falls_back_to_the_host(monkeypatch, tmp_path):
     }
 
 
+@linux_only
 def test_system_leaves_out_reclaimable_cache_and_an_unlimited_quota(
     monkeypatch, tmp_path
 ):
@@ -156,6 +161,7 @@ def _fake_stat(root, pid, comm, ticks, rss_pages):
     (root / str(pid) / "stat").write_text(f"{pid} ({comm}) {' '.join(fields)}\n")
 
 
+@linux_only
 def test_disks_count_a_filesystem_once_and_skip_what_is_missing(monkeypatch):
     signals = _signals(monkeypatch)
     devices = {"/work": 1, "/data": 2, "/": 1}
@@ -190,6 +196,7 @@ def test_disks_count_a_filesystem_once_and_skip_what_is_missing(monkeypatch):
     ]
 
 
+@linux_only
 def test_disks_leave_out_a_filesystem_with_no_size(monkeypatch):
     signals = _signals(monkeypatch)
     monkeypatch.setattr(signals.os, "stat", lambda p, **kw: SimpleNamespace(st_dev=1))
@@ -215,6 +222,7 @@ def test_net_bytes_sum_every_interface_but_loopback(monkeypatch, tmp_path):
     assert signals._net_bytes(str(tmp_path / "missing")) is None
 
 
+@linux_only
 def test_cpu_ticks_read_a_name_with_spaces_and_parens(monkeypatch, tmp_path):
     signals = _signals(monkeypatch)
     _fake_stat(tmp_path, 7, "my (odd) proc", ticks=120, rss_pages=10)
@@ -236,6 +244,7 @@ def test_a_python_process_is_named_by_its_script(monkeypatch, tmp_path):
     assert signals._command_name(10, "python3", str(tmp_path)) == "python3"
 
 
+@linux_only
 def test_system_shares_one_window_for_cpu_network_and_processes(monkeypatch, tmp_path):
     signals = _signals(monkeypatch)
     (tmp_path / "cpu.max").write_text("200000 100000\n")
@@ -285,6 +294,7 @@ def test_system_shares_one_window_for_cpu_network_and_processes(monkeypatch, tmp
     }
 
 
+@linux_only
 def test_only_the_busiest_processes_are_kept(monkeypatch):
     signals = _signals(monkeypatch)
     monkeypatch.setattr(signals.os, "sysconf", lambda name: 100)
@@ -368,6 +378,7 @@ def test_a_failing_disk_reading_does_not_fail_the_probe(monkeypatch):
     assert probe._disks() is None
 
 
+@linux_only
 def test_system_reads_a_cgroup_v1_container(monkeypatch, tmp_path):
     signals = _signals(monkeypatch)
     cpu = tmp_path / "cpu,cpuacct"

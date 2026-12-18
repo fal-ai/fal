@@ -913,3 +913,92 @@ def test_the_heartbeat_claims_a_deleted_lease_again(monkeypatch, tmp_path):
     module["_lease_heartbeat"]()
 
     assert owners == [[g["_lease_owner"](), "active"]]
+
+
+def _admin_module(monkeypatch, nickname):
+    import os
+
+    import fal.auth
+    from fal.api import client as fal_client
+
+    scaled = []
+
+    class FakeClient:
+        def __init__(self, api_key=None):
+            self.apps = self
+
+        def list(self):
+            return [type("App", (), {"alias": "sandbox-demo"})()]
+
+        def scale(self, app, min_concurrency):
+            scaled.append(app)
+
+    monkeypatch.setattr(fal_client, "SyncServerlessClient", FakeClient)
+    monkeypatch.setattr(fal.auth, "current_user_info", lambda headers: nickname)
+    monkeypatch.setattr(
+        os, "environ", {**os.environ, config.ADMIN_KEY_SECRET: "id:secret"}
+    )
+    monkeypatch.setenv(config.ENV_NAME, "demo")
+    monkeypatch.setenv(config.ENV_ACCOUNT, "my-team")
+    return runpy.run_path(str(BOX_APP)), scaled
+
+
+def test_a_watchdog_key_from_another_account_never_scales_the_box(
+    monkeypatch, tmp_path
+):
+    module, scaled = _admin_module(monkeypatch, {"nickname": "other-team"})
+    monkeypatch.setattr(config, "WARNING_FILE", str(tmp_path / "warnings"))
+    module = runpy.run_path(str(BOX_APP))
+
+    module["_check_admin_key"]()
+
+    assert "another account" in module["_scale_self"](0)
+    assert scaled == []
+
+
+def test_a_watchdog_key_from_the_boxs_account_still_scales_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "WARNING_FILE", str(tmp_path / "warnings"))
+    module, scaled = _admin_module(monkeypatch, {"nickname": "my-team"})
+
+    module["_check_admin_key"]()
+
+    assert module["_scale_self"](0) is None
+    assert scaled == ["sandbox-demo"]
+
+
+def test_a_watchdog_key_whose_team_cannot_be_read_never_scales(monkeypatch, tmp_path):
+    warnings = tmp_path / "warnings"
+    monkeypatch.setattr(config, "WARNING_FILE", str(warnings))
+    module, scaled = _admin_module(monkeypatch, {})
+
+    module["_check_admin_key"]()
+
+    assert "could not verify" in module["_scale_self"](0)
+    assert scaled == []
+    assert "could not verify" in warnings.read_text()
+
+
+def test_a_watchdog_key_team_matches_without_regard_to_case(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "WARNING_FILE", str(tmp_path / "warnings"))
+    module, scaled = _admin_module(monkeypatch, {"nickname": "My-Team"})
+
+    module["_check_admin_key"]()
+
+    assert module["_scale_self"](0) is None
+    assert scaled == ["sandbox-demo"]
+
+
+def test_a_watchdog_key_unreadable_at_boot_is_rechecked_before_scaling(
+    monkeypatch, tmp_path
+):
+    import fal.auth
+
+    monkeypatch.setattr(config, "WARNING_FILE", str(tmp_path / "warnings"))
+    module, scaled = _admin_module(monkeypatch, {})
+    module["_check_admin_key"]()
+
+    monkeypatch.setattr(
+        fal.auth, "current_user_info", lambda headers: {"nickname": "other-team"}
+    )
+    assert "another account" in module["_scale_self"](0)
+    assert scaled == []
