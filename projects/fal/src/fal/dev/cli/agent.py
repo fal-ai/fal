@@ -11,6 +11,7 @@ from rich.markup import escape
 from fal.dev.agent import AgentBox
 from fal.dev.cli.common import emit_json, err_console, get_box
 from fal.dev.errors import DevError
+from fal.dev.remote.agent_login import CODE_PATTERN
 
 POLL_SECONDS = 3
 CONNECT_TIMEOUT = 120
@@ -30,15 +31,18 @@ def _check(status: int, info: dict) -> dict:
     return info
 
 
-def _poll(agent: AgentBox) -> dict:
+def _poll(agent: AgentBox, deadline: float) -> dict:
     """Read the box's state; ride out a few transient failures, which would
-    otherwise cancel a sign-in Claude is still finishing."""
+    otherwise cancel a sign-in Claude is still finishing. Retries stop at the
+    caller's deadline."""
     for attempt in range(POLL_ATTEMPTS):
-        status, info = agent.call("state")
+        left = max(1, int(deadline - time.time()))
+        status, info = agent.call("state", timeout=left)
         if status != 0 and status < 500:
             break
-        if attempt < POLL_ATTEMPTS - 1:
-            time.sleep(POLL_SECONDS)
+        if attempt == POLL_ATTEMPTS - 1 or time.time() + POLL_SECONDS >= deadline:
+            break
+        time.sleep(POLL_SECONDS)
     return _check(status, info)
 
 
@@ -47,7 +51,7 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
     deadline = time.time() + CONNECT_TIMEOUT
     while info.get("state") in WAITING_STATES and time.time() < deadline:
         time.sleep(POLL_SECONDS)
-        info = _poll(agent)
+        info = _poll(agent, deadline)
     if info.get("state") != "connected":
         raise DevError(
             f"Claude Code is {info.get('state')} and not listed in the Claude app "
@@ -77,7 +81,7 @@ def _start_login(agent: AgentBox) -> dict:
     try:
         while info.get("state") == "starting" and time.time() < deadline:
             time.sleep(POLL_SECONDS)
-            info = _poll(agent)
+            info = _poll(agent, deadline)
     except (KeyboardInterrupt, DevError):
         _cancel(agent)
         raise
@@ -129,7 +133,7 @@ def _settle(agent: AgentBox, info: dict) -> dict:
     deadline = time.time() + CONNECT_TIMEOUT
     while info.get("state") == "verifying" and time.time() < deadline:
         time.sleep(POLL_SECONDS)
-        info = _poll(agent)
+        info = _poll(agent, deadline)
     return info
 
 
@@ -143,13 +147,13 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
             if not code:
                 err.print("No code entered.")
                 continue
-            status, info = agent.call("code", {"code": code})
-            if status == 200 and info.get("state") == "error":
-                # A malformed code is refused with the sign-in still waiting.
-                if _poll(agent).get("state") == "waiting_for_code":
-                    err.print(escape(info.get("message") or "Copy the code again."))
-                    continue
-            info = _settle(agent, _check(status, info))
+            if not CODE_PATTERN.fullmatch(code):
+                # The box refuses it too, but checking here sends nothing: a
+                # refused send can leave a partial code typed into the sign-in.
+                err.print("That code has characters a sign-in code never has.")
+                continue
+            info = _check(*agent.call("code", {"code": code}))
+            info = _settle(agent, info)
             if info.get("state") != "waiting_for_code":
                 return info
             err.print(escape(info.get("message") or "That code was not accepted."))

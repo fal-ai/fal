@@ -482,35 +482,47 @@ def test_polls_that_keep_failing_still_end_the_wait():
         cli_agent._wait_connected(agent, {"state": "signed_in"})
 
 
-def test_a_malformed_code_asks_again_instead_of_cancelling(monkeypatch):
-    agent = ScriptedAgent(
-        [
-            {"state": "error", "message": "copy it again"},
-            {"state": "waiting_for_code"},
-            {"state": "signed_in"},
-        ]
-    )
+def test_a_malformed_code_is_asked_again_without_sending_it(monkeypatch):
+    agent = ScriptedAgent([{"state": "signed_in"}])
     printed = []
     err = type("E", (), {"print": lambda self, m, **k: printed.append(m)})()
-    monkeypatch.setattr("builtins.input", lambda *a: "code")
+    answers = iter(["caf\u00e9", "good-code"])
+    monkeypatch.setattr("builtins.input", lambda *a: next(answers))
 
     info = cli_agent._ask_for_code(agent, err)
 
     assert info["state"] == "signed_in"
-    assert agent.calls == ["code", "state", "code"]
-    assert "copy it again" in printed
+    assert agent.payloads == [{"code": "good-code"}]
+    assert any("never has" in m for m in printed)
 
 
-def test_a_code_error_with_no_sign_in_waiting_still_cancels(monkeypatch):
-    agent = ScriptedAgent(
-        [{"state": "error", "message": "start again"}, {"state": "signed_out"}, {}]
-    )
+def test_a_refused_code_cancels_the_login(monkeypatch):
+    agent = ScriptedAgent([{"state": "error", "message": "start again"}, {}])
     err = type("E", (), {"print": lambda self, m, **k: None})()
     monkeypatch.setattr("builtins.input", lambda *a: "code")
 
     with pytest.raises(DevError, match="start again"):
         cli_agent._ask_for_code(agent, err)
-    assert agent.calls == ["code", "state", "cancel"]
+    assert agent.calls == ["code", "cancel"]
+
+
+def test_poll_retries_stop_at_the_deadline(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(cli_agent.time, "time", lambda: now[0])
+    monkeypatch.setattr(
+        cli_agent.time, "sleep", lambda s: now.__setitem__(0, now[0] + s)
+    )
+    timeouts = []
+
+    class Down:
+        def call(self, action, payload=None, timeout=90):
+            timeouts.append(timeout)
+            now[0] += timeout
+            return 0, {"error": "timed out"}
+
+    with pytest.raises(DevError, match="timed out"):
+        cli_agent._poll(Down(), deadline=10.0)
+    assert timeouts == [10]
 
 
 def test_a_forced_login_that_finishes_without_a_link_is_accepted():
