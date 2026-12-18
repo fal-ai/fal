@@ -728,6 +728,43 @@ def _secrets_in_team(box, *names):
         entry.name = name
 
 
+def _gpus_and_idle(box, **kwargs):
+    seen = {}
+    box.client.deploy.side_effect = lambda *a, **k: seen.update(
+        gpus=box_module.os.environ[config.ENV_NUM_GPUS],
+        idle=box_module.os.environ[config.ENV_IDLE_MINUTES],
+    )
+    box.stop = MagicMock(return_value=True)
+    box.deploy(**kwargs)
+    return seen
+
+
+def test_update_keeps_the_gpu_count_and_idle_time_it_is_not_given():
+    box = make_box(min_concurrency=0)
+    assert _gpus_and_idle(box, num_gpus=4, idle_minutes=15) == {
+        "gpus": "4",
+        "idle": "15",
+    }
+
+    assert _gpus_and_idle(box) == {"gpus": "4", "idle": "15"}
+    assert _gpus_and_idle(box, idle_minutes=30) == {"gpus": "4", "idle": "30"}
+    assert _gpus_and_idle(box, num_gpus=2) == {"gpus": "2", "idle": "30"}
+
+
+def test_a_cpu_update_does_not_inherit_a_remembered_gpu_count():
+    box = make_box(min_concurrency=0)
+    assert _gpus_and_idle(box, machine_type="GPU-H100", num_gpus=8)["gpus"] == "8"
+
+    assert _gpus_and_idle(box, machine_type="XS")["gpus"] == "1"
+
+
+def test_a_first_deploy_uses_the_default_gpu_count_and_idle_time():
+    assert _gpus_and_idle(make_box(min_concurrency=0)) == {
+        "gpus": str(config.DEFAULT_NUM_GPUS),
+        "idle": str(config.DEFAULT_IDLE_MINUTES),
+    }
+
+
 def test_deploy_passes_secret_names_and_variables_to_the_box_app():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN", "REGISTRY_TOKEN")
@@ -788,27 +825,15 @@ def test_deploy_does_not_carry_settings_over_to_another_account():
     assert seen == {"secrets": "", "env": ""}
 
 
-def test_settings_from_an_unnamed_key_do_not_carry_over_to_a_team():
-    box = make_box(min_concurrency=0)
+def test_an_unnamed_key_cannot_deploy():
+    box = make_box(min_concurrency=0, deployed=False)
     box.account = Account(None, False, via_key=True)
-    _deploy_seen(box, set_env={"TOKEN": "s3cret"})
-    other = make_box(min_concurrency=0)
+    box.client.deploy = MagicMock()
 
-    seen = _deploy_seen(other)
+    with pytest.raises(DevError, match="account has no name"):
+        box.deploy()
 
-    assert seen["env"] == ""
-
-
-def test_an_unnamed_key_does_not_reuse_settings_saved_under_any_key():
-    box = make_box(min_concurrency=0)
-    box.account = Account(None, False, via_key=True)
-    _deploy_seen(box, set_env={"TOKEN": "s3cret"})
-    other = make_box(min_concurrency=0)
-    other.account = Account(None, False, via_key=True)
-
-    seen = _deploy_seen(other)
-
-    assert seen["env"] == ""
+    box.client.deploy.assert_not_called()
 
 
 def _dockerfile_seen(box, **kwargs):
@@ -918,6 +943,7 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     box = make_box(deployed=False)
     box.deploy = MagicMock(return_value="deployed")
     box.start = MagicMock()
+    box.wait_work_restored = MagicMock()
     box.check_admin_key = MagicMock()
     box.runners = MagicMock(return_value=[])
 
@@ -955,7 +981,6 @@ def test_deploy_summary_says_which_secrets_and_variables_it_applied():
         # A personal account also carries its name in `team`.
         (Account("me", True), ""),
         (Account("acme", False), "1"),
-        (Account(None, False, via_key=True), "1"),
     ],
 )
 def test_deploy_marks_only_team_boxes_as_team_boxes(account, expected):

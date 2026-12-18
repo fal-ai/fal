@@ -34,6 +34,8 @@ def accounts() -> list[dict]:
 
 def key_account() -> Account | None:
     """The account an API key belongs to; None when you are logged in as a user."""
+    from urllib.error import HTTPError, URLError
+
     from fal.auth import current_user_info, key_credentials
     from fal.exceptions import FalServerlessException
     from fal.sdk import FalServerlessKeyCredentials, is_permission_denied
@@ -53,6 +55,8 @@ def key_account() -> Account | None:
             ) from exc
         nickname = None
     except OSError as exc:
+        if isinstance(exc, URLError) and not isinstance(exc, HTTPError):
+            raise  # a connect failure: the sandbox error handler names host and proxy
         raise DevError(
             f"could not read the API key's account: {exc}", code=EXIT_AUTH
         ) from exc
@@ -126,8 +130,8 @@ def announce(
 def production_apps(client: SyncServerlessClient) -> list[str]:
     """The team's apps that are not dev boxes.
 
-    Sandboxes are recognised by their sandbox- or devbox- name prefix, so a
-    production app named that way is not counted.
+    Sandboxes are recognised by their sandbox- name prefix, so a production app
+    named that way is not counted.
     """
     return sorted(
         app.alias for app in client.apps.list() if config.box_name_of(app.alias) is None

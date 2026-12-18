@@ -15,7 +15,7 @@ import time
 from typing import TYPE_CHECKING
 
 from fal.dev import config, envvars, state
-from fal.dev.errors import EXIT_AUTH, DevError
+from fal.dev.errors import EXIT_AUTH, EXIT_USAGE, DevError
 
 if TYPE_CHECKING:
     from fal.dev.box import Box
@@ -75,12 +75,25 @@ def check_owner(box: Box, *, take_over: bool) -> None:
     can both pass, and the stamp is whatever the deployer's client says.
     """
     if not box.account.team:
-        box._say("warning: the account has no name, so sandbox owners are not checked")
-        return
+        # Without a name the owner stamp cannot be read: an existing app cannot be
+        # shown to be a sandbox, and a new one could not be managed afterwards.
+        raise DevError(
+            "cannot update a sandbox: the account has no name, so its owner stamp "
+            "cannot be read",
+            title="could not verify the sandbox",
+            fixes=[
+                (
+                    "fal auth login",
+                    "use a user login, or a key allowed to read its account",
+                )
+            ],
+            code=EXIT_USAGE,
+        )
     try:
         theirs = box.stored_owner()
     except DevError as exc:
-        if not take_over:
+        if not take_over or box.app_info() is not None:
+            # An unreadable stamp does not prove the app is a sandbox.
             raise
         box._say(f"warning: could not read who owns {box.app} ({exc}); taking over")
         return

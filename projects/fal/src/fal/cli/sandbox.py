@@ -1,4 +1,4 @@
-"""`fal sandbox` (and its old name `fal dev`): personal sandboxes (experimental).
+"""`fal sandbox`: personal sandboxes (experimental).
 
 Lives in `fal.dev`.
 """

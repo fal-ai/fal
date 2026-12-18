@@ -29,7 +29,7 @@ def _client(apps, runners=None):
 
 
 def test_lists_only_devbox_apps_sorted():
-    client = _client([_app("zzz"), _app("devbox-b"), _app("dev-x"), _app("devbox-a")])
+    client = _client([_app("zzz"), _app("sandbox-b"), _app("dev-x"), _app("sandbox-a")])
 
     rows = inventory.list_boxes(client, ACCOUNT, None)
 
@@ -42,14 +42,14 @@ def test_states_and_uptime():
     live = make_runner("r1", uptime=125, machine="GPU-B200")
     client = _client(
         [
-            _app("devbox-up", min_concurrency=1, active_runners=1),
-            _app("devbox-wait", min_concurrency=1),
-            _app("devbox-down", active_runners=1),
+            _app("sandbox-up", min_concurrency=1, active_runners=1),
+            _app("sandbox-wait", min_concurrency=1),
+            _app("sandbox-down", active_runners=1),
         ],
         {
-            "devbox-up": [live],
-            "devbox-wait": [make_runner("r2", RunnerState.PENDING)],
-            "devbox-down": [make_runner("r3")],
+            "sandbox-up": [live],
+            "sandbox-wait": [make_runner("r2", RunnerState.PENDING)],
+            "sandbox-down": [make_runner("r3")],
         },
     )
 
@@ -65,11 +65,11 @@ def test_states_and_uptime():
 
 def test_volume_name_follows_the_box_name():
     long = "a" * 30
-    client = _client([_app(f"devbox-{long}")])
+    client = _client([_app(f"sandbox-{long}")])
 
     (row,) = inventory.list_boxes(client, ACCOUNT, None)
 
-    assert row.volume == config.volume_name(long, config.LEGACY_APP_PREFIX)
+    assert row.volume == config.volume_name(long)
     assert len(row.volume) <= config.VOLUME_NAME_MAX
 
 
@@ -83,10 +83,10 @@ def test_holds_are_read_for_running_boxes_only(monkeypatch):
     monkeypatch.setattr(inventory, "_hold", hold_until)
     client = _client(
         [
-            _app("devbox-up", min_concurrency=1),
-            _app("devbox-off"),
+            _app("sandbox-up", min_concurrency=1),
+            _app("sandbox-off"),
         ],
-        {"devbox-up": [make_runner("r1")]},
+        {"sandbox-up": [make_runner("r1")]},
     )
 
     rows = {r.name: r for r in inventory.list_boxes(client, ACCOUNT, None)}
@@ -104,7 +104,7 @@ def test_a_failed_hold_read_is_marked_unknown():
 
 
 def test_a_failed_runner_lookup_is_unknown_not_stopped():
-    client = _client([_app("devbox-a", min_concurrency=1)])
+    client = _client([_app("sandbox-a", min_concurrency=1)])
     client.apps.runners.side_effect = RuntimeError("blip")
 
     (row,) = inventory.list_boxes(client, ACCOUNT, None)
@@ -114,7 +114,7 @@ def test_a_failed_runner_lookup_is_unknown_not_stopped():
 
 def test_expired_hold_is_not_a_hold():
     row = inventory.BoxRow(
-        "a", "devbox-a", "RUNNING", None, None, 100.0, True, "devbox-a"
+        "a", "sandbox-a", "RUNNING", None, None, 100.0, True, "sandbox-a"
     )
 
     assert inventory.hold_left(row, now=200.0) is None
@@ -122,7 +122,7 @@ def test_expired_hold_is_not_a_hold():
 
 
 def test_rows_serialize_to_json():
-    client = _client([_app("devbox-a")])
+    client = _client([_app("sandbox-a")])
 
     (row,) = inventory.list_boxes(client, ACCOUNT, None)
 
@@ -132,12 +132,12 @@ def test_rows_serialize_to_json():
 def test_a_crash_looping_box_is_failed_and_dead_runners_are_ignored():
     client = _client(
         [
-            _app("devbox-bad", min_concurrency=1),
-            _app("devbox-old", min_concurrency=1),
+            _app("sandbox-bad", min_concurrency=1),
+            _app("sandbox-old", min_concurrency=1),
         ],
         {
-            "devbox-bad": [make_runner("r1", RunnerState.CRASH_BACKOFF)],
-            "devbox-old": [make_runner("r2", RunnerState.DEAD)],
+            "sandbox-bad": [make_runner("r1", RunnerState.CRASH_BACKOFF)],
+            "sandbox-old": [make_runner("r2", RunnerState.DEAD)],
         },
     )
 
@@ -147,7 +147,7 @@ def test_a_crash_looping_box_is_failed_and_dead_runners_are_ignored():
 
 
 def test_a_hold_is_known_only_where_it_was_read_or_cannot_exist():
-    client = _client([_app("devbox-a", min_concurrency=1), _app("devbox-b")])
+    client = _client([_app("sandbox-a", min_concurrency=1), _app("sandbox-b")])
     client.apps.runners.side_effect = RuntimeError("blip")
 
     rows = {r.name: r for r in inventory.list_boxes(client, ACCOUNT, None)}
@@ -176,7 +176,7 @@ CASES = {
 def test_list_and_status_agree_on_every_state(case):
     armed, specs = CASES[case]
     runners = [make_runner(i, st) for i, st in specs]
-    alias = f"devbox-{case}"
+    alias = f"sandbox-{case}"
     client = _client(
         [_app(alias, min_concurrency=armed, active_runners=len(runners))],
         {alias: runners},

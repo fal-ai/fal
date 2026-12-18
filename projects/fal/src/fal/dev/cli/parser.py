@@ -71,8 +71,7 @@ NAME_RULES = (
     f"            it exists), else ${config.ENV_DEFAULT_NAME}, else your OS username\n"
     "            (lowercased, other characters become dashes, 40 characters at\n"
     "            most). Names use lowercase letters, digits and dashes; the app\n"
-    f"            is {config.APP_PREFIX}<name> ({config.LEGACY_APP_PREFIX}<name> for\n"
-    "            a sandbox made before the rename).\n"
+    f"            is {config.APP_PREFIX}<name>.\n"
     "  Team:     --team, else the team remembered for the sandbox, else your\n"
     "            personal account. `fal account set` never applies to a sandbox.\n"
     "            Under an API key the key's own account is used and --team is\n"
@@ -257,10 +256,6 @@ def _command(
         err = _stderr_console()
         if args is not None:
             args.err = err
-            # ssh-proxy is spoken to by ssh entries written before the rename;
-            # a note there would land in every ssh session's output.
-            if getattr(args, LEGACY_FLAG, False) and handler != "ssh_proxy":
-                err.print(LEGACY_NOTE, highlight=False)
         from fal._proxy import enable_grpc_env_proxy
 
         enable_grpc_env_proxy()
@@ -387,7 +382,6 @@ def _unreachable(exc: Exception) -> DevError | None:
 
     from fal import flags
     from fal._proxy import https_proxy_for, unreachable_message
-    from fal.exceptions import FalServerlessException
 
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)):
         try:
@@ -405,15 +399,11 @@ def _unreachable(exc: Exception) -> DevError | None:
             # Not proxied: `fal`'s own handler already explains UNAVAILABLE.
             return None
         message = unreachable_message(host, exc.details())
-    elif (
-        isinstance(exc, FalServerlessException)
-        and isinstance(exc.__context__, URLError)
-        and not isinstance(exc.__context__, HTTPError)
-    ):
-        # The account lookup could not connect and already wrote the message
-        # (fal.auth); an HTTP error answer is not a network problem.
+    elif isinstance(exc, URLError) and not isinstance(exc, HTTPError):
+        # The account lookup (fal.auth) lets a connect failure through as is; an
+        # HTTP error answer is not a network problem.
         host = urlsplit(flags.REST_URL).hostname or flags.REST_URL
-        message = str(exc)
+        message = unreachable_message(host, exc.reason)
     else:
         return None
     proxied = https_proxy_for(host) is not None
@@ -573,8 +563,8 @@ def _add_box_commands(subparsers, parents) -> None:
         default=None,
         help=(
             "Minutes without input or GPU use before the sandbox stops itself "
-            f"(default: {config.DEFAULT_IDLE_MINUTES}); CPU sandboxes count input "
-            "only. "
+            f"(the box's own, else {config.DEFAULT_IDLE_MINUTES}); CPU sandboxes "
+            "count input only. "
             "A GPU sandbox "
             "whose GPUs cannot be queried never stops itself: stop it with "
             "`fal sandbox down`."
@@ -760,7 +750,7 @@ def _add_box_commands(subparsers, parents) -> None:
             "Open an interactive shell on a running sandbox (start it with `fal "
             "sandbox up`). "
             "Put your shell setup in ~/.sandboxrc on the sandbox; it survives "
-            "restarts (one made before the rename also reads ~/.devboxrc)."
+            "restarts."
         ),
     )
 
@@ -873,7 +863,6 @@ def _add_box_commands(subparsers, parents) -> None:
             "ssh sandbox-<name>\n"
             "  tern remote setup sandbox-<name>     then connect with Tern "
             "(laptop or phone)\n"
-            "A sandbox made before the rename keeps the host devbox-<name>. "
             "--host (the fal API host, as for every fal command) is written into "
             "the entry's ProxyCommand, so ssh reaches the same environment. "
             "--install adds the entry between marker comments in ~/.ssh/config "
@@ -978,12 +967,7 @@ def _epilog() -> str:
     )
 
 
-# The command's name before the rename. It still works, but is left out of
-# `fal --help`, and each run prints LEGACY_NOTE to stderr.
 COMMAND = "sandbox"
-LEGACY_COMMAND = "dev"
-LEGACY_FLAG = "legacy_dev_command"
-LEGACY_NOTE = "note: `fal dev` is now `fal sandbox`; the old name still works for now."
 
 
 def add_parser(main_subparsers, parents) -> None:
@@ -999,15 +983,6 @@ def add_parser(main_subparsers, parents) -> None:
         parents=parents,
     )
     _add_commands(parser, parents)
-    # No help=: argparse then leaves it out of the command list.
-    legacy = main_subparsers.add_parser(
-        LEGACY_COMMAND,
-        description=f"{LEGACY_NOTE}\n\n{sandbox_help}",
-        epilog=_epilog(),
-        parents=parents,
-    )
-    legacy.set_defaults(**{LEGACY_FLAG: True})
-    _add_commands(legacy, parents)
 
 
 def _add_commands(parser, parents) -> None:
