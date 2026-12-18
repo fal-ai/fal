@@ -44,8 +44,15 @@ def test_the_wait_fails_when_remote_control_never_connects(monkeypatch):
     monkeypatch.setattr(cli_agent, "time", stub)
     agent = FakeAgent(["signed_in"] * 100)
 
-    with pytest.raises(DevError, match="still signed_in"):
+    with pytest.raises(DevError, match="signed_in and not listed"):
         cli_agent._wait_connected(agent, {"state": "signed_in"})
+
+
+def test_the_wait_does_not_report_a_rejected_code_as_success():
+    agent = FakeAgent(["waiting_for_code"])
+
+    with pytest.raises(DevError, match="waiting_for_code"):
+        cli_agent._wait_connected(agent, {"state": "verifying"})
 
 
 def test_the_wait_stops_on_an_error():
@@ -73,10 +80,10 @@ def test_interrupting_the_code_prompt_cancels_the_sign_in(monkeypatch):
     monkeypatch.setattr(
         cli_agent,
         "err_console",
-        lambda args: type("E", (), {"print": lambda *a: None})(),
+        lambda args: type("E", (), {"print": lambda *a, **k: None})(),
     )
     monkeypatch.setattr(
-        "builtins.input", lambda prompt: (_ for _ in ()).throw(KeyboardInterrupt)
+        "builtins.input", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt)
     )
     monkeypatch.setattr("builtins.print", lambda *a, **k: None)
 
@@ -89,16 +96,16 @@ def test_interrupting_the_code_prompt_cancels_the_sign_in(monkeypatch):
 def test_a_malformed_code_is_asked_for_again():
     agent = FakeAgent(["waiting_for_code", "verifying"])
     said = []
-    err = type("E", (), {"print": lambda self, m: said.append(m)})()
+    err = type("E", (), {"print": lambda self, m, **k: said.append(m)})()
     codes = iter(["half-a-code", "full#code"])
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("builtins.input", lambda prompt: next(codes))
+        mp.setattr("builtins.input", lambda *a: next(codes))
         info = cli_agent._ask_for_code(agent, err)
 
     assert info["state"] == "verifying"
     assert agent.calls == ["code", "code"]
-    assert len(said) == 1
+    assert [m for m in said if "Paste" not in m] == ["That code was not accepted."]
 
 
 @pytest.mark.parametrize("status", [True, False])
@@ -181,9 +188,9 @@ def test_a_failed_last_sign_in_does_not_block_the_next(monkeypatch):
     )
     monkeypatch.setattr(cli_agent, "AgentBox", lambda box, name: agent)
     monkeypatch.setattr(cli_agent, "get_box", lambda args: MagicMock())
-    err = type("E", (), {"print": lambda self, m: said.append(m)})()
+    err = type("E", (), {"print": lambda self, m, **k: said.append(m)})()
     monkeypatch.setattr(cli_agent, "err_console", lambda args: err)
-    monkeypatch.setattr("builtins.input", lambda prompt: "code")
+    monkeypatch.setattr("builtins.input", lambda *a: "code")
     monkeypatch.setattr("builtins.print", lambda *a, **k: None)
 
     cli_agent.cmd_login(LoginArgs())
@@ -194,11 +201,11 @@ def test_a_failed_last_sign_in_does_not_block_the_next(monkeypatch):
 
 def test_an_empty_or_spaced_code_is_asked_for_again_not_sent_empty():
     agent = ScriptedAgent([{"state": "verifying"}])
-    err = type("E", (), {"print": lambda self, m: None})()
+    err = type("E", (), {"print": lambda self, m, **k: None})()
     codes = iter(["", "ab cd\n"])
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("builtins.input", lambda prompt: next(codes))
+        mp.setattr("builtins.input", lambda *a: next(codes))
         info = cli_agent._ask_for_code(agent, err)
 
     assert info["state"] == "verifying"

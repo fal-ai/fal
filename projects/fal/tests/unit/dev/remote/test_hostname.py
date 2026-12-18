@@ -1,3 +1,4 @@
+import shlex
 import socket
 import subprocess
 import sys
@@ -17,7 +18,7 @@ def test_env_words_name_the_sandbox_and_preload_the_shim(tmp_path):
 
     words = hostname.env_words(lib, "my-box")
 
-    assert words == f"SANDBOX_HOSTNAME=my-box LD_PRELOAD={lib} "
+    assert shlex.split(words) == ["SANDBOX_HOSTNAME=my-box", f"LD_PRELOAD={lib}"]
 
 
 def test_without_a_shim_the_command_is_unchanged():

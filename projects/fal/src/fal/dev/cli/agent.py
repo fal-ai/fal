@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 
 from rich.markup import escape
@@ -32,10 +33,10 @@ def _wait_connected(agent: AgentBox, info: dict) -> dict:
     while info.get("state") in WAITING_STATES and time.time() < deadline:
         time.sleep(POLL_SECONDS)
         info = _check(*agent.call("state"))
-    if info.get("state") in WAITING_STATES:
+    if info.get("state") != "connected":
         raise DevError(
-            f"Claude Code is still {info['state']} after {CONNECT_TIMEOUT}s and not "
-            "listed in the Claude app yet. Check `fal sandbox login claude --status`."
+            f"Claude Code is {info.get('state')} and not listed in the Claude app "
+            "yet. Check `fal sandbox login claude --status`, or sign in again."
         )
     return info
 
@@ -65,7 +66,8 @@ def cmd_login(args):
             )
         err.print("Open this link on any device and sign in:")
         # Plain print: the URL must not wrap or pick up markup.
-        print(info["url"], flush=True)
+        # In --json mode stdout holds only the final JSON object.
+        print(info["url"], file=sys.stderr if args.json else sys.stdout, flush=True)
         info = _ask_for_code(agent, err)
     info = _wait_connected(agent, info)
     if args.json:
@@ -78,7 +80,8 @@ def _ask_for_code(agent: AgentBox, err) -> dict:
     for _ in range(CODE_ATTEMPTS):
         try:
             # Codes have no spaces; a pasted one can pick up wrapping.
-            code = "".join(input("Paste the code it shows: ").split())
+            err.print("Paste the code it shows: ", end="")
+            code = "".join(input().split())
         except (KeyboardInterrupt, EOFError):
             agent.call("cancel")
             raise
