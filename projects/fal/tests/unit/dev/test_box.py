@@ -936,6 +936,26 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     existing.deploy.assert_not_called()
 
 
+def test_up_will_not_move_a_cpu_sandbox_to_a_gpu_without_a_rebuild(monkeypatch):
+    monkeypatch.setattr("fal.dev.box.state.load_box", lambda app, host: {})
+    box = make_box()
+    box.client.apps.list.return_value[0].machine_types = ["XS"]
+    box.start = MagicMock()
+    box.check_admin_key = MagicMock()
+    box.runners = MagicMock(return_value=[])
+
+    with pytest.raises(DevError, match="update --machine-type GPU-H100"):
+        box.up(1, machine_type="GPU-H100")
+    box.start.assert_not_called()
+
+    # CPU to CPU, and a remembered custom image, are left alone.
+    box.up(1, machine_type="M")
+    monkeypatch.setattr(
+        "fal.dev.box.state.load_box", lambda app, host: {"dockerfile": "/x/Dockerfile"}
+    )
+    box.up(1, machine_type="GPU-H100")
+
+
 def test_deploy_summary_says_which_secrets_and_variables_it_applied():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN")

@@ -1159,6 +1159,27 @@ class Box:
             )
         return runner
 
+    def _check_image_fits(self, machine_type: str) -> None:
+        """`up` rescales without rebuilding, so a CPU sandbox's lean default image
+        (no CUDA or torch) cannot be moved to a GPU type that way."""
+        app = self.app_info()
+        current = app.machine_types[0] if app and app.machine_types else None
+        remembered = state.load_box(self.app, self.host)
+        team = self.account.team
+        if not team or remembered.get("account", team) != team:
+            remembered = {}  # as in deploy(): another account's state is not ours
+        if (
+            current
+            and config.is_gpu(machine_type)
+            and not config.is_gpu(current)
+            and not remembered.get("dockerfile")
+        ):
+            raise DevError(
+                f"the sandbox was built for {current}, a CPU image without CUDA. "
+                f"Rebuild it for {machine_type}: "
+                f"fal sandbox update --machine-type {machine_type}"
+            )
+
     def up(
         self,
         timeout: int,
@@ -1177,6 +1198,8 @@ class Box:
                 "--secret and --set-env apply only when the sandbox is created. "
                 "Apply them with: fal sandbox update"
             )
+        if exists and machine_type:
+            self._check_image_fits(machine_type)
         if not exists:
             if self.progress is None:
                 log(

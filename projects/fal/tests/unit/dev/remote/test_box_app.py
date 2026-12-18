@@ -21,9 +21,27 @@ def test_box_app_loads_like_a_deploy(monkeypatch):
     assert app.machine_type == "GPU-B200"
     assert app.min_concurrency == 0
     assert app.image.build_args == {"PYTHON_VERSION": "3.12", "FAL_SPEC": "fal==1.84.0"}
-    assert "FROM nvidia/cuda" in app.image.dockerfile_str
+    assert "nvidia/cuda" in app.image.dockerfile_str
     assert "devbox-save" in module["SAVE_SCRIPT"]
     assert sorted(module["PROBE_FILES"]) == ["config.py", "probe.py", "signals.py"]
+
+
+def test_cpu_box_builds_the_lean_image_unless_you_bring_a_dockerfile(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv(config.ENV_NAME, "demo")
+    monkeypatch.setenv(config.ENV_MACHINE_TYPE, "XS")
+    args = runpy.run_path(str(BOX_APP))["Sandbox"].image.build_args
+    assert args["BASE_IMAGE"] == "ubuntu:22.04"
+    assert args["ML_STACK"] == "0"
+    dockerfile = BOX_APP.with_name("Dockerfile").read_text()
+    assert "ARG BASE_IMAGE=" in dockerfile and "ARG ML_STACK=" in dockerfile
+
+    own = tmp_path / "Dockerfile"
+    own.write_text("FROM scratch")
+    monkeypatch.setenv(config.ENV_DOCKERFILE, str(own))
+    args = runpy.run_path(str(BOX_APP))["Sandbox"].image.build_args
+    assert "BASE_IMAGE" not in args and "ML_STACK" not in args
 
 
 @pytest.mark.parametrize("script", ["sandbox-save.sh", "bashrc.sh"])
