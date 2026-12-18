@@ -96,3 +96,9 @@ ws_connect_async = async_client.ws_connect
 upload_async = async_client.upload
 upload_file_async = async_client.upload_file
 upload_image_async = async_client.upload_image
+
+
+def _reset_sdk_state() -> None:
+    for client in (sync_client, async_client):
+        for name in ("_auth", "_client", "_token_manager"):
+            client.__dict__.pop(name, None)
