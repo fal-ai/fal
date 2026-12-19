@@ -113,6 +113,15 @@ DOCKERFILE = Path(
 # cloudpickle needs the box's Python to match the one that deploys.
 PYTHON_VERSION = os.environ.get(config.ENV_PYTHON_VERSION, "3.11")
 FAL_SPEC = os.environ.get(config.ENV_FAL_SPEC, "fal")
+MACHINE_TYPE = os.environ.get(config.ENV_MACHINE_TYPE, config.DEFAULT_MACHINE_TYPE)
+# The default Dockerfile is CUDA + torch for GPU machine types and plain Ubuntu
+# for CPU ones; a Dockerfile of your own (--agent-dockerfile) is built as it is.
+# Box.deploy stamps the same choice as an annotation; keep the two in step.
+DEFAULT_IMAGE_ARGS = (
+    {}
+    if config.is_gpu(MACHINE_TYPE)
+    else {"BASE_IMAGE": "ubuntu:22.04", "ML_STACK": "0"}
+)
 
 # Read on your laptop at deploy time and written to the box by setup().
 PROBE_FILES = {
@@ -863,9 +872,13 @@ def _prepare_tools() -> None:
 class Sandbox(fal.App):
     image = ContainerImage.from_dockerfile(
         str(DOCKERFILE),
-        build_args={"PYTHON_VERSION": PYTHON_VERSION, "FAL_SPEC": FAL_SPEC},
+        build_args={
+            "PYTHON_VERSION": PYTHON_VERSION,
+            "FAL_SPEC": FAL_SPEC,
+            **({} if os.environ.get(config.ENV_DOCKERFILE) else DEFAULT_IMAGE_ARGS),
+        },
     )
-    machine_type = os.environ.get(config.ENV_MACHINE_TYPE, config.DEFAULT_MACHINE_TYPE)
+    machine_type = MACHINE_TYPE
     num_gpus = int(os.environ.get(config.ENV_NUM_GPUS, config.DEFAULT_NUM_GPUS))
     # Opt in to the watchdog's key, set with --not-exposed-by-default so that only
     # apps listing it receive it, and to the secrets you listed (--secret).

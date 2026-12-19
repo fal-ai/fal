@@ -437,11 +437,14 @@ class Box:
             for tag in tags
         )
 
-    def _stored_annotations(self, attempts: int = 3) -> dict | None:
+    def _stored_annotations(
+        self, attempts: int = 3, *, what: str = "the deployment metadata"
+    ) -> dict | None:
         """The live app's deployment annotations; None if the app is not there.
 
         Read from the app's metadata over REST, so any machine sees it. Raises
         DevError when the lookup fails: a guard that cannot look must not pass.
+        `what` names the thing being read, for the error message.
         """
         import openapi_fal_rest.api.applications.app_metadata as app_metadata
 
@@ -459,14 +462,15 @@ class Box:
             except Exception as exc:
                 if attempt == attempts - 1:
                     raise DevError(
-                        f"could not read who owns {self.app}: {exc}"
+                        f"could not read {what} of {self.app}: {exc}"
                     ) from exc
                 time.sleep(2)
         if response.status_code == 404:
             return None
         if response.status_code != 200 or response.parsed is None:
             raise DevError(
-                f"could not read who owns {self.app} (HTTP {int(response.status_code)})"
+                f"could not read {what} of {self.app} "
+                f"(HTTP {int(response.status_code)})"
             )
         return response.parsed.additional_properties.get("annotations") or {}
 
@@ -474,7 +478,7 @@ class Box:
         """The owner stamped on the box's current deployment; None if there is none."""
         from fal.dev.guard import clean
 
-        annotations = self._stored_annotations(attempts)
+        annotations = self._stored_annotations(attempts, what="the owner")
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
 
@@ -901,6 +905,12 @@ class Box:
             config.ENV_SECRETS: ",".join(secret_names),
             config.ENV_USER_ENV: json.dumps(user_env) if user_env else "",
         }
+        # Must match the image box_app.py picks (DEFAULT_IMAGE_ARGS).
+        image = (
+            config.IMAGE_LEAN
+            if not dockerfile and not config.is_gpu(machine_type)
+            else config.IMAGE_FULL
+        )
         # box_app.py reads these when the deploy loads it.
         self._begin("build")
         try:
@@ -910,7 +920,9 @@ class Box:
                     app_name=self.app,
                     auth="private",
                     annotations=config.box_annotations(
-                        self.owner_identity(), secret_names
+                        self.owner_identity(),
+                        secret_names,
+                        image=image,
                     ),
                     # Without this the app's termination grace period, which gives
                     # teardown() time to save /work, is never set.
@@ -1127,6 +1139,41 @@ class Box:
             )
         return runner
 
+    def _check_image_fits(self, machine_type: str, explicit: bool = True) -> None:
+        """`up` rescales without rebuilding, so a box built on the lean CPU image
+        (no CUDA or torch) cannot be moved to a GPU type that way. The image is
+        what the deploy stamped, not the machine type the box is scaled to now: a
+        GPU box scaled down to XS still has CUDA. A box with no stamp predates the
+        lean image, so it has CUDA. `explicit` is False when the type is the one
+        the box is already scaled to: only a definite lean stamp refuses then, so a
+        failed lookup does not block a plain `up`."""
+        if not config.is_gpu(machine_type):
+            return
+        # The mount choice is not stored, and update defaults to the private volume.
+        rebuild = (
+            f"(repeat --team-data if it uses the team-shared /data): "
+            f"fal sandbox update --classic --machine-type {machine_type}"
+        )
+        try:
+            annotations = self._stored_annotations(what="the image")
+        except DevError:
+            if explicit:
+                raise
+            return
+        if annotations is None:
+            if not explicit:
+                return
+            # No team to look under, or no metadata yet: unknown, not a legacy box.
+            raise DevError(
+                "could not tell which image the sandbox was built with, so it may "
+                f"lack CUDA. Rebuild it for {machine_type} {rebuild}"
+            )
+        if annotations.get(config.IMAGE_ANNOTATION) == config.IMAGE_LEAN:
+            raise DevError(
+                "the sandbox was built on the lean CPU image, without CUDA. "
+                f"Rebuild it for {machine_type} {rebuild}"
+            )
+
     def up(
         self,
         timeout: int,
@@ -1139,11 +1186,20 @@ class Box:
         from fal.dev.guard import check_limits
 
         check_limits(machine_type)
-        exists = self.app_info() is not None
+        app = self.app_info()
+        exists = app is not None
         if exists and (secrets or set_env):
             raise DevError(
                 "--secret and --set-env apply only when the sandbox is created. "
                 "Apply them with: fal sandbox update"
+            )
+        # Without --machine-type, scale() keeps the app's configured type, which a
+        # lean box may have been scaled to by an older CLI.
+        configured = app.machine_types[0] if app and app.machine_types else None
+        target = machine_type or configured
+        if exists and target:
+            self._check_image_fits(
+                target, explicit=machine_type not in (None, configured)
             )
         if not exists:
             if self.progress is None:
@@ -1386,6 +1442,11 @@ class Box:
                 self.scale(1)
             runner_id = state.runner.runner_id
         else:
+            if not project:
+                # `up` refuses a lean box configured to a GPU type; a wake must too.
+                app = state.app
+                if app and app.machine_types:
+                    self._check_image_fits(app.machine_types[0], explicit=False)
             log(
                 f"fal sandbox: starting sandbox {self.app} (about {COLD_START_MINUTES} "
                 "min)"

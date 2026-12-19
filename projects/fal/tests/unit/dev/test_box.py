@@ -2,6 +2,7 @@ import io
 import json
 import os
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -294,7 +295,7 @@ def test_deploy_stops_a_running_box_first_and_restarts_it(monkeypatch):
     assert kwargs == {
         "app_name": "sandbox-demo",
         "auth": "private",
-        "annotations": config.box_annotations("me"),
+        "annotations": config.box_annotations("me", image=config.IMAGE_FULL),
         "reset_scale": True,
     }
     box.client.apps.scale.assert_called_once_with(
@@ -500,6 +501,19 @@ def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(
     ]
 
     assert box.ssh_proxy(timeout=1) == 0
+
+
+def test_ssh_wake_reuses_the_app_from_the_retried_state(ssh_proxy_allowed):
+    box = make_box([], min_concurrency=0)
+    apps = box.client.apps.list
+    apps.return_value[0].machine_types = ["XS"]
+    apps.side_effect = [apps.return_value, ConnectionError("second lookup failed")]
+    box.start = MagicMock(side_effect=DevError("no capacity"))
+
+    with pytest.raises(DevError, match="no capacity"):
+        box.ssh_proxy(timeout=5)
+    box.start.assert_called_once()
+    apps.assert_called_once()
 
 
 def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(
@@ -984,6 +998,91 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     existing.deploy.assert_not_called()
 
 
+def _up_box(monkeypatch, scaled_to, image):
+    """A box currently scaled to `scaled_to`, built with `image` (None: no stamp)."""
+    box = make_box()
+    box.client.apps.list.return_value[0].machine_types = [scaled_to]
+    annotations = {config.IMAGE_ANNOTATION: image} if image else {}
+    box._stored_annotations = MagicMock(return_value=annotations)
+    box.start = MagicMock()
+    box.wait_work_restored = MagicMock()
+    box.check_admin_key = MagicMock()
+    box.runners = MagicMock(return_value=[])
+    return box
+
+
+def test_up_refuses_gpu_for_a_box_built_on_the_lean_image(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="update --classic --machine-type GPU-H100"):
+        box.up(1, machine_type="GPU-H100")
+    box.start.assert_not_called()
+    box._stored_annotations.reset_mock()
+    box.up(1, machine_type="M")  # CPU to CPU is fine, and needs no lookup
+    box._stored_annotations.assert_not_called()
+
+
+def test_up_lets_a_gpu_box_scaled_down_to_cpu_scale_back_to_gpu(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_FULL)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
+def test_up_treats_a_box_with_no_image_stamp_as_cuda(monkeypatch):
+    # Every sandbox deployed before the lean image has CUDA, whatever it is scaled to.
+    box = _up_box(monkeypatch, "XS", None)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
+def test_up_refuses_gpu_when_the_image_cannot_be_looked_up(monkeypatch):
+    box = _up_box(monkeypatch, "XS", None)
+    box._stored_annotations = MagicMock(return_value=None)  # no team, or no metadata
+    with pytest.raises(DevError, match="could not tell which image"):
+        box.up(1, machine_type="GPU-H100")
+
+    box._stored_annotations = MagicMock(side_effect=DevError("lookup failed"))
+    with pytest.raises(DevError, match="lookup failed"):
+        box.up(1, machine_type="GPU-H100")
+    box.start.assert_not_called()
+
+
+def test_up_with_the_type_it_already_has_survives_a_failed_image_lookup(monkeypatch):
+    box = _up_box(monkeypatch, "GPU-H100", None)
+    box._stored_annotations = MagicMock(return_value=None)
+
+    box.up(1, machine_type="GPU-H100")
+
+    box.start.assert_called_once()
+
+
+def test_ssh_will_not_wake_a_lean_box_configured_to_a_gpu(monkeypatch):
+    box = _up_box(monkeypatch, "GPU-H100", config.IMAGE_LEAN)
+    monkeypatch.setattr(box_module, "_is_windows", lambda: False)
+    box.stored_kind = lambda: None
+
+    with pytest.raises(DevError, match="update --classic"):
+        box.ssh_proxy(timeout=5)
+    box.start.assert_not_called()
+
+
+def test_deploy_stamps_the_image_it_builds():
+    own = str(Path(__file__).with_name("test_box.py"))
+    for machine_type, dockerfile, stamp in [
+        ("XS", None, config.IMAGE_LEAN),
+        ("GPU-H100", None, config.IMAGE_FULL),
+        ("XS", own, config.IMAGE_FULL),
+    ]:
+        box = make_box(min_concurrency=0)
+        box.deploy(machine_type=machine_type, dockerfile=dockerfile)
+        annotations = box.client.deploy.call_args.kwargs["annotations"]
+        assert annotations[config.IMAGE_ANNOTATION] == stamp
+
+
 def test_deploy_summary_says_which_secrets_and_variables_it_applied():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN")
@@ -1017,3 +1116,38 @@ def test_deploy_marks_only_team_boxes_as_team_boxes(account, expected):
     box.deploy()
 
     assert seen == {"team": expected}
+
+
+def test_up_without_machine_type_checks_the_type_the_box_is_scaled_to(monkeypatch):
+    # A lean box an older CLI scaled to a GPU would otherwise start a GPU with no CUDA.
+    box = _up_box(monkeypatch, "GPU-H100", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="update --classic --machine-type GPU-H100"):
+        box.up(1)
+    box.start.assert_not_called()
+
+    cpu = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+    cpu.up(1)  # a CPU target needs no image lookup
+    cpu._stored_annotations.assert_not_called()
+
+
+@pytest.mark.parametrize("lookup", [None, DevError("blip")])
+def test_up_without_machine_type_is_not_blocked_by_an_unknown_image(
+    monkeypatch, lookup
+):
+    # The box already runs on this type: only a definite lean stamp refuses.
+    box = _up_box(monkeypatch, "GPU-H100", None)
+    if isinstance(lookup, Exception):
+        box._stored_annotations.side_effect = lookup
+    else:
+        box._stored_annotations.return_value = lookup
+    box.up(1)
+    box.start.assert_called_once()
+
+
+def test_rebuild_command_tells_team_data_users_to_repeat_the_flag(monkeypatch):
+    box = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
+
+    with pytest.raises(DevError, match="--team-data") as err:
+        box.up(1, machine_type="GPU-H100")
+    assert "update --classic --machine-type GPU-H100" in str(err.value)
