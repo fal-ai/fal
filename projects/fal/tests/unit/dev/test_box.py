@@ -503,6 +503,19 @@ def test_ssh_proxy_retries_the_runner_and_arming_lookups_together(
     assert box.ssh_proxy(timeout=1) == 0
 
 
+def test_ssh_wake_reuses_the_app_from_the_retried_state(ssh_proxy_allowed):
+    box = make_box([], min_concurrency=0)
+    apps = box.client.apps.list
+    apps.return_value[0].machine_types = ["XS"]
+    apps.side_effect = [apps.return_value, ConnectionError("second lookup failed")]
+    box.start = MagicMock(side_effect=DevError("no capacity"))
+
+    with pytest.raises(DevError, match="no capacity"):
+        box.ssh_proxy(timeout=5)
+    box.start.assert_called_once()
+    apps.assert_called_once()
+
+
 def test_ssh_proxy_says_on_stderr_that_it_is_starting_a_stopped_box(
     capsys, ssh_proxy_allowed
 ):
@@ -990,7 +1003,7 @@ def _up_box(monkeypatch, scaled_to, image):
     box = make_box()
     box.client.apps.list.return_value[0].machine_types = [scaled_to]
     annotations = {config.IMAGE_ANNOTATION: image} if image else {}
-    box.stored_annotations = MagicMock(return_value=annotations)
+    box._stored_annotations = MagicMock(return_value=annotations)
     box.start = MagicMock()
     box.wait_work_restored = MagicMock()
     box.check_admin_key = MagicMock()
@@ -1004,9 +1017,9 @@ def test_up_refuses_gpu_for_a_box_built_on_the_lean_image(monkeypatch):
     with pytest.raises(DevError, match="update --classic --machine-type GPU-H100"):
         box.up(1, machine_type="GPU-H100")
     box.start.assert_not_called()
-    box.stored_annotations.reset_mock()
+    box._stored_annotations.reset_mock()
     box.up(1, machine_type="M")  # CPU to CPU is fine, and needs no lookup
-    box.stored_annotations.assert_not_called()
+    box._stored_annotations.assert_not_called()
 
 
 def test_up_lets_a_gpu_box_scaled_down_to_cpu_scale_back_to_gpu(monkeypatch):
@@ -1028,11 +1041,11 @@ def test_up_treats_a_box_with_no_image_stamp_as_cuda(monkeypatch):
 
 def test_up_refuses_gpu_when_the_image_cannot_be_looked_up(monkeypatch):
     box = _up_box(monkeypatch, "XS", None)
-    box.stored_annotations = MagicMock(return_value=None)  # no team, or no metadata
+    box._stored_annotations = MagicMock(return_value=None)  # no team, or no metadata
     with pytest.raises(DevError, match="could not tell which image"):
         box.up(1, machine_type="GPU-H100")
 
-    box.stored_annotations = MagicMock(side_effect=DevError("lookup failed"))
+    box._stored_annotations = MagicMock(side_effect=DevError("lookup failed"))
     with pytest.raises(DevError, match="lookup failed"):
         box.up(1, machine_type="GPU-H100")
     box.start.assert_not_called()
@@ -1040,7 +1053,7 @@ def test_up_refuses_gpu_when_the_image_cannot_be_looked_up(monkeypatch):
 
 def test_up_with_the_type_it_already_has_survives_a_failed_image_lookup(monkeypatch):
     box = _up_box(monkeypatch, "GPU-H100", None)
-    box.stored_annotations = MagicMock(return_value=None)
+    box._stored_annotations = MagicMock(return_value=None)
 
     box.up(1, machine_type="GPU-H100")
 
@@ -1115,7 +1128,7 @@ def test_up_without_machine_type_checks_the_type_the_box_is_scaled_to(monkeypatc
 
     cpu = _up_box(monkeypatch, "XS", config.IMAGE_LEAN)
     cpu.up(1)  # a CPU target needs no image lookup
-    cpu.stored_annotations.assert_not_called()
+    cpu._stored_annotations.assert_not_called()
 
 
 @pytest.mark.parametrize("lookup", [None, DevError("blip")])
@@ -1125,9 +1138,9 @@ def test_up_without_machine_type_is_not_blocked_by_an_unknown_image(
     # The box already runs on this type: only a definite lean stamp refuses.
     box = _up_box(monkeypatch, "GPU-H100", None)
     if isinstance(lookup, Exception):
-        box.stored_annotations.side_effect = lookup
+        box._stored_annotations.side_effect = lookup
     else:
-        box.stored_annotations.return_value = lookup
+        box._stored_annotations.return_value = lookup
     box.up(1)
     box.start.assert_called_once()
 

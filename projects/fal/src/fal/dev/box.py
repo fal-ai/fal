@@ -437,7 +437,9 @@ class Box:
             for tag in tags
         )
 
-    def stored_annotations(self, what: str, attempts: int = 3) -> dict | None:
+    def _stored_annotations(
+        self, attempts: int = 3, *, what: str = "the deployment metadata"
+    ) -> dict | None:
         """The live app's deployment annotations; None if the app is not there.
 
         Read from the app's metadata over REST, so any machine sees it. Raises
@@ -476,13 +478,13 @@ class Box:
         """The owner stamped on the box's current deployment; None if there is none."""
         from fal.dev.guard import clean
 
-        annotations = self.stored_annotations("the owner", attempts)
+        annotations = self._stored_annotations(attempts, what="the owner")
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
 
     def stored_kind(self) -> str | None:
         """`project` for a project sandbox, read from the live app; else None."""
-        annotations = self.stored_annotations("the kind")
+        annotations = self._stored_annotations()
         kind = annotations.get(config.KIND_ANNOTATION) if annotations else None
         return kind if isinstance(kind, str) else None
 
@@ -1153,7 +1155,7 @@ class Box:
             f"fal sandbox update --classic --machine-type {machine_type}"
         )
         try:
-            annotations = self.stored_annotations("the image")
+            annotations = self._stored_annotations(what="the image")
         except DevError:
             if explicit:
                 raise
@@ -1442,7 +1444,7 @@ class Box:
         else:
             if not project:
                 # `up` refuses a lean box configured to a GPU type; a wake must too.
-                app = self.app_info()
+                app = state.app
                 if app and app.machine_types:
                     self._check_image_fits(app.machine_types[0], explicit=False)
             log(
