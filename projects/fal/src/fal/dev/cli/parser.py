@@ -58,9 +58,12 @@ Run one command on the sandbox: fal sandbox exec -- ls /work
 The words after -- run as one program, not through a shell, so pipes, && and ;
 need bash -c. Output streams as it arrives (use python -u for python).
 
-On a classic sandbox, exec uses the same sandbox paths as the shell.
+On a classic sandbox, exec and the shell load the same sandbox paths,
+selected secrets and --set-env values.
+
 To refresh an older sandbox, run `fal sandbox update --classic --name NAME`.
-This ends open shells. Repeat --team-data if you use the team's shared /data.
+This ends open shells. If you use the team's shared /data, pass --team-data
+on every update. Otherwise, /data uses the sandbox's own volume.
 """
 
 CLASSIC_ENV_NOTE = (
@@ -72,7 +75,7 @@ CLASSIC_ENV_NOTE = (
 ENV_NOTE = (
     "--secret passes a team secret by name (create it with `fal secrets set`).\n"
     "Secret values are never shown in sandbox settings. Use --set-env only for\n"
-    "non-sensitive values because the CLI saves them in the settings.\n\n"
+    "non-sensitive values. The CLI stores them locally and in the deployment.\n\n"
     f"{CLASSIC_ENV_NOTE}\n\n"
     "If a classic sandbox warns that it ignored a saved setting, remove it\n"
     "with --unset-env KEY or --unset-secret NAME."
