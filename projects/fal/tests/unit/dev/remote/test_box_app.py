@@ -350,6 +350,7 @@ def test_bashrc_data_warning_skips_read_only_and_help_commands(tmp_path):
 
 @linux_only
 def test_sandbox_paths_reach_exec_shell_ssh_and_agent(monkeypatch, tmp_path):
+    import json
     import subprocess
 
     from fal.dev import execute
@@ -360,11 +361,14 @@ def test_sandbox_paths_reach_exec_shell_ssh_and_agent(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv(config.ENV_NAME, "demo")
     monkeypatch.setattr(config, "WORKSPACE_ROOT", str(tmp_path))
-    module = _user_env_module(monkeypatch, tmp_path)
+    monkeypatch.setenv("DEVBOX_WORK", "/wrong")
+    module = _user_env_module(monkeypatch, tmp_path, secrets="HF_TOKEN,DEVBOX_WORK")
     module["USER_ENV"].update(TOOL_HOME="/work/tool files", CLAUDE_CONFIG_DIR="/wrong")
     module["_prepare_user_env"]()
     module["_prepare_home"]()
 
+    names = json.loads((tmp_path / "names.json").read_text())
+    assert names == {"secrets": ["HF_TOKEN"], "env": ["FOO", "TOOL_HOME"]}
     workspace = tmp_path / "demo"
     expected = {
         "DEVBOX_WORKSPACE": str(workspace),

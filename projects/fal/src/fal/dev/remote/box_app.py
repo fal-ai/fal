@@ -60,8 +60,9 @@ SECRET_NAMES = [
 USER_ENV = json.loads(os.environ.get(config.ENV_USER_ENV) or "{}")
 
 APP_NAME = os.environ.get(config.ENV_APP) or config.app_name(BOX_NAME)
-WORKSPACE = Path(config.WORKSPACE_ROOT) / BOX_NAME
-LOCAL_WORK = Path(config.LOCAL_WORK)
+RUNTIME_PATHS = config.classic_paths(BOX_NAME)
+WORKSPACE = Path(RUNTIME_PATHS["DEVBOX_WORKSPACE"])
+LOCAL_WORK = Path(RUNTIME_PATHS["DEVBOX_WORK"])
 SNAPSHOT = WORKSPACE / config.SNAPSHOT_FILE
 LEASE = WORKSPACE / config.LEASE_FILE
 # Serializes this runner's lease writes (heartbeat vs. release).
@@ -83,7 +84,7 @@ PERSISTED_HOME_DIRS = [
 ]
 SHUTDOWN_RETRY_SECONDS = 600
 GPU_FAILURES_BEFORE_WARNING = 3
-CLAUDE_CONFIG_DIR = WORKSPACE / config.CLAUDE_CONFIG_SUBDIR
+CLAUDE_CONFIG_DIR = Path(RUNTIME_PATHS["CLAUDE_CONFIG_DIR"])
 # The last screen of `claude remote-control` when it exits, for the box's logs.
 CLAUDE_EXIT_LOG = Path("/tmp/devbox-claude-exit.log")
 # A server that exits sooner than this (not logged in, setup prompt refused) is
@@ -166,15 +167,10 @@ def _prepare_user_env() -> None:
     env.update(USER_ENV)
     env.pop(config.ADMIN_KEY_SECRET, None)
     names = {
-        "secrets": [k for k in SECRET_NAMES if k in env],
-        "env": sorted(USER_ENV),
+        "secrets": [k for k in SECRET_NAMES if k in env and k not in RUNTIME_PATHS],
+        "env": sorted(USER_ENV.keys() - RUNTIME_PATHS.keys()),
     }
-    # These paths belong to the sandbox and take precedence over --set-env.
-    env.update(
-        DEVBOX_WORKSPACE=str(WORKSPACE),
-        DEVBOX_WORK=str(LOCAL_WORK),
-        CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR),
-    )
+    env.update(RUNTIME_PATHS)
     _write_private(Path(config.USER_ENV_FILE), config.user_env_script(env))
     os.environ.update(env)
     try:

@@ -135,6 +135,22 @@ def _remembered_int(remembered: dict, key: str, default: int) -> int:
     return default
 
 
+def check_classic_env(
+    box_name: str,
+    secrets: list[str] | None,
+    set_env: dict[str, str] | None,
+) -> dict[str, str]:
+    """Check new settings and return the paths reserved by this sandbox."""
+    paths = config.classic_paths(box_name)
+    for name in paths:
+        if name in (secrets or []) or name in (set_env or {}):
+            raise DevError(
+                f"{name} is set by the sandbox. Choose a different name.",
+                code=EXIT_USAGE,
+            )
+    return paths
+
+
 def merge_user_env(
     remembered: dict,
     secrets: list[str] | None = None,
@@ -837,13 +853,25 @@ class Box:
             else config.DEFAULT_NUM_GPUS
         )
         check_limits(target_type, num_gpus)
-        secret_names, user_env = merge_user_env(
+        paths = check_classic_env(self.name, secrets, set_env)
+        saved_secrets, saved_env = merge_user_env(
             remembered,
             secrets,
             set_env,
             unset_secrets,
             unset_env,
         )
+        # Earlier clients accepted these settings. Keep them recoverable locally
+        # without sending unused secrets to the runner or blocking an update.
+        for name in paths:
+            if name in saved_secrets or name in saved_env:
+                flag = "--unset-secret" if name in saved_secrets else "--unset-env"
+                self._say(
+                    f"Ignoring saved {name} because the sandbox sets it. "
+                    f"Remove it with {flag} {name}."
+                )
+        secret_names = [n for n in saved_secrets if n not in paths]
+        user_env = {k: v for k, v in saved_env.items() if k not in paths}
         self.check_secrets_exist(secret_names)
         volume = None
         if not team_data:
@@ -943,8 +971,8 @@ class Box:
             state.update_box(
                 self.app,
                 self.host,
-                secrets=secret_names,
-                env=user_env,
+                secrets=saved_secrets,
+                env=saved_env,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
                 num_gpus=num_gpus,
                 idle_minutes=idle_minutes,
@@ -1141,6 +1169,7 @@ class Box:
         check_limits(machine_type)
         exists = self.app_info() is not None
         if exists and (secrets or set_env):
+            check_classic_env(self.name, secrets, set_env)
             raise DevError(
                 "--secret and --set-env apply only when the sandbox is created. "
                 "Apply them with: fal sandbox update"

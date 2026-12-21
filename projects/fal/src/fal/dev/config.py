@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shlex
+from pathlib import PurePosixPath
 
 # Box apps are named `sandbox-<name>` and keep their workspace in
 # /data/devboxes/<name>. /data is the box's own volume (also `sandbox-<name>`);
@@ -221,6 +222,16 @@ def volume_name(name: str, prefix: str = APP_PREFIX) -> str:
 def work_volume_name(name: str) -> str:
     """The /work volume of a persistent project box."""
     return volume_name(name, WORK_VOLUME_PREFIX)
+
+
+def classic_paths(name: str) -> dict[str, str]:
+    """Paths owned by a classic sandbox, even when deployed from Windows."""
+    workspace = PurePosixPath(WORKSPACE_ROOT) / name
+    return {
+        "DEVBOX_WORKSPACE": str(workspace),
+        "DEVBOX_WORK": LOCAL_WORK,
+        "CLAUDE_CONFIG_DIR": str(workspace / CLAUDE_CONFIG_SUBDIR),
+    }
 
 
 def check_env_name(name: str, what: str) -> str:
