@@ -11,7 +11,6 @@ from . import (
     api,
     apps,
     auth,
-    build,
     completion,
     create,
     deploy,
@@ -25,6 +24,7 @@ from . import (
     runners,
     secrets,
     teams,
+    versions,
     volumes,
 )
 from .debug import debugtools, get_debug_parser
@@ -59,8 +59,8 @@ def _get_main_parser() -> argparse.ArgumentParser:
         apps,
         environments,
         queue,
-        build,
         deploy,
+        versions,
         run,
         keys,
         profile,

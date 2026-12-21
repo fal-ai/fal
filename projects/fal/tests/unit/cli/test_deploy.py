@@ -283,11 +283,11 @@ def test_build_registers_without_binding_the_alias(mock_prepare):
     assert result == BuildResult(revision="canary-id", app_name="my-app")
 
 
-def test_build_command():
-    from fal.cli.build import _build
+def test_versions_stage_command():
+    from fal.cli.versions import _stage
 
-    args = parse_args(["build", "app.py::MyApp", "--app-name", "my-app"])
-    assert args.func == _build
+    args = parse_args(["versions", "stage", "app.py::MyApp", "--app-name", "my-app"])
+    assert args.func == _stage
     assert args.app_name == "my-app"
 
 

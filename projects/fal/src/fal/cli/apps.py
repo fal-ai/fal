@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 from dataclasses import asdict
 from typing import TYPE_CHECKING
@@ -413,77 +412,6 @@ def _add_set_rev_parser(subparsers, parents):
     parser.set_defaults(func=_set_rev)
 
 
-def _canary(args):
-    client = get_client(args.host, args.team)
-    with client.connect() as connection:
-        aliases = connection.list_aliases(environment_name=args.env)
-        current = next(
-            (
-                a
-                for a in aliases
-                if deconstruct_alias(a.alias, a.environment_name) == args.app_name
-            ),
-            None,
-        )
-        if current is None:
-            raise ValueError(f"Application '{args.app_name}' not found")
-        if current.revision == args.app_rev:
-            raise ValueError(
-                f"{args.app_rev} is already the current revision of "
-                f"{args.app_name}; use `fal apps set-rev` to collapse a split"
-            )
-        alias_info = connection.create_alias(
-            args.app_name,
-            current.revision,
-            None,
-            environment_name=args.env,
-            revisions={
-                current.revision: 100 - args.weight,
-                args.app_rev: args.weight,
-            },
-        )
-        table = _apps_table([alias_info])
-
-    args.console.print(table)
-
-
-def _weight(value: str) -> int:
-    weight = int(value)
-    if not 0 <= weight <= 100:
-        raise argparse.ArgumentTypeError("weight must be between 0 and 100")
-    return weight
-
-
-def _add_canary_parser(subparsers, parents):
-    canary_help = (
-        "Send a share of an application's traffic to another revision. "
-        "The rest stays on the current revision, which remains the rollback "
-        "target. Promote or roll back with `fal apps set-rev`."
-    )
-    parser = subparsers.add_parser(
-        "canary",
-        description=canary_help,
-        help=canary_help,
-        parents=parents,
-    )
-    parser.add_argument(
-        "app_name",
-        help="Application name.",
-    )
-    parser.add_argument(
-        "app_rev",
-        help="Revision to send traffic to, e.g. one made with `fal build`.",
-    )
-    parser.add_argument(
-        "--weight",
-        type=_weight,
-        required=True,
-        help="Percent of traffic the revision gets, 0 to 100.",
-    )
-    add_env_argument(parser)
-    parser.set_defaults(func=_canary)
-
-
 def _runners(args):
     client = SyncServerlessClient(host=args.host, team=args.team)
     start_time = args.since
@@ -659,7 +587,6 @@ def add_parser(main_subparsers, parents):
     _add_list_parser(subparsers, parents)
     _add_list_rev_parser(subparsers, parents)
     _add_set_rev_parser(subparsers, parents)
-    _add_canary_parser(subparsers, parents)
     _add_scale_parser(subparsers, parents)
     _add_rollout_parser(subparsers, parents)
     _add_runners_parser(subparsers, parents)
