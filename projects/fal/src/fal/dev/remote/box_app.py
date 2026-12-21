@@ -157,26 +157,31 @@ def _user_env() -> dict[str, str]:
 
 
 def _prepare_user_env() -> None:
-    """Make your secrets and variables part of the box's environment.
+    """Share the sandbox environment across agents, SSH, shells and exec.
 
-    They go into this process's environment (for Claude sessions, via
-    `_user_env`) and into a root-only file that shells, `fal sandbox exec` and ssh
-    sessions source, since those do not all inherit this process's environment.
-    A second file lists the names alone, for `fal sandbox status`.
+    Runner commands don't inherit this process's environment. Give them the
+    same exports through a private file, without copying the host environment.
     """
+    env = {k: os.environ[k] for k in SECRET_NAMES if k in os.environ}
+    env.update(USER_ENV)
+    env.pop(config.ADMIN_KEY_SECRET, None)
+    names = {
+        "secrets": [k for k in SECRET_NAMES if k in env],
+        "env": sorted(USER_ENV),
+    }
+    # These paths belong to the sandbox and take precedence over --set-env.
+    env.update(
+        DEVBOX_WORKSPACE=str(WORKSPACE),
+        DEVBOX_WORK=str(LOCAL_WORK),
+        CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR),
+    )
+    _write_private(Path(config.USER_ENV_FILE), config.user_env_script(env))
+    os.environ.update(env)
     try:
-        env = {k: os.environ[k] for k in SECRET_NAMES if k in os.environ}
-        env.update(USER_ENV)
-        env.pop(config.ADMIN_KEY_SECRET, None)
-        os.environ.update(env)
-        _write_private(Path(config.USER_ENV_FILE), config.user_env_script(env))
-        names = {
-            "secrets": [k for k in SECRET_NAMES if k in env],
-            "env": sorted(USER_ENV),
-        }
         _write_private(Path(config.USER_ENV_NAMES_FILE), json.dumps(names))
-    except Exception as exc:
-        _warn(f"your secrets and environment variables are unavailable ({exc})")
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            _warn(f"could not write environment names for status ({exc})")
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -783,10 +788,7 @@ def _prepare_home() -> None:
     """Point dotfiles and shell history at the workspace, and start shells there."""
     home = Path.home()
     persisted_home = WORKSPACE / ".home"
-    # Set here so every shell, SSH session and the Claude server share one login
-    # and history.
     CLAUDE_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    os.environ["CLAUDE_CONFIG_DIR"] = str(CLAUDE_CONFIG_DIR)
     for rel in PERSISTED_HOME_DIRS:
         (persisted_home / rel).mkdir(parents=True, exist_ok=True)
     (persisted_home / ".ssh").chmod(0o700)
@@ -817,8 +819,6 @@ def _prepare_home() -> None:
         env_block = _fill(
             BASHRC_ENV_BLOCK,
             WORKSPACE=WORKSPACE,
-            WORK=LOCAL_WORK,
-            CLAUDE_DIR=CLAUDE_CONFIG_DIR,
             USER_ENV_FILE=config.USER_ENV_FILE,
             ADMIN_KEY=config.ADMIN_KEY_SECRET,
         )
@@ -829,7 +829,6 @@ def _prepare_home() -> None:
             BASHRC_BLOCK,
             WORKSPACE=WORKSPACE,
             WORK=LOCAL_WORK,
-            CLAUDE_DIR=CLAUDE_CONFIG_DIR,
             WARNING_FILE=WARNING_FILE,
             WORK_PENDING=WORK_PENDING,
             BOX_NAME=BOX_NAME,
@@ -885,9 +884,10 @@ class Sandbox(fal.App):
         WORKSPACE.mkdir(parents=True, exist_ok=True)
         WORK_PENDING.touch()
         _install_save_script()
+        # Do not take the workspace lease if sessions can't load the environment.
+        _prepare_user_env()
         # In the background: the previous runner may only stop once this one is ready.
         threading.Thread(target=_bring_up_work, daemon=True).start()
-        _prepare_user_env()
         _prepare_home()
         _check_admin_key()
         _prepare_ssh()

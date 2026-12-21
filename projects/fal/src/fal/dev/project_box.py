@@ -58,28 +58,6 @@ def stopping_project(box, no_save: bool = False) -> dict:
     return {}
 
 
-def exec_project(box) -> dict:
-    """The project record exec wraps by: local state, else the live app's kind.
-
-    Shell takes the Claude dir from ~/.bashrc, which a project image lacks, so
-    exec must not export it for a project sandbox whose local state is gone.
-    An unreadable kind falls back to classic rather than blocking the command.
-    """
-    saved = saved_project(box)
-    if saved:
-        return saved
-    try:
-        # One attempt: a lookup that falls back anyway must not hold every exec.
-        kind = box.stored_kind(attempts=1)
-    except DevError:
-        return {}
-    return (
-        {"source": None, "persistent": False, "remote": True}
-        if (kind == config.KIND_PROJECT)
-        else {}
-    )
-
-
 def selection(args) -> Project | None:
     if getattr(args, "agent_dockerfile", None) or getattr(args, "classic", False):
         if getattr(args, "app", None) or getattr(args, "dockerfile", None):
@@ -269,28 +247,11 @@ def deploy_project(box, project: Project, args) -> dict:
     return saved
 
 
-def claude_config_dir(name: str) -> str:
-    """Where the box app keeps the Claude login (box_app.CLAUDE_CONFIG_DIR)."""
-    return f"{config.WORKSPACE_ROOT}/{name}/{config.CLAUDE_CONFIG_SUBDIR}"
-
-
-def runtime_command(
-    project: dict, command: list[str] | None, name: str | None = None
-) -> list[str] | None:
-    """Runner exec starts outside the app process env and reads no ~/.bashrc, so
-    a classic box's Claude login dir is exported here; `name` is the box name.
-    Project sandboxes run the user's app, which keeps no such login, so both
-    exec and shell leave it unset there."""
-    in_venv = project.get("environment") == "virtualenv"
-    claude_dir = claude_config_dir(name) if name and not project else ""
-    if not in_venv and (command is None or not claude_dir):
+def runtime_command(project: dict, command: list[str] | None) -> list[str] | None:
+    """Runner exec starts outside the SDK's mounted Python environment."""
+    if project.get("environment") != "virtualenv":
         return command
     script = """
-if [ -n "$1" ]; then export CLAUDE_CONFIG_DIR="$1"; fi
-shift
-"""
-    if in_venv:
-        script += """
 venv=
 for candidate in /root/.cache/isolate/virtualenv/*/bin/python; do
     [ -x "$candidate" ] || continue
@@ -305,16 +266,11 @@ if [ -z "$venv" ]; then
     exit 1
 fi
 export VIRTUAL_ENV="$venv" PATH="$venv/bin:$PATH"
-"""
-    # Not exec for a classic box: exec cannot run shell builtins (`command -v`).
-    run = 'exec "$@"' if in_venv else '"$@"; exit $?'
-    script += f"""
-if [ "$#" -gt 0 ]; then {run}; fi
+if [ "$#" -gt 0 ]; then exec "$@"; fi
 if [ -x /bin/bash ]; then exec /bin/bash --norc -i; fi
 exec /bin/sh -i
 """
-    # Absolute: the sandbox's user env (PATH) is sourced before this runs.
-    return ["/bin/sh", "-c", script, "sh", claude_dir, *(command or [])]
+    return ["sh", "-c", script, "sh", *(command or [])]
 
 
 def prepare_ssh(box, runner_id: str, project: dict) -> None:

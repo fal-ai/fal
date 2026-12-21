@@ -539,11 +539,9 @@ def test_exit_127_note_depends_on_the_machine():
 
 def test_exec_adds_the_note_on_127(monkeypatch, capsys):
     box = SimpleNamespace(
-        name="b",
         client=None,
         require_runner=lambda: "r1",
         state=lambda: SimpleNamespace(machine_type="M"),
-        stored_kind=lambda attempts=3: None,
     )
     monkeypatch.setattr(cli, "get_box", lambda args: box)
     monkeypatch.setattr(cli, "warn_if_foreign", lambda box, args: None)

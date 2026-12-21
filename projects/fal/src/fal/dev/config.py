@@ -111,10 +111,9 @@ ENV_VOLUME = "DEVBOX_VOLUME"
 # plain environment variables it sets (a JSON object).
 ENV_SECRETS = "DEVBOX_SECRETS"
 ENV_USER_ENV = "DEVBOX_USER_ENV"
-# Written by the box at start (root only): `export NAME='value'` for every secret
-# and variable above. New shells, `fal sandbox exec` and ssh sessions source it.
+# Shells, exec and SSH read sandbox paths and user settings from this root-only file.
 USER_ENV_FILE = "/tmp/devbox-user-env"
-# The names in that file, as JSON, for `fal sandbox status`.
+# Only the user-supplied names, as JSON, for `fal sandbox status`.
 USER_ENV_NAMES_FILE = "/tmp/devbox-user-env.json"
 ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 

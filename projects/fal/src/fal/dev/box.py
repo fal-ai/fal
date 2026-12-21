@@ -478,9 +478,9 @@ class Box:
         owner = annotations.get(config.OWNER_ANNOTATION) if annotations else None
         return (clean(owner) or None) if owner else None
 
-    def stored_kind(self, attempts: int = 3) -> str | None:
+    def stored_kind(self) -> str | None:
         """`project` for a project sandbox, read from the live app; else None."""
-        annotations = self._stored_annotations(attempts)
+        annotations = self._stored_annotations()
         kind = annotations.get(config.KIND_ANNOTATION) if annotations else None
         return kind if isinstance(kind, str) else None
 

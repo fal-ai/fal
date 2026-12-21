@@ -223,6 +223,27 @@ def test_workspace_commands_use_only_installed_app_environment(tmp_path):
     assert runtime_command({"environment": "container"}, ["python"]) == ["python"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
+@pytest.mark.parametrize("environment", ["container", "virtualenv"])
+def test_project_exec_preserves_image_environment(monkeypatch, tmp_path, environment):
+    from fal.dev import config, execute
+    from fal.dev.project_box import runtime_command
+
+    monkeypatch.setattr(config, "USER_ENV_FILE", str(tmp_path / "absent"))
+    monkeypatch.setattr(execute, "LINGER_SECONDS", 0)
+    probe = ["sh", "-c", 'echo "$CLAUDE_CONFIG_DIR:$DEVBOX_WORK"']
+    cmd = runtime_command({"environment": environment}, probe)
+    if environment == "virtualenv":
+        bin_dir = tmp_path / "app" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "python").symlink_to("/bin/sh")
+        cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path))
+    wrapped, marker = execute.wrap(cmd)
+    env = {"PATH": os.environ["PATH"], "CLAUDE_CONFIG_DIR": "/custom"}
+    out = subprocess.check_output(wrapped, text=True, env=env)
+    assert out.splitlines() == ["/custom:", marker.decode() + "0"]
+
+
 def test_project_ssh_off_never_wakes_box(monkeypatch):
     box = make_box(min_concurrency=0)
     state.update_box(
@@ -390,92 +411,6 @@ def test_a_dot_means_this_folders_app():
 def test_an_app_is_not_allowed_with_classic(app):
     with pytest.raises(FalParserExit):
         parse_args(["sandbox", "up", app, "--classic"])
-
-
-def _run_runtime_command(cmd, tmp_path):
-    cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path / "cache"))
-    return subprocess.check_output(cmd, text=True, env={"PATH": os.environ["PATH"]})
-
-
-_PRINT_DIR = ["sh", "-c", 'printf %s "[$CLAUDE_CONFIG_DIR]"']
-
-
-@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
-def test_classic_exec_sees_the_boxs_claude_config_dir(tmp_path):
-    from fal.dev import config
-    from fal.dev.project_box import runtime_command
-
-    cmd = runtime_command({}, _PRINT_DIR, "mybox")
-    out = _run_runtime_command(cmd, tmp_path)
-    assert out == f"[{config.WORKSPACE_ROOT}/mybox/{config.CLAUDE_CONFIG_SUBDIR}]"
-
-
-@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
-def test_classic_exec_still_runs_shell_builtins_and_keeps_the_exit_code(tmp_path):
-    from fal.dev.project_box import runtime_command
-
-    builtin = _run_runtime_command(
-        runtime_command({}, ["command", "-v", "sh"], "mybox"), tmp_path
-    )
-    assert builtin.strip().endswith("sh")
-    cmd = runtime_command({}, ["sh", "-c", "exit 3"], "mybox")
-    assert subprocess.run(cmd, check=False).returncode == 3
-
-
-@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
-@pytest.mark.parametrize("environment", ["container", "virtualenv"])
-def test_project_exec_and_shell_agree_on_claude_config_dir(environment, tmp_path):
-    from fal.dev.project_box import runtime_command
-
-    env = tmp_path / "cache" / "one"
-    (env / "bin").mkdir(parents=True)
-    (env / "bin" / "python").symlink_to("/bin/echo")
-    project = {"environment": environment}
-    exec_cmd = runtime_command(project, _PRINT_DIR, "mybox")
-    out = _run_runtime_command(exec_cmd, tmp_path)
-    assert out == "[]"
-    # The shell side never sets it for a project sandbox either.
-    shell_cmd = runtime_command(project, None, "mybox")
-    if environment == "container":
-        assert shell_cmd is None
-    else:
-        assert shell_cmd[4] == ""
-
-
-def test_container_shell_keeps_the_default_shell_and_its_bashrc():
-    from fal.dev.project_box import runtime_command
-
-    assert runtime_command({"environment": "container"}, None, "b") is None
-    assert runtime_command({}, None, "b") is None
-
-
-@pytest.mark.parametrize(
-    ("kind", "exports"), [("project", False), (None, True), ("boom", True)]
-)
-def test_exec_without_local_state_decides_by_the_servers_kind(kind, exports):
-    from fal.dev import project_box
-
-    box = MagicMock()
-    box.name = "mybox"
-    box.app = "sandbox-mybox"
-    box.host = None
-    box.account.team = "t"
-    if kind == "boom":
-        box.stored_kind.side_effect = DevError("lookup failed")
-    else:
-        box.stored_kind.return_value = kind
-    project = project_box.exec_project(box)
-    cmd = project_box.runtime_command(project, ["ls"], "mybox")
-    assert (cmd != ["ls"] and bool(cmd[4])) is exports
-
-
-@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
-def test_classic_exec_wrapper_does_not_depend_on_the_users_path(tmp_path):
-    from fal.dev.project_box import runtime_command
-
-    cmd = runtime_command({}, ["/bin/echo", "hi"], "mybox")
-    out = subprocess.check_output(cmd, text=True, env={"PATH": str(tmp_path)})
-    assert out == "hi\n"
 
 
 def test_project_deploy_survives_an_unwritable_state_file(monkeypatch):
