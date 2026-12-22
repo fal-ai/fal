@@ -844,6 +844,27 @@ def test_update_skips_saved_sandbox_paths_until_explicitly_removed(capsys):
     assert saved["secrets"] == ["HF_TOKEN"] and saved["env"] == {"FOO": "bar"}
 
 
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"secrets": ["TOKEN=private-value"]},
+        {"env": {"TOKEN=private-value": "unused"}},
+    ],
+)
+def test_deploy_rejects_malformed_saved_names_without_echoing_them(settings, capsys):
+    box = make_box(min_concurrency=0)
+    state.update_box(box.app, box.host, **settings)
+
+    with pytest.raises(DevError) as error:
+        box.deploy()
+
+    output = capsys.readouterr()
+    assert "private-value" not in str(error.value) + output.out + output.err
+    assert "not a valid" in str(error.value)
+    box.client.secrets.list.assert_not_called()
+    box.client.deploy.assert_not_called()
+
+
 def test_deploy_can_remove_a_remembered_secret_and_variable():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN", "REGISTRY_TOKEN")

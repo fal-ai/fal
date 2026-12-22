@@ -237,7 +237,8 @@ def classic_paths(name: str) -> dict[str, str]:
 def check_env_name(name: str, what: str) -> str:
     """`name` if the box can export it; else a ValueError saying why."""
     if not ENV_VAR_PATTERN.fullmatch(name):
-        raise ValueError(f"{what} {name!r} is not a valid environment variable name")
+        # Malformed names can contain a pasted NAME=value pair.
+        raise ValueError(f"{what} is not a valid environment variable name")
     if name == ADMIN_KEY_SECRET:
         raise ValueError(
             f"{name} is the idle watchdog's key and never reaches your code"
