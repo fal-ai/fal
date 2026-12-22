@@ -134,8 +134,27 @@ def test_explicit_classic_skips_config(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["mode"] == "classic"
 
 
-@pytest.mark.parametrize("persistent", [True, False])
-def test_project_box_isolated_storage_and_secrets(tmp_path, monkeypatch, persistent):
+@pytest.mark.parametrize(
+    "command, flag, value",
+    [
+        ("up", "--secret", "DEVBOX_WORK"),
+        ("update", "--set-env", "CLAUDE_CONFIG_DIR=private-value"),
+    ],
+)
+def test_classic_preview_rejects_path_overrides(capsys, command, flag, value):
+    args = parse_args(["sandbox", command, "--classic", "--dry-run", flag, value])
+    assert args.func(args) == 2
+    output = capsys.readouterr()
+    assert "is set by the sandbox" in output.err
+    assert "private-value" not in output.out + output.err
+
+
+@pytest.mark.parametrize(
+    "persistent,secret", [(True, None), (False, None), (True, "DEVBOX_WORK")]
+)
+def test_project_box_isolated_storage_and_secrets(
+    tmp_path, monkeypatch, persistent, secret
+):
     from fal.dev import project_box
 
     (tmp_path / "fal.sandbox.toml").write_text(
@@ -144,12 +163,15 @@ def test_project_box_isolated_storage_and_secrets(tmp_path, monkeypatch, persist
     box = make_box(deployed=False)
     box.ensure_volume = MagicMock(side_effect=["sandbox-demo", "work-demo"])
     box.stop = MagicMock(return_value=True)
+    box.check_secrets_exist = MagicMock()
     deploy = MagicMock()
     monkeypatch.setattr(project_box, "execute_prepared_deployment", deploy)
-    args = parse_args(["sandbox", "update", "--name", "demo"])
+    # A project can use a secret whose name belongs to a classic sandbox path.
+    flags = ["--secret", secret] if secret else []
+    args = parse_args(["sandbox", "update", "--name", "demo", *flags])
     project_box.deploy_project(box, project_box.selection(args), args)
     host = deploy.call_args.args[0].loaded.function.options.host
-    assert host["secrets"] == []
+    assert host["secrets"] == ([secret] if secret else [])
     assert host["volumes"]["/data"].name == "sandbox-demo"
     assert ("/work" in host["volumes"]) == persistent
     if persistent:
@@ -221,6 +243,27 @@ def test_workspace_commands_use_only_installed_app_environment(tmp_path):
     (tmp_path / "cache" / "two").symlink_to(env)
     assert subprocess.run(cmd, capture_output=True, check=False).returncode != 0
     assert runtime_command({"environment": "container"}, ["python"]) == ["python"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runner script needs sh")
+@pytest.mark.parametrize("environment", ["container", "virtualenv"])
+def test_project_exec_preserves_image_environment(monkeypatch, tmp_path, environment):
+    from fal.dev import config, execute
+    from fal.dev.project_box import runtime_command
+
+    monkeypatch.setattr(config, "USER_ENV_FILE", str(tmp_path / "absent"))
+    monkeypatch.setattr(execute, "LINGER_SECONDS", 0)
+    probe = ["sh", "-c", 'echo "$CLAUDE_CONFIG_DIR:$DEVBOX_WORK"']
+    cmd = runtime_command({"environment": environment}, probe)
+    if environment == "virtualenv":
+        bin_dir = tmp_path / "app" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "python").symlink_to("/bin/sh")
+        cmd[2] = cmd[2].replace("/root/.cache/isolate/virtualenv", str(tmp_path))
+    wrapped, marker = execute.wrap(cmd)
+    env = {"PATH": os.environ["PATH"], "CLAUDE_CONFIG_DIR": "/custom"}
+    out = subprocess.check_output(wrapped, text=True, env=env)
+    assert out.splitlines() == ["/custom:", marker.decode() + "0"]
 
 
 def test_project_ssh_off_never_wakes_box(monkeypatch):

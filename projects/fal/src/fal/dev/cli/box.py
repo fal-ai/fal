@@ -27,6 +27,7 @@ from fal.dev import config, execute, inventory, project_box, state
 from fal.dev import copy as file_copy
 from fal.dev.box import (
     FINAL_STATES,
+    check_classic_env,
     install_ssh_config,
     newest_first,
     newest_live,
@@ -322,6 +323,7 @@ def cmd_up(args):
     if project or saved:
         return _start_project(args, box, project, saved, started)
     if info is not None:
+        check_classic_env(box.name, args.secret, dict(args.set_env))
         _reject_create_only(args, box)
     steps = _up_steps(box, args, info is None, info)
     box.progress = steps

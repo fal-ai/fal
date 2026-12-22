@@ -201,6 +201,7 @@ def fake_box(monkeypatch):
 
 
 def test_dev_shell_and_exec_open_a_session_on_the_boxs_runner(monkeypatch, fake_box):
+    fake_box.name = "k"
     sessions = []
     monkeypatch.setattr(
         box_commands,
@@ -225,6 +226,7 @@ def test_dev_shell_and_exec_open_a_session_on_the_boxs_runner(monkeypatch, fake_
     assert args == (fake_box.client, "r1", None)
     assert (kwargs["interactive"], kwargs["remote_tty"]) == (True, True)
     assert execs == [(fake_box.client, "r1", ["nvidia-smi"], exec_.console)]
+    fake_box.stored_kind.assert_not_called()
 
 
 def test_dev_logs_follow_the_live_runner(monkeypatch, fake_box):

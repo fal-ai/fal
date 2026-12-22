@@ -64,7 +64,6 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
         STAMP="/tmp/stamp",
         INTERVAL=15,
         WORKSPACE="/data/devboxes/demo",
-        CLAUDE_DIR="/data/c",
         WARNING_FILE="/tmp/w",
         WORK_PENDING="/tmp/p",
         PENDING_EXIT=75,
@@ -214,8 +213,6 @@ def _env_block(**values):
     return module["_fill"](
         (REMOTE / "scripts" / "bashrc_env.sh").read_text(),
         WORKSPACE="/data/devboxes/demo",
-        WORK="/work",
-        CLAUDE_DIR="/data/c",
         **values,
     )
 
@@ -226,7 +223,6 @@ def _bashrc(**values):
         (REMOTE / "scripts" / "bashrc.sh").read_text(),
         WORKSPACE="/data/devboxes/demo",
         WORK="/work",
-        CLAUDE_DIR="/data/c",
         WARNING_FILE="/tmp/w",
         WORK_PENDING="/tmp/no-such-pending-file",
         BOX_NAME="demo",
@@ -371,33 +367,58 @@ def test_bashrc_data_warning_skips_read_only_and_help_commands(tmp_path):
 
 
 @linux_only
-def test_box_environment_reaches_non_interactive_shells(tmp_path):
+def test_sandbox_paths_reach_exec_shell_ssh_and_agent(monkeypatch, tmp_path):
+    import json
     import subprocess
 
-    text = _env_block()
-    # Variables and functions only: output would break scp and rsync.
-    assert "PS1" not in text and "cat " not in text
-    rc = tmp_path / "rc"
-    rc.write_text(text)
-    done = subprocess.run(
-        [
-            "bash",
-            "-c",
-            f". {rc}; echo $HISTFILE $DEVBOX_WORKSPACE $DEVBOX_WORK "
-            "$CLAUDE_CONFIG_DIR; "
-            "type -t uv",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+    from fal.dev import execute
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".bashrc").write_text('[ -z "$PS1" ] && return\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv(config.ENV_NAME, "demo")
+    monkeypatch.setattr(config, "WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("DEVBOX_WORK", "/wrong")
+    module = _user_env_module(monkeypatch, tmp_path, secrets="HF_TOKEN,DEVBOX_WORK")
+    module["USER_ENV"].update(TOOL_HOME="/work/tool files", CLAUDE_CONFIG_DIR="/wrong")
+    module["_prepare_user_env"]()
+    module["_prepare_home"]()
+
+    names = json.loads((tmp_path / "names.json").read_text())
+    assert names == {"secrets": ["HF_TOKEN"], "env": ["FOO", "TOOL_HOME"]}
+    workspace = tmp_path / "demo"
+    expected = {
+        "DEVBOX_WORKSPACE": str(workspace),
+        "DEVBOX_WORK": "/work",
+        "CLAUDE_CONFIG_DIR": str(workspace / ".home" / ".claude"),
+        "TOOL_HOME": "/work/tool files",
+    }
+    # Runner commands start outside the app process. Inheriting the test
+    # process's environment here would hide a missing export.
+    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    probe = 'printf "%s\\n" ' + " ".join(f'"${name}"' for name in expected)
+    monkeypatch.setattr(execute, "LINGER_SECONDS", 0)
+    command, marker = execute.wrap(["sh", "-c", probe])
+    output = subprocess.check_output(command, env=env, text=True)
+    assert output.splitlines() == [*expected.values(), marker.decode() + "0"]
+
+    script = f'. "$HOME/.bashrc"; {probe}; echo "$HISTFILE"; type -t uv'
+    shell = subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True, check=True
     )
-    assert done.stdout.splitlines() == [
-        "/data/devboxes/demo/.bash_history /data/devboxes/demo /work /data/c",
+    assert shell.stdout.splitlines() == [
+        *expected.values(),
+        str(workspace / ".bash_history"),
         "function",
     ]
-    assert done.stderr == ""
-    # The interactive block no longer carries them; it sits after the env block.
-    assert "HISTFILE" not in _bashrc()
+    assert shell.stderr == ""
+
+    agent = module["_user_env"]()
+    ssh = module["_sshd_config"](tmp_path / "host_key")
+    for name, value in expected.items():
+        assert agent[name] == value
+        assert f'"{name}={value}"' in ssh
 
 
 def test_login_notice_points_at_sandboxrc_and_warns_about_cold_data():
@@ -509,6 +530,37 @@ def test_user_processes_get_your_secrets_but_never_the_admin_key(monkeypatch, tm
 
 
 @linux_only
+def test_setup_requires_env_before_restoring_work(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    module = _user_env_module(monkeypatch, tmp_path)
+    g = module["_prepare_user_env"].__globals__
+    g["WORKSPACE"] = tmp_path / "workspace"
+    g["WORK_PENDING"] = tmp_path / "pending"
+    g["WARNING_FILE"] = tmp_path / "warning"
+    g["_install_save_script"] = MagicMock()
+    g["threading"] = MagicMock()
+    g["_prepare_home"] = MagicMock(side_effect=AssertionError("setup continued"))
+    (tmp_path / "env").mkdir()
+
+    with pytest.raises(IsADirectoryError):
+        module["Sandbox"].setup(MagicMock())
+    g["threading"].Thread.assert_not_called()
+
+
+@linux_only
+def test_status_write_failure_keeps_the_runtime_environment(monkeypatch, tmp_path):
+    module = _user_env_module(monkeypatch, tmp_path)
+    module["_prepare_user_env"].__globals__["WARNING_FILE"] = tmp_path / "warning"
+    (tmp_path / "names.json").mkdir()
+
+    module["_prepare_user_env"]()
+
+    assert "CLAUDE_CONFIG_DIR=" in (tmp_path / "env").read_text()
+    assert "environment names for status" in (tmp_path / "warning").read_text()
+
+
+@linux_only
 def test_the_names_file_has_names_and_no_values(monkeypatch, tmp_path):
     import json
 
@@ -551,8 +603,6 @@ def _filled_env_block(monkeypatch, tmp_path):
     text = module["_fill"](
         (REMOTE / "scripts" / "bashrc_env.sh").read_text(),
         WORKSPACE="/data/devboxes/demo",
-        WORK="/work",
-        CLAUDE_DIR="/data/c",
         USER_ENV_FILE=config.USER_ENV_FILE,
         ADMIN_KEY=config.ADMIN_KEY_SECRET,
     )

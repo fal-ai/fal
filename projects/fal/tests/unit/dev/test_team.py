@@ -530,6 +530,23 @@ def test_up_refuses_create_only_settings_on_an_existing_sandbox(
     box.up.assert_not_called()
 
 
+def test_existing_classic_up_does_not_suggest_an_invalid_update(
+    monkeypatch, events, capsys
+):
+    box = _fake_box(deployed=True)
+    monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
+    args = parse_args(
+        ["sandbox", "up", "--classic", "--secret", "DEVBOX_WORK", "--json"]
+    )
+
+    assert args.func(args) == 2
+
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert "DEVBOX_WORK is set by the sandbox" in error["message"]
+    assert not error["fixes"]
+    box.up.assert_not_called()
+
+
 def test_update_json_prints_one_result_object_on_a_real_run(monkeypatch, events):
     box = _fake_box(deployed=True)
     box.deploy.return_value = "updated sandbox-demo"
