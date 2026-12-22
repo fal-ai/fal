@@ -310,12 +310,12 @@ def _admin_requires_deploy_check(client: SyncServerlessClient) -> bool:
     from http import HTTPStatus
 
     import httpx
-    import openapi_fal_rest.api.users.get_current_user as get_current_user
-    from openapi_fal_rest.errors import UnexpectedStatus
+
+    from fal.api.deploy import request_current_user
 
     try:
-        response = get_current_user.sync_detailed(client=client._create_rest_client())
-    except (UnexpectedStatus, httpx.HTTPError, ValueError):
+        response = request_current_user(client._create_rest_client())
+    except httpx.HTTPError:
         logger.warning("Failed to fetch deploy check policy", exc_info=True)
         return True
 
@@ -326,14 +326,20 @@ def _admin_requires_deploy_check(client: SyncServerlessClient) -> bool:
         )
         return False
 
-    if response.parsed is None:
+    try:
+        payload = response.json()
+    except ValueError:
+        logger.warning("Failed to fetch deploy check policy", exc_info=True)
+        return True
+
+    if not isinstance(payload, dict):
         logger.warning(
             "Failed to fetch deploy check policy",
-            reason="empty parsed payload",
+            reason="payload is not an object",
         )
         return False
 
-    return _payload_requires_deploy_check(response.parsed)
+    return _payload_requires_deploy_check(payload)
 
 
 def _payload_requires_deploy_check(payload: Any) -> bool:
