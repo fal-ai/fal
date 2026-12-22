@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shlex
+from pathlib import PurePosixPath
 
 # Box apps are named `sandbox-<name>` and keep their workspace in
 # /data/devboxes/<name>. /data is the box's own volume (also `sandbox-<name>`);
@@ -111,10 +112,9 @@ ENV_VOLUME = "DEVBOX_VOLUME"
 # plain environment variables it sets (a JSON object).
 ENV_SECRETS = "DEVBOX_SECRETS"
 ENV_USER_ENV = "DEVBOX_USER_ENV"
-# Written by the box at start (root only): `export NAME='value'` for every secret
-# and variable above. New shells, `fal sandbox exec` and ssh sessions source it.
+# Shells, exec and SSH read sandbox paths and user settings from this root-only file.
 USER_ENV_FILE = "/tmp/devbox-user-env"
-# The names in that file, as JSON, for `fal sandbox status`.
+# Only the user-supplied names, as JSON, for `fal sandbox status`.
 USER_ENV_NAMES_FILE = "/tmp/devbox-user-env.json"
 ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -224,10 +224,21 @@ def work_volume_name(name: str) -> str:
     return volume_name(name, WORK_VOLUME_PREFIX)
 
 
+def classic_paths(name: str) -> dict[str, str]:
+    """Paths owned by a classic sandbox, even when deployed from Windows."""
+    workspace = PurePosixPath(WORKSPACE_ROOT) / name
+    return {
+        "DEVBOX_WORKSPACE": str(workspace),
+        "DEVBOX_WORK": LOCAL_WORK,
+        "CLAUDE_CONFIG_DIR": str(workspace / CLAUDE_CONFIG_SUBDIR),
+    }
+
+
 def check_env_name(name: str, what: str) -> str:
     """`name` if the box can export it; else a ValueError saying why."""
     if not ENV_VAR_PATTERN.fullmatch(name):
-        raise ValueError(f"{what} {name!r} is not a valid environment variable name")
+        # Malformed names can contain a pasted NAME=value pair.
+        raise ValueError(f"{what} is not a valid environment variable name")
     if name == ADMIN_KEY_SECRET:
         raise ValueError(
             f"{name} is the idle watchdog's key and never reaches your code"

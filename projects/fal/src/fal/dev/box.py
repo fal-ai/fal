@@ -135,6 +135,22 @@ def _remembered_int(remembered: dict, key: str, default: int) -> int:
     return default
 
 
+def check_classic_env(
+    box_name: str,
+    secrets: list[str] | None,
+    set_env: dict[str, str] | None,
+) -> dict[str, str]:
+    """Check new settings and return the paths reserved by this sandbox."""
+    paths = config.classic_paths(box_name)
+    for name in paths:
+        if name in (secrets or []) or name in (set_env or {}):
+            raise DevError(
+                f"{name} is set by the sandbox. Choose a different name.",
+                code=EXIT_USAGE,
+            )
+    return paths
+
+
 def merge_user_env(
     remembered: dict,
     secrets: list[str] | None = None,
@@ -152,17 +168,18 @@ def merge_user_env(
         if isinstance(env, dict)
         else {}
     )
-    try:
-        for name in secrets or []:
-            config.check_env_name(name, "secret name")
-        for name in set_env or {}:
-            config.check_env_name(name, "variable name")
-    except ValueError as exc:
-        raise DevError(str(exc)) from None
     names = list(dict.fromkeys([*kept, *(secrets or [])]))
     names = [n for n in names if n not in (unset_secrets or [])]
     values = {**values, **(set_env or {})}
     values = {k: v for k, v in values.items() if k not in (unset_env or [])}
+    # Saved names bypass the CLI parser and can reach errors and deploy summaries.
+    try:
+        for name in names:
+            config.check_env_name(name, "secret name")
+        for name in values:
+            config.check_env_name(name, "variable name")
+    except ValueError as exc:
+        raise DevError(str(exc)) from None
     clash = sorted(set(names) & set(values))
     if clash:
         raise DevError(
@@ -837,6 +854,7 @@ class Box:
             else config.DEFAULT_NUM_GPUS
         )
         check_limits(target_type, num_gpus)
+        paths = check_classic_env(self.name, secrets, set_env)
         secret_names, user_env = merge_user_env(
             remembered,
             secrets,
@@ -844,6 +862,23 @@ class Box:
             unset_secrets,
             unset_env,
         )
+        # Earlier clients accepted these settings. Keep them recoverable locally
+        # without sending unused secrets to the runner or blocking an update.
+        saved_names = secret_names.copy()
+        saved_env = user_env.copy()
+        for name in paths:
+            if name in secret_names:
+                secret_names.remove(name)
+                flag = "--unset-secret"
+            elif name in user_env:
+                del user_env[name]
+                flag = "--unset-env"
+            else:
+                continue
+            self._say(
+                f"Ignoring saved {name} because the sandbox sets it. "
+                f"Remove it with {flag} {name}."
+            )
         self.check_secrets_exist(secret_names)
         volume = None
         if not team_data:
@@ -943,8 +978,8 @@ class Box:
             state.update_box(
                 self.app,
                 self.host,
-                secrets=secret_names,
-                env=user_env,
+                secrets=saved_names,
+                env=saved_env,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
                 num_gpus=num_gpus,
                 idle_minutes=idle_minutes,
@@ -1141,6 +1176,7 @@ class Box:
         check_limits(machine_type)
         exists = self.app_info() is not None
         if exists and (secrets or set_env):
+            check_classic_env(self.name, secrets, set_env)
             raise DevError(
                 "--secret and --set-env apply only when the sandbox is created. "
                 "Apply them with: fal sandbox update"

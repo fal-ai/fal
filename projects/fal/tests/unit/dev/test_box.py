@@ -822,6 +822,52 @@ def test_deploy_remembers_secrets_and_variables_for_the_next_deploy():
     assert json.loads(seen["env"]) == {"FOO": "baz", "A": "1"}
 
 
+def test_update_skips_saved_sandbox_paths_until_explicitly_removed(capsys):
+    box = make_box(min_concurrency=0)
+    state.update_box(
+        box.app,
+        box.host,
+        secrets=["DEVBOX_WORK", "HF_TOKEN"],
+        env={"CLAUDE_CONFIG_DIR": "private-value", "FOO": "bar"},
+    )
+    _secrets_in_team(box, "HF_TOKEN")
+
+    assert _deploy_seen(box) == {"secrets": "HF_TOKEN", "env": '{"FOO": "bar"}'}
+    warnings = capsys.readouterr().err
+    assert "--unset-secret DEVBOX_WORK" in warnings
+    assert "--unset-env CLAUDE_CONFIG_DIR" in warnings
+    assert "private-value" not in warnings
+    saved = state.load_box(box.app, box.host)
+    assert "DEVBOX_WORK" in saved["secrets"]
+    assert saved["env"]["CLAUDE_CONFIG_DIR"] == "private-value"
+
+    _deploy_seen(box, unset_secrets=["DEVBOX_WORK"], unset_env=["CLAUDE_CONFIG_DIR"])
+    assert "--unset" not in capsys.readouterr().err
+    saved = state.load_box(box.app, box.host)
+    assert saved["secrets"] == ["HF_TOKEN"] and saved["env"] == {"FOO": "bar"}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"secrets": ["TOKEN=private-value"]},
+        {"env": {"TOKEN=private-value": "unused"}},
+    ],
+)
+def test_deploy_rejects_malformed_saved_names_without_echoing_them(settings, capsys):
+    box = make_box(min_concurrency=0)
+    state.update_box(box.app, box.host, **settings)
+
+    with pytest.raises(DevError) as error:
+        box.deploy()
+
+    output = capsys.readouterr()
+    assert "private-value" not in str(error.value) + output.out + output.err
+    assert "not a valid" in str(error.value)
+    box.client.secrets.list.assert_not_called()
+    box.client.deploy.assert_not_called()
+
+
 def test_deploy_can_remove_a_remembered_secret_and_variable():
     box = make_box(min_concurrency=0)
     _secrets_in_team(box, "HF_TOKEN", "REGISTRY_TOKEN")
@@ -948,6 +994,9 @@ def test_deploy_still_works_when_the_secret_list_cannot_be_read():
     [
         ({"secrets": [config.ADMIN_KEY_SECRET]}, "never reaches your code"),
         ({"set_env": {config.ADMIN_KEY_SECRET: "x"}}, "never reaches your code"),
+        ({"secrets": ["DEVBOX_WORK"]}, "DEVBOX_WORK is set by the sandbox"),
+        ({"set_env": {"DEVBOX_WORKSPACE": "x"}}, "DEVBOX_WORKSPACE is set"),
+        ({"set_env": {"CLAUDE_CONFIG_DIR": "x"}}, "CLAUDE_CONFIG_DIR is set"),
         ({"secrets": ["not a name"]}, "not a valid"),
         ({"set_env": {"1BAD": "x"}}, "not a valid"),
         ({"secrets": ["FOO"], "set_env": {"FOO": "x"}}, "both a secret and"),
@@ -956,11 +1005,13 @@ def test_deploy_still_works_when_the_secret_list_cannot_be_read():
 def test_deploy_rejects_names_the_box_cannot_export(kwargs, match):
     box = make_box([make_runner("r1")])
     _secrets_in_team(box, "FOO")
-    box.stop = MagicMock()
+    box.save_work = MagicMock()
+    box.stop = MagicMock(return_value=False)
 
     with pytest.raises(DevError, match=match):
         box.deploy(**kwargs)
 
+    box.save_work.assert_not_called()
     box.stop.assert_not_called()
 
 
@@ -984,7 +1035,10 @@ def test_up_passes_secrets_to_the_first_deploy_only():
     existing.runners = MagicMock(return_value=[])
     with pytest.raises(DevError, match="only when the sandbox is created"):
         existing.up(1, secrets=["HF_TOKEN"])
+    with pytest.raises(DevError, match="DEVBOX_WORK is set by the sandbox"):
+        existing.up(1, set_env={"DEVBOX_WORK": "/wrong"})
     existing.deploy.assert_not_called()
+    existing.start.assert_not_called()
 
 
 def test_deploy_summary_says_which_secrets_and_variables_it_applied():

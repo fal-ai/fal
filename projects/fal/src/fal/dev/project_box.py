@@ -11,7 +11,7 @@ from fal.api.api import FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
 from fal.api.deploy import execute_prepared_deployment
 from fal.console.icons import get_inline_separator_icon as sep
 from fal.dev import config, state
-from fal.dev.box import newest_live
+from fal.dev.box import check_classic_env, newest_live
 from fal.dev.errors import DevError
 from fal.dev.guard import check_limits, check_owner
 from fal.dev.project import Project, resolve_project
@@ -116,6 +116,8 @@ def preview(project: Project | None, args, name: str) -> dict:
         if project.dockerfile:
             inherited = FAL_SERVERLESS_DEFAULT_MACHINE_TYPE
         machine = project.machine_type or inherited
+    else:
+        check_classic_env(name, args.secret, dict(args.set_env))
     return {
         "app": config.app_name(name),
         "auth": "private",
