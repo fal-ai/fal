@@ -51,11 +51,20 @@ def _apps_table(apps: list[AliasInfo]):
             concurrency_buffer_str = str(app.concurrency_buffer)
 
         display_name = deconstruct_alias(app.alias, app.environment_name)
+        total_weight = sum(app.revisions.values())
+        revision_str = (
+            "\n".join(
+                f"{revision} {round(100 * weight / total_weight)}%"
+                for revision, weight in app.revisions.items()
+            )
+            if app.revisions
+            else app.revision
+        )
 
         table.add_row(
             display_name,
             app.environment_name or "main",
-            app.revision,
+            revision_str,
             app.auth_mode,
             str(app.min_concurrency),
             str(app.max_concurrency),

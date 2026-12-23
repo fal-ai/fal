@@ -728,6 +728,51 @@ def test_connection_register_sends_volume_mounts():
     ]
 
 
+def test_connection_register_sends_build_only():
+    connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
+    stub = RecordingStub()
+    connection._stub = stub  # type: ignore[assignment]
+
+    list(
+        connection.register(
+            None,
+            [_container_environment(connection)],
+            application_name="canary-app",
+            deployment_strategy="rolling",
+            build_only=True,
+        )
+    )
+
+    assert stub.register_request is not None
+    assert stub.register_request.build_only
+
+
+def test_create_alias_sends_and_reads_a_split():
+    connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
+    split = [
+        isolate_proto.AliasRevision(revision="main", weight=90),
+        isolate_proto.AliasRevision(revision="canary", weight=10),
+    ]
+    stub = MagicMock()
+    stub.SetAlias.return_value = isolate_proto.SetAliasResult(
+        alias_info=isolate_proto.AliasInfo(
+            alias="split-app",
+            revision="main",
+            auth_mode=isolate_proto.ApplicationAuthMode.PRIVATE,
+            revisions=split,
+        )
+    )
+    connection._stub = stub
+
+    info = connection.create_alias(
+        "split-app", "main", None, revisions={"main": 90, "canary": 10}
+    )
+
+    request = stub.SetAlias.call_args.args[0]
+    assert list(request.revisions) == split
+    assert info.revisions == {"main": 90, "canary": 10}
+
+
 def test_connection_run_sends_volume_mounts():
     connection = FalServerlessConnection("api.alpha.fal.ai", MagicMock())
     stub = RecordingStub()
