@@ -2375,7 +2375,8 @@ class BaseServable:
         @_app.exception_handler(FieldException)
         async def field_exception_handler(request: Request, exc: FieldException):
             headers = {}
-            if exc.billable_units:
+            # 0 is a real value: it must be sent, or the default units are billed.
+            if exc.billable_units is not None:
                 # poor man's validation. we dont want people to pass in
                 # non-numeric values.
                 units_float = float(exc.billable_units)
