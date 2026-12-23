@@ -221,7 +221,7 @@ def _status(args):
             table.add_row(
                 revision,
                 f"{share}%",
-                "yes (rollback target)" if revision == current else "",
+                "yes" if revision == current else "",
             )
         args.console.print(table)
     else:
