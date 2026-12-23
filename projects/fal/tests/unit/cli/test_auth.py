@@ -130,6 +130,21 @@ def test_key_credentials_source(monkeypatch):
     assert key_credentials_source() is None
 
 
+def test_key_credentials_source_profile_and_key_id(monkeypatch, tmp_path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[work]\nkey = "id:secret"\n')
+    for var in ("FAL_KEY", "FAL_FORCE_AUTH_BY_USER", "FAL_KEY_ID", "FAL_KEY_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("FAL_CONFIG_PATH", str(config_path))
+    monkeypatch.setenv("FAL_PROFILE", "work")
+    assert key_credentials_source() == "key from fal profile 'work'"
+
+    monkeypatch.delenv("FAL_PROFILE")
+    monkeypatch.setenv("FAL_KEY_ID", "id")
+    monkeypatch.setenv("FAL_KEY_SECRET", "secret")
+    assert key_credentials_source() == "FAL_KEY_ID/FAL_KEY_SECRET environment variables"
+
+
 def test_set_account_warns_when_key_takes_precedence():
     args = MagicMock()
     args.account = "team-a"

@@ -140,11 +140,10 @@ def key_credentials_source(profile: str | None = None) -> str | None:
     config = Config(profile=profile)
     config_key = config.get("key")
     if config_key:
+        # Config.get only returns values from the selected profile.
         if ":" not in config_key:
             return None
-        if config.profile:
-            return f"key in fal profile {config.profile!r}"
-        return f"key in fal config {config.config_path}"
+        return f"key from fal profile {config.profile!r}"
     colab_key = get_colab_token()
     if colab_key:
         return "FAL_KEY in google colab" if ":" in colab_key else None

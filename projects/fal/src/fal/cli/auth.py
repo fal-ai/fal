@@ -144,10 +144,9 @@ def _warn_if_key_overrides_account(args) -> None:
     if not source:
         return
     args.console.print(
-        f"\n[yellow]Warning: a key from the {escape(source)} is active and takes "
-        "precedence over the logged-in user and the selected account. To use the "
-        "selected account, unset FAL_KEY / FAL_PROFILE, run "
-        "[bold]fal profile unset[/], or set FAL_FORCE_AUTH_BY_USER=1.[/]"
+        f"\n[yellow]Warning: {escape(source)} takes precedence over the logged-in "
+        "user and the selected account. To use the selected account, unset "
+        "FAL_KEY / FAL_PROFILE or set FAL_FORCE_AUTH_BY_USER=1.[/]"
     )
 
 
