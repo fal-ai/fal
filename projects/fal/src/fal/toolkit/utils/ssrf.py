@@ -2,17 +2,24 @@
 
 This client connects directly to validated target IPs and does not honor
 HTTP_PROXY or HTTPS_PROXY environment variables.
+
+``timeout`` limits each socket operation. ``total_timeout`` limits the whole call,
+including every resolved IP, redirect and the body. A DNS lookup counts toward it
+but cannot be interrupted.
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import http.client
+import io
 import ipaddress
 import os
 import socket
 import ssl
 import tempfile
+import time
 import urllib.parse
 import warnings
 from dataclasses import dataclass
@@ -20,6 +27,7 @@ from typing import Any, Callable
 
 DEFAULT_ALLOWED_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 DEFAULT_MAX_REDIRECT_HOPS = 5
+DEFAULT_HEADERS_TOTAL_TIMEOUT = 60.0
 
 _BODY_CONTENT = "content"
 _BODY_HEADERS = "headers"
@@ -45,6 +53,10 @@ class SSRFHTTPStatusError(SSRFError):
 
 
 class SSRFConnectionError(SSRFError):
+    pass
+
+
+class SSRFTimeoutError(SSRFError):
     pass
 
 
@@ -238,6 +250,48 @@ def _raise_if_declared_size_exceeds_limit(
         raise SSRFError(f"File body exceeded {max_size} bytes before download")
 
 
+def _operation_timeout(timeout: float, deadline: float | None) -> float:
+    if deadline is None:
+        return timeout
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SSRFTimeoutError("Request exceeded its total timeout")
+    return min(timeout, remaining)
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Applies the deadline to every socket read.
+
+    ``HTTPResponse.read(n)`` can make many socket reads, so checking the deadline
+    between calls is not enough.
+    """
+
+    def __init__(self, sock: socket.socket, timeout: float, deadline: float):
+        self._sock = sock
+        self._raw = sock.makefile("rb", buffering=0)
+        self._timeout = timeout
+        self._deadline = deadline
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int | None:
+        self._sock.settimeout(_operation_timeout(self._timeout, self._deadline))
+        return self._raw.readinto(buffer)
+
+    def close(self) -> None:
+        self._raw.close()
+        super().close()
+
+
+class _DeadlineHTTPResponse(http.client.HTTPResponse):
+    def __init__(self, sock, *args, timeout: float, deadline: float, **kwargs):
+        super().__init__(sock, *args, **kwargs)
+        self.fp.close()
+        self.fp = io.BufferedReader(_DeadlineReader(sock, timeout, deadline))
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(
         self,
@@ -246,6 +300,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         *,
         server_hostname: str,
         timeout: float,
+        deadline: float | None = None,
     ):
         ssl_context = ssl.create_default_context()
         super().__init__(
@@ -256,14 +311,17 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         )
         self._server_hostname = server_hostname
         self._ssl_context = ssl_context
+        self._timeout = timeout
+        self._deadline = deadline
 
     def connect(self) -> None:
         source_address = getattr(self, "source_address", None)
-        sock = socket.create_connection(
+        self.sock = socket.create_connection(
             (self.host, self.port), self.timeout, source_address
         )
+        self.sock.settimeout(_operation_timeout(self._timeout, self._deadline))
         self.sock = self._ssl_context.wrap_socket(
-            sock, server_hostname=self._server_hostname
+            self.sock, server_hostname=self._server_hostname
         )
 
 
@@ -272,6 +330,7 @@ def _open_connection(
     target_ip: str | None,
     *,
     timeout: float,
+    deadline: float | None = None,
 ) -> http.client.HTTPConnection:
     if not parsed.hostname:
         raise SSRFError("URL has no hostname")
@@ -287,6 +346,7 @@ def _open_connection(
             port,
             server_hostname=parsed.hostname,
             timeout=timeout,
+            deadline=deadline,
         )
 
     return http.client.HTTPConnection(connect_host, port, timeout=timeout)
@@ -392,6 +452,7 @@ def _request_one_hop(
     *,
     target_ip: str | None,
     timeout: float,
+    deadline: float | None,
     headers: dict[str, str],
     max_size: int | None,
     body_mode: str,
@@ -399,8 +460,19 @@ def _request_one_hop(
     chunk_size: int = 64 * 1024,
     on_response_headers: Callable[[dict[str, str]], None] | None = None,
 ) -> SafeResponse:
-    connection = _open_connection(parsed, target_ip, timeout=timeout)
+    connection = _open_connection(
+        parsed,
+        target_ip,
+        timeout=_operation_timeout(timeout, deadline),
+        deadline=deadline,
+    )
     try:
+        if deadline is not None:
+            connection.response_class = functools.partial(  # type: ignore[assignment]
+                _DeadlineHTTPResponse, timeout=timeout, deadline=deadline
+            )
+            connection.connect()
+            connection.sock.settimeout(_operation_timeout(timeout, deadline))
         connection.request("GET", _path_and_query(parsed), headers=headers)
         response = connection.getresponse()
         response_headers = _headers_from_response(response)
@@ -450,6 +522,7 @@ def _request_resolved_url(
     parsed,
     *,
     timeout: float,
+    deadline: float | None,
     headers: dict[str, str],
     max_size: int | None,
     body_mode: str,
@@ -461,6 +534,7 @@ def _request_resolved_url(
     if not hostname:
         raise SSRFError("URL has no hostname")
 
+    _operation_timeout(timeout, deadline)  # no DNS lookup once expired
     last_error: Exception | None = None
     for ip in resolve_and_validate_host(hostname, parsed.port):
         try:
@@ -468,6 +542,7 @@ def _request_resolved_url(
                 parsed,
                 target_ip=ip,
                 timeout=timeout,
+                deadline=deadline,
                 headers=headers,
                 max_size=max_size,
                 body_mode=body_mode,
@@ -477,6 +552,7 @@ def _request_resolved_url(
             )
         except (OSError, SSRFConnectionError, http.client.IncompleteRead) as exc:
             last_error = exc
+            _operation_timeout(timeout, deadline)  # no next address once expired
 
     raise SSRFConnectionError("All validated addresses failed") from last_error
 
@@ -489,6 +565,7 @@ def _safe_request(
     url: str,
     *,
     timeout: float,
+    total_timeout: float | None,
     max_size: int | None,
     max_hops: int,
     headers: dict[str, str] | None,
@@ -499,6 +576,7 @@ def _safe_request(
     on_response_headers: Callable[[dict[str, str]], None] | None = None,
 ) -> SafeResponse:
     _warn_if_proxy_configured()
+    deadline = None if total_timeout is None else time.monotonic() + total_timeout
 
     current_url = url
     initial_parsed = _parse_url(current_url)
@@ -520,6 +598,7 @@ def _safe_request(
         response = _request_resolved_url(
             current_parsed,
             timeout=timeout,
+            deadline=deadline,
             headers=request_headers,
             max_size=max_size,
             body_mode=body_mode,
@@ -545,6 +624,7 @@ def ssrf_safe_get(
     url: str,
     *,
     timeout: float = 30.0,
+    total_timeout: float | None = None,
     max_size: int | None = None,
     max_hops: int = DEFAULT_MAX_REDIRECT_HOPS,
     headers: dict[str, str] | None = None,
@@ -553,6 +633,7 @@ def ssrf_safe_get(
     return _safe_request(
         url,
         timeout=timeout,
+        total_timeout=total_timeout,
         max_size=max_size,
         max_hops=max_hops,
         headers=headers,
@@ -566,6 +647,7 @@ def ssrf_safe_get_headers(
     url: str,
     *,
     timeout: float = 30.0,
+    total_timeout: float | None = DEFAULT_HEADERS_TOTAL_TIMEOUT,
     max_hops: int = DEFAULT_MAX_REDIRECT_HOPS,
     headers: dict[str, str] | None = None,
     allowed_schemes: frozenset[str] = DEFAULT_ALLOWED_SCHEMES,
@@ -573,6 +655,7 @@ def ssrf_safe_get_headers(
     return _safe_request(
         url,
         timeout=timeout,
+        total_timeout=total_timeout,
         max_size=None,
         max_hops=max_hops,
         headers=headers,
@@ -587,6 +670,7 @@ def ssrf_safe_get_to_file(
     target_path: os.PathLike[str] | str,
     *,
     timeout: float = 30.0,
+    total_timeout: float | None = None,
     max_size: int | None = None,
     max_hops: int = DEFAULT_MAX_REDIRECT_HOPS,
     headers: dict[str, str] | None = None,
@@ -597,6 +681,7 @@ def ssrf_safe_get_to_file(
         url,
         target_path,
         timeout=timeout,
+        total_timeout=total_timeout,
         max_size=max_size,
         max_hops=max_hops,
         headers=headers,
@@ -610,6 +695,7 @@ def _ssrf_safe_get_to_file(
     target_path: os.PathLike[str] | str,
     *,
     timeout: float = 30.0,
+    total_timeout: float | None = None,
     max_size: int | None = None,
     max_hops: int = DEFAULT_MAX_REDIRECT_HOPS,
     headers: dict[str, str] | None = None,
@@ -620,6 +706,7 @@ def _ssrf_safe_get_to_file(
     return _safe_request(
         url,
         timeout=timeout,
+        total_timeout=total_timeout,
         max_size=max_size,
         max_hops=max_hops,
         headers=headers,
