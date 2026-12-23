@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -121,3 +122,21 @@ def test_traffic():
 
 def test_version_alias_parses():
     assert parse_args(["version", "deploy", "myapp", "v1"]).func == _deploy
+
+
+@patch("fal.cli.versions.get_client")
+def test_status_lists_the_current_revision_first(mock_get_client):
+    _mock_connection(mock_get_client, _alias(revisions={"v2": 9, "v1": 1}))
+
+    args = parse_args(["versions", "status", "myapp", "--json"])
+    args.console = MagicMock()
+    args.func(args)
+
+    (output,), _ = args.console.print.call_args
+    status = json.loads(output)
+    assert status == {
+        "app_name": "myapp",
+        "current": "v1",
+        "traffic": {"v1": 10, "v2": 90},
+    }
+    assert list(status["traffic"]) == ["v1", "v2"]

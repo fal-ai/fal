@@ -129,15 +129,20 @@ def _add_stage_parser(subparsers, parents):
     parser.set_defaults(func=_stage)
 
 
+def _shares(alias: AliasInfo) -> dict[str, int]:
+    if not alias.revisions:
+        return {alias.revision: 100}
+    total_weight = sum(alias.revisions.values())
+    return {
+        revision: round(100 * weight / total_weight)
+        for revision, weight in alias.revisions.items()
+    }
+
+
 def _traffic(alias: AliasInfo | None, revision: str) -> str:
-    if alias is None:
+    if alias is None or (share := _shares(alias).get(revision)) is None:
         return ""
-    if alias.revisions:
-        if revision not in alias.revisions:
-            return ""
-        total_weight = sum(alias.revisions.values())
-        return f"{round(100 * alias.revisions[revision] / total_weight)}%"
-    return "100%" if revision == alias.revision else ""
+    return f"{share}%"
 
 
 def _versions_table(revs: list[ApplicationInfo], alias: AliasInfo | None):
@@ -182,6 +187,61 @@ def _add_list_parser(subparsers, parents):
     parser.add_argument("app_name", help="Application name.")
     add_env_argument(parser)
     parser.set_defaults(func=_list)
+
+
+def _status(args):
+    from rich.table import Table
+
+    client = get_client(args.host, args.team)
+    with client.connect() as connection:
+        alias = _current_alias(connection, args.app_name, args.env)
+    if alias is None:
+        raise ValueError(f"Application '{args.app_name}' not found")
+
+    current = alias.revision
+    shares = sorted(
+        _shares(alias).items(), key=lambda item: (item[0] != current, -item[1])
+    )
+    if args.output == "json":
+        args.console.print(
+            json.dumps(
+                {
+                    "app_name": args.app_name,
+                    "current": current,
+                    "traffic": dict(shares),
+                }
+            )
+        )
+    elif args.output == "pretty":
+        table = Table()
+        table.add_column("Revision", no_wrap=True)
+        table.add_column("Traffic")
+        table.add_column("Current")
+        for revision, share in shares:
+            table.add_row(
+                revision,
+                f"{share}%",
+                "yes (rollback target)" if revision == current else "",
+            )
+        args.console.print(table)
+    else:
+        raise AssertionError(f"Invalid output format: {args.output}")
+
+
+def _add_status_parser(subparsers, parents):
+    status_help = (
+        "Show the revisions an application serves now, the traffic each one "
+        "gets, and the current revision that rollback returns to."
+    )
+    parser = subparsers.add_parser(
+        "status",
+        description=status_help,
+        help=status_help,
+        parents=[*parents, get_output_parser()],
+    )
+    parser.add_argument("app_name", help="Application name.")
+    add_env_argument(parser)
+    parser.set_defaults(func=_status)
 
 
 def _revision_weight(value: str) -> tuple[str, int | None]:
@@ -324,5 +384,6 @@ def add_parser(main_subparsers, parents):
 
     _add_stage_parser(subparsers, parents)
     _add_list_parser(subparsers, parents)
+    _add_status_parser(subparsers, parents)
     _add_deploy_parser(subparsers, parents)
     _add_rollback_parser(subparsers, parents)
