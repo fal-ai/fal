@@ -4,8 +4,8 @@ This client connects directly to validated target IPs and does not honor
 HTTP_PROXY or HTTPS_PROXY environment variables.
 
 ``timeout`` limits each socket operation. ``total_timeout`` limits the whole call,
-including every resolved IP, redirect and the body. A DNS lookup counts toward it
-but cannot be interrupted.
+including every resolved IP, redirect and the body. A DNS lookup cannot be
+interrupted, and a TLS handshake can add up to one ``timeout``.
 """
 
 from __future__ import annotations
@@ -53,10 +53,6 @@ class SSRFHTTPStatusError(SSRFError):
 
 
 class SSRFConnectionError(SSRFError):
-    pass
-
-
-class SSRFTimeoutError(SSRFError):
     pass
 
 
@@ -256,7 +252,7 @@ def _operation_timeout(timeout: float, deadline: float | None) -> float:
 
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise SSRFTimeoutError("Request exceeded its total timeout")
+        raise SSRFConnectionError("Request exceeded its total timeout")
     return min(timeout, remaining)
 
 
@@ -300,7 +296,6 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         *,
         server_hostname: str,
         timeout: float,
-        deadline: float | None = None,
     ):
         ssl_context = ssl.create_default_context()
         super().__init__(
@@ -311,17 +306,14 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         )
         self._server_hostname = server_hostname
         self._ssl_context = ssl_context
-        self._timeout = timeout
-        self._deadline = deadline
 
     def connect(self) -> None:
         source_address = getattr(self, "source_address", None)
-        self.sock = socket.create_connection(
+        sock = socket.create_connection(
             (self.host, self.port), self.timeout, source_address
         )
-        self.sock.settimeout(_operation_timeout(self._timeout, self._deadline))
         self.sock = self._ssl_context.wrap_socket(
-            self.sock, server_hostname=self._server_hostname
+            sock, server_hostname=self._server_hostname
         )
 
 
@@ -330,7 +322,6 @@ def _open_connection(
     target_ip: str | None,
     *,
     timeout: float,
-    deadline: float | None = None,
 ) -> http.client.HTTPConnection:
     if not parsed.hostname:
         raise SSRFError("URL has no hostname")
@@ -346,7 +337,6 @@ def _open_connection(
             port,
             server_hostname=parsed.hostname,
             timeout=timeout,
-            deadline=deadline,
         )
 
     return http.client.HTTPConnection(connect_host, port, timeout=timeout)
@@ -461,10 +451,7 @@ def _request_one_hop(
     on_response_headers: Callable[[dict[str, str]], None] | None = None,
 ) -> SafeResponse:
     connection = _open_connection(
-        parsed,
-        target_ip,
-        timeout=_operation_timeout(timeout, deadline),
-        deadline=deadline,
+        parsed, target_ip, timeout=_operation_timeout(timeout, deadline)
     )
     try:
         if deadline is not None:
@@ -534,7 +521,6 @@ def _request_resolved_url(
     if not hostname:
         raise SSRFError("URL has no hostname")
 
-    _operation_timeout(timeout, deadline)  # no DNS lookup once expired
     last_error: Exception | None = None
     for ip in resolve_and_validate_host(hostname, parsed.port):
         try:
@@ -552,13 +538,6 @@ def _request_resolved_url(
             )
         except (OSError, SSRFConnectionError, http.client.IncompleteRead) as exc:
             last_error = exc
-            # A socket can time out slightly early because of clock resolution.
-            if (
-                deadline is not None
-                and isinstance(exc, TimeoutError)
-                and deadline - time.monotonic() < 0.05
-            ):
-                raise SSRFTimeoutError("Request exceeded its total timeout") from exc
 
     raise SSRFConnectionError("All validated addresses failed") from last_error
 

@@ -20,7 +20,6 @@ from fal.toolkit.utils.ssrf import (
     SSRFConnectionError,
     SSRFError,
     SSRFHTTPStatusError,
-    SSRFTimeoutError,
     _ssrf_safe_get_to_file,
 )
 
@@ -222,7 +221,7 @@ def download_file(
         raise DownloadError(
             f"Failed to get remote file properties for {_redact_url(url)}"
         ) from e
-    except (SSRFConnectionError, SSRFTimeoutError) as e:
+    except SSRFConnectionError as e:
         temp_path.unlink(missing_ok=True)
         # Connection failures can chain exceptions containing the signed URL.
         raise DownloadError(str(e)) from None
