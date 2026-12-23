@@ -129,6 +129,29 @@ def key_credentials(profile: str | None = None) -> tuple[str, str] | None:
     return None
 
 
+def key_credentials_source(profile: str | None = None) -> str | None:
+    """Describe where key credentials come from, mirroring key_credentials."""
+    if os.environ.get("FAL_FORCE_AUTH_BY_USER") == "1":
+        return None
+    # Like key_credentials, the first key found wins; a malformed one disables keys.
+    env_key = os.environ.get("FAL_KEY")
+    if env_key:
+        return "FAL_KEY environment variable" if ":" in env_key else None
+    config = Config(profile=profile)
+    config_key = config.get("key")
+    if config_key:
+        # Config.get only returns values from the selected profile.
+        if ":" not in config_key:
+            return None
+        return f"key from fal profile {config.profile!r}"
+    colab_key = get_colab_token()
+    if colab_key:
+        return "FAL_KEY in google colab" if ":" in colab_key else None
+    if "FAL_KEY_ID" in os.environ and "FAL_KEY_SECRET" in os.environ:
+        return "FAL_KEY_ID/FAL_KEY_SECRET environment variables"
+    return None
+
+
 def _fetch_access_token() -> str:
     """
     Load the refresh token, request a new access_token (refreshing the refresh token)
