@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
 
 import pytest
-from rich.console import Console
 
 from fal.cli.main import parse_args
 from fal.cli.parser import FalParserExit
@@ -547,21 +546,48 @@ def test_existing_classic_up_does_not_suggest_an_invalid_update(
     box.up.assert_not_called()
 
 
-def test_update_json_prints_one_result_object_on_a_real_run(monkeypatch, events):
+@pytest.mark.parametrize("as_json", [False, True])
+def test_update_keeps_build_logs_out_of_json(monkeypatch, events, capsys, as_json):
+    def deploy(**kwargs):
+        print("Building environment...")
+        return "updated sandbox-demo"
+
     box = _fake_box(deployed=True)
-    box.deploy.return_value = "updated sandbox-demo"
+    box.deploy.side_effect = deploy
     box.state.return_value = SimpleNamespace(machine_type="XS")
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
-    args = parse_args(["sandbox", "update", "--yes", "--json"])
-    out = io.StringIO()
-    args.console = Console(file=out, width=200, force_terminal=False)
+    flags = ["--json"] if as_json else []
+    args = parse_args(["sandbox", "update", "--classic", "--yes", *flags])
 
-    box_commands.cmd_update(args)
+    args.func(args)
 
-    assert json.loads(out.getvalue()) == {
+    out, err = capsys.readouterr()
+    if not as_json:
+        assert out.splitlines() == ["Building environment...", "updated sandbox-demo"]
+        return
+    assert json.loads(out) == {
         "app": "sandbox-demo",
         "name": "demo",
         "machine_type": "XS",
         "mode": "classic",
         "message": "updated sandbox-demo",
     }
+    assert "Building environment..." in err
+
+
+def test_update_json_keeps_project_output_out_of_errors(monkeypatch, events, capsys):
+    def deploy(*args):
+        print("Loading app...")
+        raise DevError("could not load app")
+
+    box = _fake_box(deployed=True)
+    monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
+    monkeypatch.setattr(box_commands.project_box, "selection", lambda args: object())
+    monkeypatch.setattr(box_commands.project_box, "deploy_project", deploy)
+    args = parse_args(["sandbox", "update", "--yes", "--json"])
+
+    assert args.func(args) != 0
+
+    out, err = capsys.readouterr()
+    assert json.loads(out)["error"]["message"] == "could not load app"
+    assert "Loading app..." in err

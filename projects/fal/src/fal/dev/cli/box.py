@@ -91,8 +91,15 @@ def cmd_update(args):
     if box.app_info() is None:
         note_new_box(args, box)
     _confirm_deploy(box, args)
+    # Both the build logger and imported apps can print directly to stdout.
+    deploy_output = (
+        contextlib.redirect_stdout(sys.stderr)
+        if _json(args)
+        else contextlib.nullcontext()
+    )
     if project:
-        project_box.deploy_project(box, project, args)
+        with deploy_output:
+            project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
         message = f"Updated {box.app} privately. Stop manually with fal sandbox down."
         if _json(args):
@@ -117,19 +124,20 @@ def cmd_update(args):
         raise DevError(
             "Project sandbox. Pass its app (fal sandbox update APP) or another --name."
         )
-    message = box.deploy(
-        machine_type=args.machine_type,
-        num_gpus=args.num_gpus,
-        idle_minutes=args.idle_minutes,
-        no_save=args.no_save,
-        dockerfile=args.agent_dockerfile,
-        team_data=args.team_data,
-        take_over=args.take_over,
-        secrets=args.secret,
-        set_env=dict(args.set_env),
-        unset_secrets=args.unset_secret,
-        unset_env=args.unset_env,
-    )
+    with deploy_output:
+        message = box.deploy(
+            machine_type=args.machine_type,
+            num_gpus=args.num_gpus,
+            idle_minutes=args.idle_minutes,
+            no_save=args.no_save,
+            dockerfile=args.agent_dockerfile,
+            team_data=args.team_data,
+            take_over=args.take_over,
+            secrets=args.secret,
+            set_env=dict(args.set_env),
+            unset_secrets=args.unset_secret,
+            unset_env=args.unset_env,
+        )
     remember_name(args, box.name)
     if _json(args):
         emit_json(
