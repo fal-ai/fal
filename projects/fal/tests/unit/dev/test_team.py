@@ -2,6 +2,8 @@ import argparse
 import io
 import json
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
@@ -575,19 +577,39 @@ def test_update_keeps_build_logs_out_of_json(monkeypatch, events, capsys, as_jso
     assert "Building environment..." in err
 
 
-def test_update_json_keeps_project_output_out_of_errors(monkeypatch, events, capsys):
+@pytest.mark.parametrize(
+    "command, fail", [("up", False), ("update", False), ("update", True)]
+)
+def test_project_json_keeps_deploy_logs_on_stderr(
+    monkeypatch, events, capfd, command, fail
+):
     def deploy(*args):
         print("Loading app...")
-        raise DevError("could not load app")
+        subprocess.run(
+            [sys.executable, "-c", "print('Building package...')"], check=True
+        )
+        if fail:
+            raise DevError("could not build app")
+        return {"source": "demo", "persistent": False}
 
-    box = _fake_box(deployed=True)
+    box = _fake_box(deployed=False)
+    box.start.return_value = SimpleNamespace(machine_type="M", runner_id="cpu")
     monkeypatch.setattr(box_commands, "get_box", lambda args, **kw: box)
     monkeypatch.setattr(box_commands.project_box, "selection", lambda args: object())
     monkeypatch.setattr(box_commands.project_box, "deploy_project", deploy)
-    args = parse_args(["sandbox", "update", "--yes", "--json"])
+    args = parse_args(
+        ["sandbox", command, "--name", "demo", "--machine-type", "M", "--json"]
+    )
 
-    assert args.func(args) != 0
+    code = args.func(args)
 
-    out, err = capsys.readouterr()
-    assert json.loads(out)["error"]["message"] == "could not load app"
+    out, err = capfd.readouterr()
+    result = json.loads(out)
     assert "Loading app..." in err
+    assert "Building package..." in err
+    if fail:
+        assert code == 1
+        assert result["error"]["message"] == "could not build app"
+    else:
+        assert result["mode"] == "workspace"
+        assert result["machine_type"] == "M"

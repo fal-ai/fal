@@ -83,6 +83,22 @@ def _preview(args, project):
         args.console.print("Local preview only. No app imported or runner started.")
 
 
+@contextlib.contextmanager
+def _deploy_output(args):
+    if not _json(args):
+        yield
+        return
+    # Local package builds inherit fd 1, bypassing Python's redirected stdout.
+    sys.stdout.flush()
+    with contextlib.ExitStack() as stack:
+        saved = os.dup(1)
+        stack.callback(os.close, saved)
+        stack.callback(os.dup2, saved, 1, inheritable=os.get_inheritable(1))
+        os.dup2(2, 1)
+        stack.enter_context(contextlib.redirect_stdout(sys.stderr))
+        yield
+
+
 def cmd_update(args):
     project = project_box.selection(args)
     if getattr(args, "dry_run", False):
@@ -91,14 +107,8 @@ def cmd_update(args):
     if box.app_info() is None:
         note_new_box(args, box)
     _confirm_deploy(box, args)
-    # Both the build logger and imported apps can print directly to stdout.
-    deploy_output = (
-        contextlib.redirect_stdout(sys.stderr)
-        if _json(args)
-        else contextlib.nullcontext()
-    )
     if project:
-        with deploy_output:
+        with _deploy_output(args):
             project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
         message = f"Updated {box.app} privately. Stop manually with fal sandbox down."
@@ -124,7 +134,7 @@ def cmd_update(args):
         raise DevError(
             "Project sandbox. Pass its app (fal sandbox update APP) or another --name."
         )
-    with deploy_output:
+    with _deploy_output(args):
         message = box.deploy(
             machine_type=args.machine_type,
             num_gpus=args.num_gpus,
@@ -278,7 +288,8 @@ def _start_project(args, box, project, saved, started):
         if live and live[0].machine_type != args.machine_type:
             raise DevError("Run fal sandbox down before switching machine types.")
     if not saved:
-        saved = project_box.deploy_project(box, project, args)
+        with _deploy_output(args):
+            saved = project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
     err = err_console(args)
     before = time.monotonic()
