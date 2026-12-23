@@ -553,7 +553,11 @@ def _request_resolved_url(
         except (OSError, SSRFConnectionError, http.client.IncompleteRead) as exc:
             last_error = exc
             # A socket can time out slightly early because of clock resolution.
-            if deadline is not None and deadline - time.monotonic() < 0.05:
+            if (
+                deadline is not None
+                and isinstance(exc, TimeoutError)
+                and deadline - time.monotonic() < 0.05
+            ):
                 raise SSRFTimeoutError("Request exceeded its total timeout") from exc
 
     raise SSRFConnectionError("All validated addresses failed") from last_error
