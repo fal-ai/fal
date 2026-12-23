@@ -133,15 +133,21 @@ def key_credentials_source(profile: str | None = None) -> str | None:
     """Describe where key credentials come from, mirroring key_credentials."""
     if os.environ.get("FAL_FORCE_AUTH_BY_USER") == "1":
         return None
-    if os.environ.get("FAL_KEY"):
-        return "FAL_KEY environment variable"
+    # Like key_credentials, the first key found wins; a malformed one disables keys.
+    env_key = os.environ.get("FAL_KEY")
+    if env_key:
+        return "FAL_KEY environment variable" if ":" in env_key else None
     config = Config(profile=profile)
-    if config.get("key"):
+    config_key = config.get("key")
+    if config_key:
+        if ":" not in config_key:
+            return None
         if config.profile:
             return f"key in fal profile {config.profile!r}"
         return f"key in fal config {config.config_path}"
-    if get_colab_token():
-        return "FAL_KEY in google colab"
+    colab_key = get_colab_token()
+    if colab_key:
+        return "FAL_KEY in google colab" if ":" in colab_key else None
     if "FAL_KEY_ID" in os.environ and "FAL_KEY_SECRET" in os.environ:
         return "FAL_KEY_ID/FAL_KEY_SECRET environment variables"
     return None

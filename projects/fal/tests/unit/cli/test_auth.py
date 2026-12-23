@@ -124,6 +124,11 @@ def test_key_credentials_source(monkeypatch):
     monkeypatch.setenv("FAL_FORCE_AUTH_BY_USER", "1")
     assert key_credentials_source() is None
 
+    # key_credentials rejects malformed keys, so they are not an active source.
+    monkeypatch.delenv("FAL_FORCE_AUTH_BY_USER")
+    monkeypatch.setenv("FAL_KEY", "malformed")
+    assert key_credentials_source() is None
+
 
 def test_set_account_warns_when_key_takes_precedence():
     args = MagicMock()

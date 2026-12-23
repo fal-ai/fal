@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from rich.markup import escape
+
 from fal.auth import current_user_info, key_credentials_source
 from fal.auth.local import load_preference, save_preference
 from fal.cli import profile
@@ -142,10 +144,10 @@ def _warn_if_key_overrides_account(args) -> None:
     if not source:
         return
     args.console.print(
-        f"\n[yellow]Warning: a key from the {source} is active and takes precedence "
-        "over the logged-in user and the selected account. To use the selected "
-        "account, unset FAL_KEY, run [bold]fal profile unset[/], or set "
-        "FAL_FORCE_AUTH_BY_USER=1.[/]"
+        f"\n[yellow]Warning: a key from the {escape(source)} is active and takes "
+        "precedence over the logged-in user and the selected account. To use the "
+        "selected account, unset FAL_KEY / FAL_PROFILE, run "
+        "[bold]fal profile unset[/], or set FAL_FORCE_AUTH_BY_USER=1.[/]"
     )
 
 
@@ -312,7 +314,9 @@ def _whoami(args):
     args.console.print(f"Hello, {full_name}: {nickname!r} - {user_id!r}")
     source = key_credentials_source()
     args.console.print(
-        f"Authenticated via {source}." if source else "Authenticated via user login."
+        f"Authenticated via {escape(source)}."
+        if source
+        else "Authenticated via user login."
     )
 
 
