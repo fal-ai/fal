@@ -10,6 +10,7 @@ from fal.sdk import AuthModeLiteral, DeploymentStrategyLiteral
 from .api import _uses_isolate
 
 if TYPE_CHECKING:
+    import httpx
     from openapi_fal_rest.client import Client
 
     from fal.cli._utils import AppData
@@ -131,17 +132,29 @@ def _remove_http_and_port_from_url(url):
     return url
 
 
+def request_current_user(client: Client) -> httpx.Response:
+    """GET /users/current, unparsed.
+
+    The generated CurrentUser parses lock_reason into a closed enum, which
+    raises on every reason added to the API since the client was generated.
+    Callers read the JSON fields they need instead.
+    """
+    import httpx
+    import openapi_fal_rest.api.users.get_current_user as get_current_user
+
+    return httpx.request(
+        verify=client.verify_ssl,
+        **get_current_user._get_kwargs(client=client),
+    )
+
+
 def _get_user(client: Client) -> User:
     from http import HTTPStatus
-
-    import openapi_fal_rest.api.users.get_current_user as get_current_user
 
     from fal.api import FalServerlessError
 
     try:
-        user_details_response = get_current_user.sync_detailed(
-            client=client,
-        )
+        user_details_response = request_current_user(client)
     except Exception as e:
         raise FalServerlessError(f"Error fetching user details: {str(e)}")
 
@@ -155,12 +168,13 @@ def _get_user(client: Client) -> User:
         else:
             raise FalServerlessError(content["detail"])
     try:
-        full_user_id = user_details_response.parsed.user_id
+        user_details = user_details_response.json()
+        full_user_id = user_details["user_id"]
         _provider, _, user_id = full_user_id.partition("|")
         if not user_id:
             user_id = full_user_id
 
-        return User(user_id=user_id, username=user_details_response.parsed.nickname)
+        return User(user_id=user_id, username=user_details["nickname"])
     except Exception as e:
         raise FalServerlessError(f"Could not parse the user data: {e}")
 
