@@ -492,10 +492,12 @@ class TestRunnerIceConfig:
         real_import = builtins.__import__
         available_roots = {name.split(".")[0] for name in sys.modules}
 
-        def runner_import(name, *args, **kwargs):
-            if name.split(".")[0] not in available_roots:
+        def runner_import(name, globals=None, locals=None, fromlist=(), level=0):
+            # Relative imports resolve inside an already-loaded package. pytest
+            # plugins import lazily while the test runs, so they must pass.
+            if level == 0 and name.split(".")[0] not in available_roots:
                 raise ModuleNotFoundError(f"Unexpected runtime dependency: {name}")
-            return real_import(name, *args, **kwargs)
+            return real_import(name, globals, locals, fromlist, level)
 
         monkeypatch.setattr(builtins, "__import__", runner_import)
         rc = i.RunnerIceConfig.from_env(
@@ -618,10 +620,12 @@ class TestRunnerIceConfig:
         real_import = builtins.__import__
         available_roots = {name.split(".")[0] for name in sys.modules}
 
-        def runner_import(name, *args, **kwargs):
-            if name.split(".")[0] not in available_roots:
+        def runner_import(name, globals=None, locals=None, fromlist=(), level=0):
+            # Relative imports resolve inside an already-loaded package. pytest
+            # plugins import lazily while the test runs, so they must pass.
+            if level == 0 and name.split(".")[0] not in available_roots:
                 raise ModuleNotFoundError(f"Unexpected runtime dependency: {name}")
-            return real_import(name, *args, **kwargs)
+            return real_import(name, globals, locals, fromlist, level)
 
         monkeypatch.setattr(builtins, "__import__", runner_import)
         rc = i.RunnerIceConfig.from_bridge()

@@ -1,0 +1,255 @@
+"""Names and settings shared by `fal sandbox` on your laptop and on the box.
+
+Standard library only: the dashboard's probe imports this file on the box.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import shlex
+from pathlib import PurePosixPath
+
+# Box apps are named `sandbox-<name>` and keep their workspace in
+# /data/devboxes/<name>. /data is the box's own volume (also `sandbox-<name>`);
+# with --team-data it is the team-shared /data instead.
+APP_PREFIX = "sandbox-"
+# The persistent /work volume of a project sandbox. Not "sandbox-work-": that is
+# also the app of a sandbox named "work-<name>".
+WORK_VOLUME_PREFIX = "sandboxwork-"
+# Same as `fal deploy` (fal.api.api.FAL_SERVERLESS_DEFAULT_MACHINE_TYPE); mirrored so
+# the box image does not import it, and a unit test keeps them equal.
+DEFAULT_MACHINE_TYPE = "XS"
+DEFAULT_NUM_GPUS = 1
+
+
+def is_gpu(machine_type: str) -> bool:
+    """GPU machine types are named GPU-*; the rest (XS, S, M, L) are CPU only."""
+    return machine_type.upper().startswith("GPU")
+
+
+def machine_type_name(value: str) -> str:
+    """The platform's spelling of a machine type: it only knows upper case."""
+    return value.strip().upper()
+
+
+DEFAULT_IDLE_MINUTES = 60
+# A GPU above this utilization counts as activity (an unattended job).
+GPU_BUSY_PCT = 10
+
+# Team secret holding an ADMIN key, used only by the idle watchdog and /wake:
+# the key the runtime gives an app is not allowed to scale apps.
+ADMIN_KEY_SECRET = "FAL_SANDBOX_ADMIN_KEY"
+
+# Settings read from the environment. The default sandbox name when --name is not
+# given (else your OS username).
+ENV_DEFAULT_NAME = "FAL_SANDBOX_NAME"
+
+# Guardrails for teams sharing one account. The owner is stamped on each deploy
+# as a revision annotation, which the next deployer reads back from the app's
+# metadata. FAL_SANDBOX_OWNER overrides who you are (for CI, or to test the guard).
+OWNER_ANNOTATION = "devbox_owner"
+ENV_OWNER = "FAL_SANDBOX_OWNER"
+
+
+# The names (never values) of the secrets a box lists, so the dashboard can tell
+# whether it has the Claude token without asking the box, which may be stopped.
+SECRETS_ANNOTATION = "devbox_secrets"
+
+
+# Asks the server to treat the box as a sandbox: it assigns the reserved
+# SANDBOX_TAG (the dashboard's Sandboxes list) to such private apps.
+REQUESTED_APP_TYPE = "sandbox"
+SANDBOX_TAG = "_fal-type:sandbox"
+
+
+# Stamped on project sandboxes so any machine can tell them from classic ones
+# without this folder's local state.
+KIND_ANNOTATION = "devbox_kind"
+KIND_PROJECT = "project"
+
+
+def box_annotations(
+    owner: str, secrets: list[str] | None = None, kind: str | None = None
+) -> dict[str, str]:
+    # Annotations are client-writable. Only the controller can grant a
+    # protected type and the associated scheduling policy.
+    annotations = {OWNER_ANNOTATION: owner, "requested_app_type": REQUESTED_APP_TYPE}
+    if kind:
+        annotations[KIND_ANNOTATION] = kind
+    if secrets:
+        annotations[SECRETS_ANNOTATION] = ",".join(secrets)
+    return annotations
+
+
+# Client-side limits on deploy: a comma list of machine types, and a GPU count.
+ENV_ALLOWED_MACHINES = "FAL_SANDBOX_ALLOWED_MACHINES"
+ENV_MAX_GPUS = "FAL_SANDBOX_MAX_GPUS"
+ENV_CONNECT_TIMEOUT = "FAL_SANDBOX_CONNECT_TIMEOUT"
+
+# Written by the box at start; `fal sandbox ssh-proxy` runs `sshd -i` with it.
+SSHD_CONFIG = "/tmp/devbox-ssh/sshd_config"
+
+# `fal sandbox update` passes its settings to box_app.py through these environment
+# variables, because fal evaluates the app's module and class attributes on the
+# machine that runs the deploy.
+ENV_NAME = "DEVBOX_NAME"
+# The box's app name: `sandbox-<name>`.
+ENV_APP = "DEVBOX_APP"
+ENV_MACHINE_TYPE = "DEVBOX_MACHINE_TYPE"
+ENV_NUM_GPUS = "DEVBOX_NUM_GPUS"
+ENV_IDLE_MINUTES = "DEVBOX_IDLE_MINUTES"
+ENV_CLAUDE = "DEVBOX_CLAUDE"
+ENV_TEAM_BOX = "DEVBOX_TEAM"
+# The account the box is deployed under; the watchdog key must belong to it.
+ENV_ACCOUNT = "DEVBOX_ACCOUNT"
+ENV_DOCKERFILE = "DEVBOX_DOCKERFILE"
+ENV_PYTHON_VERSION = "DEVBOX_PYTHON_VERSION"
+ENV_FAL_SPEC = "DEVBOX_FAL_SPEC"
+# The box's volume name; empty for the team-shared /data.
+ENV_VOLUME = "DEVBOX_VOLUME"
+# The fal secrets the box receives (comma-separated names, never values) and the
+# plain environment variables it sets (a JSON object).
+ENV_SECRETS = "DEVBOX_SECRETS"
+ENV_USER_ENV = "DEVBOX_USER_ENV"
+# Shells, exec and SSH read sandbox paths and user settings from this root-only file.
+USER_ENV_FILE = "/tmp/devbox-user-env"
+# Only the user-supplied names, as JSON, for `fal sandbox status`.
+USER_ENV_NAMES_FILE = "/tmp/devbox-user-env.json"
+ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+# Claude Code's config, login and transcripts, under the workspace's persisted home.
+CLAUDE_CONFIG_SUBDIR = ".home/.claude"
+# tmux session running `claude remote-control` when the Claude app connection is on.
+CLAUDE_TMUX_SESSION = "claude"
+# Where its sessions start; the Claude app names the box after this folder.
+CLAUDE_WORKDIR = "/work/fal-sandbox"
+
+WORKSPACE_ROOT = "/data/devboxes"
+VOLUME_MOUNT = "/data"
+# The controller's limit on volume names.
+VOLUME_NAME_MAX = 32
+HOLD_FILE = "/tmp/devbox-hold-until"
+# Touched after each restore and save; a file under /work newer than it (by mtime
+# or ctime) is a change.
+SAVE_STAMP = "/tmp/devbox-save-stamp"
+# Shown by every new shell when idle shutdown cannot work.
+WARNING_FILE = "/tmp/devbox-idle-shutdown-warning"
+# The idle watchdog's state each tick, for `fal sandbox status`.
+IDLE_STATE_FILE = "/tmp/fal-dev-idle.json"
+WATCHDOG_INTERVAL_SECONDS = 60
+MAX_HOLD_HOURS = 168
+# Exit status of the hold script when a longer hold is already in place.
+HOLD_KEPT_EXIT = 3
+
+# Fast working directory on the container's local disk. /data is slow for
+# thousands of small files (git repos), so /work is saved to the workspace as a
+# single snapshot file and restored on start.
+LOCAL_WORK = "/work"
+SNAPSHOT_FILE = "work.tar.zst"
+SAVE_INTERVAL_MINUTES = 15
+# Written by the box at start. `fal sandbox down` and `fal sandbox update` run it
+# first.
+SAVE_COMMAND_NAME = "sandbox-save"
+SAVE_COMMAND = f"/usr/local/bin/{SAVE_COMMAND_NAME}"
+# Present until this runner owns the lease and has restored /work; `sandbox-save`
+# exits SAVE_PENDING_EXIT meanwhile, so `fal sandbox down` saves on the runner that
+# still has /work.
+WORK_PENDING_FILE = "/tmp/devbox-work-pending"
+SAVE_PENDING_EXIT = 75
+# Present when the snapshot could not be restored; saves go to a copy beside it
+# so they cannot overwrite it, until `sandbox-save --overwrite`.
+SAVES_BLOCKED_FILE = "/tmp/devbox-saves-blocked"
+# Names the one runner that may write the snapshot. A runner that starts while
+# the previous one is still running (a quick restart, a replace-before-stop
+# move) waits, without a deadline, for it to release the lease or stop
+# heartbeating.
+LEASE_FILE = "work.lease"
+LEASE_HEARTBEAT_SECONDS = 15
+LEASE_STALE_SECONDS = 60
+# A missing or unreadable lease is re-read this many times before it counts as free.
+LEASE_READ_ATTEMPTS = 3
+# After claiming, re-read once this much later to make sure no other runner did too.
+LEASE_CONFIRM_SECONDS = 3
+# A snapshot that fails to read is retried before saves are turned off.
+RESTORE_ATTEMPTS = 3
+RESTORE_RETRY_SECONDS = 10
+# How long `fal sandbox update` waits for a stopping runner; longer than the app's
+# termination grace period, so it can finish its save.
+LEASE_WAIT_SECONDS = 360
+
+# The box's /agent routes need a per-runner token, read over runner exec (an
+# admin-only path), so a plain API key that can call the app cannot run code on
+# the box. The values are what boxes already deployed use; keep them.
+BOX_TOKEN_FILE = "/tmp/devbox-hot-token"
+BOX_TOKEN_HEADER = "X-Devbox-Hot-Token"
+
+# What `fal sandbox status` runs on the box: probe.py, with the files it imports.
+PROBE_DIR = "/usr/local/lib/devbox-probe"
+PROBE_END = "__fal_dev_dash_end__"
+# What the dashboard's probe command prints when probe.py is not installed.
+PROBE_MISSING = "__fal_dev_probe_missing__"
+
+NAME_MAX = 40
+NAME_PATTERN = re.compile(rf"^[a-z0-9][a-z0-9-]{{0,{NAME_MAX - 1}}}$")
+
+
+# Lines the box writes for shells and the dashboard start with this.
+LOG_PREFIX = "sandbox: "
+
+
+def app_name(name: str, prefix: str = APP_PREFIX) -> str:
+    return f"{prefix}{name}"
+
+
+def box_name_of(app: str) -> str | None:
+    """The box name of app `app`; None for an app that is not a box."""
+    if app.startswith(APP_PREFIX) and len(app) > len(APP_PREFIX):
+        return app[len(APP_PREFIX) :]
+    return None
+
+
+def volume_name(name: str, prefix: str = APP_PREFIX) -> str:
+    """The box's volume: `<prefix><name>`, shortened with a hash past the limit."""
+    full = app_name(name, prefix)
+    if len(full) <= VOLUME_NAME_MAX:
+        return full
+    digest = hashlib.sha1(name.encode()).hexdigest()[:6]
+    keep = VOLUME_NAME_MAX - len(prefix) - len(digest) - 1
+    return f"{prefix}{name[:keep].rstrip('-')}-{digest}"
+
+
+def work_volume_name(name: str) -> str:
+    """The /work volume of a persistent project box."""
+    return volume_name(name, WORK_VOLUME_PREFIX)
+
+
+def classic_paths(name: str) -> dict[str, str]:
+    """Paths owned by a classic sandbox, even when deployed from Windows."""
+    workspace = PurePosixPath(WORKSPACE_ROOT) / name
+    return {
+        "DEVBOX_WORKSPACE": str(workspace),
+        "DEVBOX_WORK": LOCAL_WORK,
+        "CLAUDE_CONFIG_DIR": str(workspace / CLAUDE_CONFIG_SUBDIR),
+    }
+
+
+def check_env_name(name: str, what: str) -> str:
+    """`name` if the box can export it; else a ValueError saying why."""
+    if not ENV_VAR_PATTERN.fullmatch(name):
+        # Malformed names can contain a pasted NAME=value pair.
+        raise ValueError(f"{what} is not a valid environment variable name")
+    if name == ADMIN_KEY_SECRET:
+        raise ValueError(
+            f"{name} is the idle watchdog's key and never reaches your code"
+        )
+    return name
+
+
+def user_env_script(env: dict[str, str]) -> str:
+    """Shell lines that export `env`, for sh and bash; never the ADMIN key."""
+    return "".join(
+        f"export {name}={shlex.quote(value)}\n"
+        for name, value in env.items()
+        if name != ADMIN_KEY_SECRET and ENV_VAR_PATTERN.fullmatch(name)
+    )
