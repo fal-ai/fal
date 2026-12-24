@@ -589,8 +589,8 @@ class Box:
         code, runner = derive_state(app, self.runners(), live_code(app))
         return BoxState(code, app, runner)
 
-    def require_runner(self) -> str:
-        """The live runner's id."""
+    def require_runner(self, armed: bool = True) -> str:
+        """The live runner's id. `armed=False` also takes one that is stopping."""
         runners = self.runners()
         live = newest_live(runners)
         if not live:
@@ -607,7 +607,7 @@ class Box:
                 fixes=[(f"fal sandbox up --name {self.name}", "start it")],
                 code=EXIT_NO_BOX,
             )
-        if not self.armed():
+        if armed and not self.armed():
             raise DevError(
                 f"sandbox {self.name} is shutting down",
                 title="the sandbox is shutting down",

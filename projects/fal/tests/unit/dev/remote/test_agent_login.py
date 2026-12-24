@@ -207,6 +207,69 @@ def test_connected_once_remote_control_is_up(box, tmp_path):
     assert login.state()["link"] == "https://claude.ai/code/session_123"
 
 
+def _answered_consent_pane(tail):
+    return "Enable Remote Control? (y/n) y\n" + tail
+
+
+def test_an_answered_first_run_question_does_not_hide_a_connected_server(box, tmp_path):
+    box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
+    login = make(box, tmp_path)
+    link = "https://claude.ai/code?environment=env_01ABC"
+    box.panes["claude"] = _answered_consent_pane(
+        f"\n·✔︎· Ready · fal-sandbox\nCode anywhere at {link}\n"
+    )
+    login.server_started = box.now
+
+    info = login.state()
+
+    assert info["state"] == "connected"
+    assert info["link"] == link
+
+
+def test_ready_without_a_link_is_connected_at_once(box, tmp_path):
+    box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
+    login = make(box, tmp_path)
+    box.panes["claude"] = _answered_consent_pane("·✔︎· Ready · fal-sandbox\n")
+    login.server_started = box.now
+
+    info = login.state()
+
+    assert info["state"] == "connected"
+    assert info["link"] == agent_login.DEFAULT_LINK
+
+
+def test_an_answered_question_followed_by_other_output_is_not_asked_again(
+    box, tmp_path
+):
+    login = make(box, tmp_path)
+    box.panes["claude"] = _answered_consent_pane("Starting Remote Control...\n")
+
+    login.answer_prompts()
+
+    assert not any(c[:2] == ["tmux", "send-keys"] for c in box.calls)
+
+
+def test_a_footer_under_the_first_run_question_is_still_enabling(box, tmp_path):
+    box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
+    login = make(box, tmp_path)
+    box.panes["claude"] = "Enable Remote Control? (y/n) \nEnter to confirm\n"
+    login.server_started = box.now
+
+    assert login.state()["message"] == "enabling Remote Control"
+
+
+def test_a_waiting_first_run_question_is_still_enabling(box, tmp_path):
+    box.auth = {"loggedIn": True, "authMethod": "claude.ai"}
+    login = make(box, tmp_path)
+    box.panes["claude"] = "Some intro\nEnable Remote Control? (y/n) \n"
+    login.server_started = box.now
+
+    info = login.state()
+
+    assert info["state"] == "signed_in"
+    assert info["message"] == "enabling Remote Control"
+
+
 def test_remote_controls_first_run_question_is_answered(box, tmp_path):
     login = make(box, tmp_path)
     box.panes["claude"] = "Some intro\nEnable Remote Control? (y/n) \n"

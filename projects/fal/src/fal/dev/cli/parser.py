@@ -593,6 +593,14 @@ def _add_box_commands(subparsers, parents) -> None:
     )
     p.add_argument("--no-save", action="store_true", help=no_save_help)
     p.add_argument(
+        "--claude",
+        action="store_true",
+        help=(
+            "Run `claude remote-control` on the sandbox, to use it from the Claude app "
+            "(not remembered)."
+        ),
+    )
+    p.add_argument(
         "--agent-dockerfile",
         metavar="PATH",
         help=(
@@ -775,6 +783,38 @@ def _add_box_commands(subparsers, parents) -> None:
         ),
     )
 
+    p = add(
+        subparsers,
+        "agent",
+        [*parents, box],
+        "login",
+        "Sign the sandbox's coding agent in, so the sandbox shows in the Claude app.",
+        description=(
+            "Starts the agent's sign-in on the sandbox, prints its link, and types "
+            "the code you paste back into it, as the dashboard's Sign in card "
+            "does. Claude Code's Remote Control needs this full sign-in: a "
+            "CLAUDE_CODE_OAUTH_TOKEN secret is limited to inference. The sandbox "
+            "must run with the Claude app connection: `fal sandbox update "
+            "--claude` turns it on (it is not remembered, so pass it on every "
+            "update)."
+        ),
+        epilog=examples(
+            (
+                "fal sandbox login claude",
+                "sign in and list the sandbox in the Claude app",
+            ),
+            ("fal sandbox login claude --status", "show the sign-in state"),
+        ),
+    )
+    p.add_argument("agent", choices=["claude"], help="The agent to sign in.")
+    p.add_argument(
+        "--status", action="store_true", help="Show the state; start nothing."
+    )
+    p.add_argument(
+        "--force", action="store_true", help="Sign in again, even if signed in."
+    )
+    _add_json(p)
+
     p = add_box(
         "exec",
         "Run one command on the sandbox: fal sandbox exec -- ls /work",
@@ -945,6 +985,7 @@ def _add_box_commands(subparsers, parents) -> None:
 COMMAND_ORDER = (
     "up",
     "shell",
+    "login",
     "exec",
     "cp",
     "status",

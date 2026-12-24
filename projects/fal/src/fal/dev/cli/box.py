@@ -138,6 +138,7 @@ def cmd_update(args):
         message = box.deploy(
             machine_type=args.machine_type,
             num_gpus=args.num_gpus,
+            claude=args.claude,
             idle_minutes=args.idle_minutes,
             no_save=args.no_save,
             dockerfile=args.agent_dockerfile,

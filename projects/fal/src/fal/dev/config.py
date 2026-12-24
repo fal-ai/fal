@@ -120,7 +120,7 @@ ENV_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 # Claude Code's config, login and transcripts, under the workspace's persisted home.
 CLAUDE_CONFIG_SUBDIR = ".home/.claude"
-# tmux session running `claude remote-control` when the Claude app connection is on.
+# tmux session running `claude remote-control` on a box updated with --claude.
 CLAUDE_TMUX_SESSION = "claude"
 # Where its sessions start; the Claude app names the box after this folder.
 CLAUDE_WORKDIR = "/work/fal-sandbox"

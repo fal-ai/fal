@@ -33,7 +33,7 @@ import fal
 from fal.api.client import SyncServerlessClient
 from fal.container import ContainerImage
 from fal.dev import config
-from fal.dev.remote import agent_login, signals, ssh_setup
+from fal.dev.remote import agent_login, hostname, signals, ssh_setup
 
 # Evaluated on your laptop during `fal sandbox update` (see config.py) and shipped
 # with the app (fal itself ships by value). Always deploy through `fal sandbox update`,
@@ -124,6 +124,10 @@ PROBE_FILES = {
 SCRIPTS = Path(__file__).with_name("scripts")
 SAVE_SCRIPT = (SCRIPTS / "sandbox-save.sh").read_text()
 BASHRC_BLOCK = (SCRIPTS / "bashrc.sh").read_text()
+HOSTNAME_SHIM = (SCRIPTS / "hostname_shim.c").read_text()
+# Root-owned and outside every directory a user or agent cleans (~/.cache, /work,
+# /data); rebuilt on each runner start, so it need not survive one.
+HOSTNAME_SHIM_DIR = Path("/opt/sandbox-hostname")
 BASHRC_ENV_BLOCK = (SCRIPTS / "bashrc_env.sh").read_text()
 SSHD_TEMPLATE = (SCRIPTS / "sshd_config").read_text()
 # Your shell setup, in the workspace and linked from ~.
@@ -224,7 +228,7 @@ def _claude_server() -> None:
 
     It runs in server mode, so new sessions can be started from the app. It needs
     a full Claude login (the token secret is refused), so it waits for one, from
-    the dashboard; a new login restarts it at once. It
+    the dashboard or `fal sandbox login claude`; a new login restarts it at once. It
     exits on its own after a long network outage, so it is restarted.
     """
     # Its folder is under /work: anything written there before the restore would
@@ -236,8 +240,14 @@ def _claude_server() -> None:
     # No pre-created session: after a restart it tries to reconnect the previous
     # runner's session, which the server side has already dropped, and fails.
     # Sessions are started from the Claude app instead.
+    # The Claude app names the machine after the hostname, a UUID on a runner.
+    try:
+        shim = hostname.build(HOSTNAME_SHIM, HOSTNAME_SHIM_DIR)
+    except Exception as exc:  # the name is cosmetic; never lose the supervisor
+        print(f"[sandbox] hostname shim not built: {exc!r}", flush=True)
+        shim = None
     server = (
-        f"{CLAUDE_LOGIN.env_prefix()} "
+        f"{CLAUDE_LOGIN.env_prefix()} {hostname.env_words(shim, BOX_NAME)}"
         f"claude remote-control --name {shlex.quote(f'sandbox {BOX_NAME}')} "
         "--spawn same-dir --no-create-session-in-dir"
     )
@@ -281,7 +291,10 @@ def _claude_server() -> None:
                     # Up for a while: drop a stale "exits right away" warning.
                     _clear_warning("claude remote-control exits right away")
             elif not CLAUDE_LOGIN.signed_in():
-                _warn("Claude Code is not signed in: sign in from the dashboard")
+                _warn(
+                    "Claude Code is not signed in: sign in from the dashboard or "
+                    "with `fal sandbox login claude`"
+                )
                 CLAUDE_RESTART.wait(CLAUDE_RETRY_SECONDS)
                 continue
             else:
@@ -930,7 +943,7 @@ class Sandbox(fal.App):
 
     @fal.endpoint("/agent/{agent}/{action}")
     async def agent(self, agent: str, action: str, request: Request) -> Response:
-        """Sign the box's coding agent in, from the dashboard."""
+        """Sign the box's coding agent in: the dashboard and `fal sandbox login`."""
         try:
             token = Path(config.BOX_TOKEN_FILE).read_text().strip()
         except OSError:
@@ -943,8 +956,8 @@ class Sandbox(fal.App):
         ):
             detail = {
                 "error": (
-                    "on a team, or on a sandbox deployed with an API key, the "
-                    "agent cannot be signed in yet"
+                    "on a team, or on a sandbox deployed with an API key, sign "
+                    "the agent in with `fal sandbox login claude` (team admins)"
                     if TEAM_BOX
                     else "sign in to fal (dashboard or `fal auth login`); "
                     "an API key cannot sign the sandbox's agent in"
@@ -958,7 +971,10 @@ class Sandbox(fal.App):
             )
         if not CLAUDE_ENABLED:
             return Response(
-                b'{"error": "this sandbox has no Claude app connection"}',
+                (
+                    b'{"error": "this sandbox has no Claude app connection; '
+                    b'run `fal sandbox update --claude`"}'
+                ),
                 409,
                 media_type=JSON_TYPE,
             )
