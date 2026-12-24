@@ -83,6 +83,22 @@ def _preview(args, project):
         args.console.print("Local preview only. No app imported or runner started.")
 
 
+@contextlib.contextmanager
+def _deploy_output(args):
+    if not _json(args):
+        yield
+        return
+    # Local package builds inherit fd 1, bypassing Python's redirected stdout.
+    sys.stdout.flush()
+    with contextlib.ExitStack() as stack:
+        saved = os.dup(1)
+        stack.callback(os.close, saved)
+        stack.callback(os.dup2, saved, 1, inheritable=os.get_inheritable(1))
+        os.dup2(2, 1)
+        stack.enter_context(contextlib.redirect_stdout(sys.stderr))
+        yield
+
+
 def cmd_update(args):
     project = project_box.selection(args)
     if getattr(args, "dry_run", False):
@@ -92,7 +108,8 @@ def cmd_update(args):
         note_new_box(args, box)
     _confirm_deploy(box, args)
     if project:
-        project_box.deploy_project(box, project, args)
+        with _deploy_output(args):
+            project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
         message = f"Updated {box.app} privately. Stop manually with fal sandbox down."
         if _json(args):
@@ -117,19 +134,20 @@ def cmd_update(args):
         raise DevError(
             "Project sandbox. Pass its app (fal sandbox update APP) or another --name."
         )
-    message = box.deploy(
-        machine_type=args.machine_type,
-        num_gpus=args.num_gpus,
-        idle_minutes=args.idle_minutes,
-        no_save=args.no_save,
-        dockerfile=args.agent_dockerfile,
-        team_data=args.team_data,
-        take_over=args.take_over,
-        secrets=args.secret,
-        set_env=dict(args.set_env),
-        unset_secrets=args.unset_secret,
-        unset_env=args.unset_env,
-    )
+    with _deploy_output(args):
+        message = box.deploy(
+            machine_type=args.machine_type,
+            num_gpus=args.num_gpus,
+            idle_minutes=args.idle_minutes,
+            no_save=args.no_save,
+            dockerfile=args.agent_dockerfile,
+            team_data=args.team_data,
+            take_over=args.take_over,
+            secrets=args.secret,
+            set_env=dict(args.set_env),
+            unset_secrets=args.unset_secret,
+            unset_env=args.unset_env,
+        )
     remember_name(args, box.name)
     if _json(args):
         emit_json(
@@ -270,7 +288,8 @@ def _start_project(args, box, project, saved, started):
         if live and live[0].machine_type != args.machine_type:
             raise DevError("Run fal sandbox down before switching machine types.")
     if not saved:
-        saved = project_box.deploy_project(box, project, args)
+        with _deploy_output(args):
+            saved = project_box.deploy_project(box, project, args)
         remember_name(args, box.name)
     err = err_console(args)
     before = time.monotonic()
