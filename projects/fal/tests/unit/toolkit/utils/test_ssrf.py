@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import http.client
 import socket
+import threading
+import time
 from typing import Any
 from unittest.mock import patch
 
@@ -38,6 +41,7 @@ def _fake_request_one_hop(
     *,
     target_ip: str | None,
     timeout: float,
+    deadline: float | None,
     headers: dict[str, str],
     max_size: int | None,
     body_mode: str,
@@ -187,6 +191,7 @@ def test_ssrf_safe_get_headers_tries_later_validated_ips() -> None:
         *,
         target_ip: str | None,
         timeout: float,
+        deadline: float | None,
         headers: dict[str, str],
         max_size: int | None,
         body_mode: str,
@@ -200,6 +205,7 @@ def test_ssrf_safe_get_headers_tries_later_validated_ips() -> None:
             parsed,
             target_ip=target_ip,
             timeout=timeout,
+            deadline=deadline,
             headers=headers,
             max_size=max_size,
             body_mode=body_mode,
@@ -231,6 +237,7 @@ def test_ssrf_safe_get_to_file_retries_later_ips_after_short_body(tmp_path) -> N
         *,
         target_ip: str | None,
         timeout: float,
+        deadline: float | None,
         headers: dict[str, str],
         max_size: int | None,
         body_mode: str,
@@ -244,6 +251,7 @@ def test_ssrf_safe_get_to_file_retries_later_ips_after_short_body(tmp_path) -> N
             parsed,
             target_ip=target_ip,
             timeout=timeout,
+            deadline=deadline,
             headers=headers,
             max_size=max_size,
             body_mode=body_mode,
@@ -275,6 +283,7 @@ def test_ssrf_safe_get_retries_later_ips_after_incomplete_read() -> None:
         *,
         target_ip: str | None,
         timeout: float,
+        deadline: float | None,
         headers: dict[str, str],
         max_size: int | None,
         body_mode: str,
@@ -288,6 +297,7 @@ def test_ssrf_safe_get_retries_later_ips_after_incomplete_read() -> None:
             parsed,
             target_ip=target_ip,
             timeout=timeout,
+            deadline=deadline,
             headers=headers,
             max_size=max_size,
             body_mode=body_mode,
@@ -682,3 +692,56 @@ def test_read_image_from_url_blocks_private_resolution() -> None:
     ):
         with pytest.raises(HTTPException):
             read_image_from_url("https://attacker.example/private.png")
+
+
+@pytest.fixture
+def local_server():
+    """Serve one scripted response per connection, one byte every 50ms."""
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def start(instant: bytes, slow: bytes) -> str:
+        def serve() -> None:
+            with contextlib.suppress(OSError):
+                while True:
+                    conn, _ = listener.accept()
+                    with conn, contextlib.suppress(OSError):
+                        conn.recv(4096)
+                        conn.sendall(instant)
+                        for byte in slow:
+                            time.sleep(0.05)
+                            conn.sendall(bytes([byte]))
+
+        threading.Thread(target=serve, daemon=True).start()
+        return f"http://example.com:{listener.getsockname()[1]}/file"
+
+    with patch.object(ssrf, "resolve_and_validate_host") as resolve:
+        resolve.return_value = ["127.0.0.1"]
+        yield start
+    listener.close()
+
+
+@pytest.mark.parametrize(
+    ("instant", "slow"),
+    [
+        (b"", b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 30\r\n\r\n", b"a" * 30),
+    ],
+    ids=["headers", "body"],
+)
+def test_total_timeout_covers_headers_and_body(
+    local_server, tmp_path, instant: bytes, slow: bytes
+) -> None:
+    url = local_server(instant, slow)
+
+    with pytest.raises(DownloadError):
+        download_file(url, tmp_path, total_timeout=0.3)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_total_timeout_is_shared_across_redirects(local_server) -> None:
+    # Each hop takes about 0.25s, so only a deadline shared by all hops expires.
+    url = local_server(b"HTTP/1.1 302 Found\r\nLocation: /", b"a\r\n\r\n")
+
+    with pytest.raises(ssrf.SSRFConnectionError):
+        ssrf.ssrf_safe_get_headers(url, total_timeout=0.6)
