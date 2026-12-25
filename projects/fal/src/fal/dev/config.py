@@ -62,6 +62,12 @@ SECRETS_ANNOTATION = "devbox_secrets"
 REQUESTED_APP_TYPE = "sandbox"
 SANDBOX_TAG = "_fal-type:sandbox"
 
+# Which default image the box was built with. `up` rescales without rebuilding, so
+# it reads this, not the current machine type, to know whether CUDA is there. A box
+# with no stamp predates the lean image and has CUDA.
+IMAGE_ANNOTATION = "devbox_image"
+IMAGE_LEAN = "lean"
+IMAGE_FULL = "full"
 
 # Stamped on project sandboxes so any machine can tell them from classic ones
 # without this folder's local state.
@@ -70,7 +76,10 @@ KIND_PROJECT = "project"
 
 
 def box_annotations(
-    owner: str, secrets: list[str] | None = None, kind: str | None = None
+    owner: str,
+    secrets: list[str] | None = None,
+    kind: str | None = None,
+    image: str | None = None,
 ) -> dict[str, str]:
     # Annotations are client-writable. Only the controller can grant a
     # protected type and the associated scheduling policy.
@@ -79,6 +88,8 @@ def box_annotations(
         annotations[KIND_ANNOTATION] = kind
     if secrets:
         annotations[SECRETS_ANNOTATION] = ",".join(secrets)
+    if image:
+        annotations[IMAGE_ANNOTATION] = image
     return annotations
 
 
