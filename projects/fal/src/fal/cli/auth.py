@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fal.auth import current_user_info
+from rich.markup import escape
+
+from fal.auth import current_user_info, key_credentials_source
 from fal.auth.local import load_preference, save_preference
 from fal.cli import profile
 from fal.sdk import get_credentials
@@ -135,6 +137,17 @@ def _logout(args):
         return
 
     _unset_account(args)
+
+
+def _warn_if_key_overrides_account(args) -> None:
+    source = key_credentials_source()
+    if not source:
+        return
+    args.console.print(
+        f"\n[yellow]Warning: {escape(source)} takes precedence over the logged-in "
+        "user and the selected account. To use the selected account, unset "
+        "FAL_KEY / FAL_PROFILE or set FAL_FORCE_AUTH_BY_USER=1.[/]"
+    )
 
 
 def _list_accounts(args):
@@ -286,6 +299,8 @@ def _set_account(args):
             )
             profile._unset(args, config=config)
 
+    _warn_if_key_overrides_account(args)
+
 
 def _whoami(args):
     creds = get_credentials()
@@ -296,6 +311,12 @@ def _whoami(args):
     user_id = user_info["user_id"]
 
     args.console.print(f"Hello, {full_name}: {nickname!r} - {user_id!r}")
+    source = key_credentials_source()
+    args.console.print(
+        f"Authenticated via {escape(source)}."
+        if source
+        else "Authenticated via user login."
+    )
 
 
 def add_parser(main_subparsers, parents):
