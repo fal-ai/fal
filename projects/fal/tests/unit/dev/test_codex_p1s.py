@@ -54,6 +54,7 @@ def _up_box(statuses):
     box = make_box()
     box.start = MagicMock(return_value=make_runner("r1"))
     box.check_admin_key = MagicMock()
+    box._stored_annotations = MagicMock(return_value={})
     box.runners = MagicMock(return_value=[])
     box.run = MagicMock(side_effect=[(0, s + "\n") for s in statuses])
     box._say = MagicMock()
