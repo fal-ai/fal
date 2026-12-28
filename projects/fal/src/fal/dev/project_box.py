@@ -31,6 +31,18 @@ def saved_project(box) -> dict:
     return {}
 
 
+def connection_project(box) -> dict:
+    """Without local state we cannot select the project runtime or SSH setup."""
+    project = saved_project(box)
+    if not project and box.stored_kind() == config.KIND_PROJECT:
+        raise DevError(
+            f"{box.name} is a project sandbox and its project state is missing. "
+            "Connect from the machine that created it, or create a new sandbox "
+            "from this folder with --name."
+        )
+    return project
+
+
 def stopping_project(box, no_save: bool = False) -> dict:
     """The project record to stop a box by: local state, else the live app's kind.
 

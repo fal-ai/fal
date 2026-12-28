@@ -66,6 +66,7 @@ def test_box_scripts_are_valid_bash_once_filled_in(script, tmp_path):
 
 def test_sshd_config_carries_the_hosts_environment(monkeypatch, tmp_path):
     module = runpy.run_path(str(BOX_APP))
+    monkeypatch.setattr(os, "environ", {})
     monkeypatch.setenv("CUDA_HOME", "/usr/local/cuda")
     monkeypatch.setenv(config.ADMIN_KEY_SECRET, "secret")
 
@@ -75,6 +76,18 @@ def test_sshd_config_carries_the_hosts_environment(monkeypatch, tmp_path):
     assert '"CUDA_HOME=/usr/local/cuda"' in text
     assert "secret" not in text
     assert "$" not in text
+
+
+def test_sshd_config_quotes_values_without_injecting_directives(monkeypatch, tmp_path):
+    from fal.dev.remote import ssh_setup
+
+    monkeypatch.setattr(
+        os,
+        "environ",
+        {"JSON": r'{"path":"a\\b"}', "MULTI": "a\nPermitRootLogin yes"},
+    )
+    text = ssh_setup.config_text("SetEnv $ENV", tmp_path / "host_key", [])
+    assert text == r'SetEnv "JSON={\"path\":\"a\\\\b\"}"'
 
 
 def test_hold_script_never_shortens_a_longer_hold(tmp_path):
@@ -876,6 +889,16 @@ def test_a_final_save_fails_when_files_keep_changing(tmp_path):
     # A periodic save accepts it; the next one picks the changes up.
     assert save().returncode == 0
     assert snapshot.read_bytes() != b"canonical"
+
+
+@pytest.mark.parametrize("final", [True, False])
+def test_pending_save_cannot_authorize_idle_shutdown(monkeypatch, final):
+    import subprocess
+
+    module = runpy.run_path(str(BOX_APP))
+    pending = subprocess.CompletedProcess([], config.SAVE_PENDING_EXIT, "pending", "")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pending)
+    assert not module["_save_work"](final=final)
 
 
 def test_teardown_saves_only_a_restored_work_and_always_releases(tmp_path):

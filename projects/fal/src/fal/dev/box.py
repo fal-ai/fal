@@ -535,29 +535,10 @@ class Box:
             code=EXIT_USAGE,
         )
 
-    def ensure_sandbox(self, fresh: bool = False) -> None:
-        """`check_is_sandbox` before acting on the app, remembered once it passed.
-
-        Every command that scales, stops or runs code on the app goes through
-        here, so a team's own `sandbox-<name>` app is never touched. `fresh`
-        ignores the remembered pass and asks the live app: for a command that
-        destroys it, since an alias can be deleted and reused after the pass.
-        """
-        if config.box_name_of(self.app) is None:
-            return
-        # Remembered per account: another team may own an app of the same name.
-        stamp = f"{self.account.team}/{self.app}"
-        if (
-            self.account.team
-            and not fresh
-            and state.load_box(self.app, self.host).get("stamped") == stamp
-        ):
-            return
-        owner = self.stored_owner()
-        self.check_is_sandbox(owner)
-        if owner:
-            with contextlib.suppress(OSError):
-                state.update_box(self.app, self.host, stamped=stamp)
+    def ensure_sandbox(self) -> None:
+        """Check the live app on each command because aliases can be reused."""
+        if config.box_name_of(self.app) is not None:
+            self.check_is_sandbox(self.stored_owner())
 
     @property
     def known_owner(self) -> str | None:
@@ -847,12 +828,10 @@ class Box:
             existing.machine_types[0] if existing and existing.machine_types else None
         )
         target_type = machine_type or current_type or config.DEFAULT_MACHINE_TYPE
-        # A remembered GPU count belongs to a GPU machine: a CPU update uses 1.
-        num_gpus = num_gpus or (
-            _remembered_int(remembered, "num_gpus", config.DEFAULT_NUM_GPUS)
-            if config.is_gpu(target_type)
-            else config.DEFAULT_NUM_GPUS
-        )
+        # A CPU deploy uses the default count without losing the GPU preference.
+        prior_gpus = _remembered_int(remembered, "num_gpus", config.DEFAULT_NUM_GPUS)
+        gpu_machine = config.is_gpu(target_type)
+        num_gpus = num_gpus or (prior_gpus if gpu_machine else config.DEFAULT_NUM_GPUS)
         check_limits(target_type, num_gpus)
         paths = check_classic_env(self.name, secrets, set_env)
         secret_names, user_env = merge_user_env(
@@ -981,7 +960,7 @@ class Box:
                 secrets=saved_names,
                 env=saved_env,
                 dockerfile=str(Path(dockerfile).resolve()) if dockerfile else None,
-                num_gpus=num_gpus,
+                num_gpus=num_gpus if gpu_machine else prior_gpus,
                 idle_minutes=idle_minutes,
                 # "" for an unnamed key: None would drop the key, which reads as
                 # state from before settings were tied to an account.
@@ -1373,8 +1352,7 @@ class Box:
         """
         if config.box_name_of(self.app) is None:
             raise DevError(f"refusing to delete {self.app!r}: not a sandbox")
-        # The remembered pass may predate a reused alias: ask the live app now.
-        self.ensure_sandbox(fresh=True)
+        self.ensure_sandbox()
         return _delete_app(self.app, self.host, self.account.fal_team)
 
     def ssh_proxy(self, timeout: int) -> int:
@@ -1387,23 +1365,15 @@ class Box:
         """
         from rich.console import Console
 
-        from fal.dev.project_box import prepare_ssh, saved_project
+        from fal.dev.project_box import connection_project, prepare_ssh
 
         if _is_windows():
             # Checked before anything starts: a box woken here would bill unused.
             raise DevError("ssh needs an interactive shell, which Windows lacks")
-        project = saved_project(self)
+        project = connection_project(self)
         if project and not project.get("ssh"):
             raise DevError(
                 "Enable ssh = true in [features] and run fal sandbox update."
-            )
-        # Checked before waking: without local state a project sandbox looks classic,
-        # and its SSH opt-in and setup would be skipped on a runner left billing.
-        if not project and self.stored_kind() == config.KIND_PROJECT:
-            raise DevError(
-                f"{self.name} is a project sandbox created on another machine, and "
-                "ssh needs its project state. Connect from that machine, or create "
-                "a new sandbox from this folder with --name."
             )
 
         # Start and restore share one deadline, which ConnectTimeout must cover.

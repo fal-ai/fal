@@ -3,6 +3,8 @@ import os
 import subprocess
 from unittest.mock import MagicMock
 
+import grpc
+import isolate_proto
 import pytest
 
 from fal.dev import execute
@@ -124,6 +126,28 @@ def test_run_never_reports_success_for_a_truncated_stream(monkeypatch, streams):
     assert code == execute.TRUNCATED_EXIT
     assert streams[0].getvalue() == b"1\n2\n"
     assert "incomplete" in console.print.call_args.args[0]
+
+
+def test_run_preserves_connection_errors_and_partial_output(streams):
+    class Refused(grpc.RpcError):
+        def code(self):
+            return grpc.StatusCode.PERMISSION_DENIED
+
+        def details(self):
+            return "refused"
+
+    def frames():
+        yield isolate_proto.ShellRunnerOutput(data=b"hello__fal_dev")
+        raise Refused()
+
+    client = MagicMock()
+    stub = client._create_host.return_value._connection.stub
+    stub.ShellRunner.return_value = frames()
+    console = MagicMock()
+    with pytest.raises(Refused):
+        execute.run(client, "r1", ["x"], console, *streams)
+    assert streams[0].getvalue() == b"hello__fal_dev"
+    console.print.assert_not_called()
 
 
 def test_run_needs_the_stderr_marker_too(monkeypatch, streams):

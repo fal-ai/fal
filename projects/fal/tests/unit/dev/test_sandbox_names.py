@@ -274,11 +274,12 @@ def test_every_command_refuses_an_unstamped_sandbox_app(monkeypatch):
         box.ensure_sandbox()
 
 
-def test_a_stamped_box_is_checked_once_per_team(monkeypatch):
+def test_a_reused_alias_is_checked_again_even_on_the_same_team(monkeypatch):
     box = _foreign(monkeypatch, owner="me")
     box.ensure_sandbox()
-    box.stored_owner = MagicMock(side_effect=AssertionError("looked again"))
-    box.ensure_sandbox()
+    replacement = _foreign(monkeypatch)
+    with pytest.raises(box_module.DevError, match="did not deploy"):
+        replacement.ensure_sandbox()
     # The same name on another team is that team's app: checked again.
     other = _foreign(monkeypatch)
     other.account = Account("other-team", False)

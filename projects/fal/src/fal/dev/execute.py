@@ -183,19 +183,21 @@ def _run(client, runner_id, command, console, stdout, stderr, data) -> int:
     wrapped, marker = wrap(command, len(data) if stdin else None)
     out = MarkerFilter(stdout or sys.stdout.buffer, marker)
     err = MarkerFilter(stderr or sys.stderr.buffer, marker)
-    shell_session(
-        client,
-        runner_id,
-        wrapped,
-        interactive=stdin,
-        remote_tty=False,
-        console=console,
-        stdout=out,
-        stderr=err,
-        done=lambda: out.complete and err.complete,
-    )
-    out.finish()
-    err.finish()
+    try:
+        shell_session(
+            client,
+            runner_id,
+            wrapped,
+            interactive=stdin,
+            remote_tty=False,
+            console=None,  # Propagate transport errors to the CLI.
+            stdout=out,
+            stderr=err,
+            done=lambda: out.complete and err.complete,
+        )
+    finally:
+        out.finish()
+        err.finish()
     if out.complete and err.complete:
         return out.code or 0
     console.print(

@@ -750,7 +750,7 @@ def _bring_up_work() -> None:
 
 
 def _save_work(final: bool = False) -> bool:
-    """Run `sandbox-save`; True once /work is saved, unchanged, or not ours yet.
+    """Run `sandbox-save`; True only once /work is saved or unchanged.
 
     `final` is for a save the runner stops after: it must not pass over files
     that changed while being read."""
@@ -766,7 +766,9 @@ def _save_work(final: bool = False) -> bool:
         _warn(f"could not save {LOCAL_WORK} ({exc})")
         return False
     output = f"{result.stdout} {result.stderr}".strip()
-    if result.returncode not in (0, config.SAVE_PENDING_EXIT):
+    if result.returncode == config.SAVE_PENDING_EXIT:
+        return False
+    if result.returncode:
         _warn(f"could not save {LOCAL_WORK}: {output[-300:]}")
         return False
     print(f"[sandbox] {output}", flush=True)

@@ -15,7 +15,7 @@ from rich.console import Console
 from dev.fakes import make_box, make_runner
 from dev.test_dash import NOW, FakeDashBox, _probe, _snapshot
 from fal.cli.main import parse_args
-from fal.dev import copy, execute, state
+from fal.dev import config, copy, execute, state
 from fal.dev.box import install_ssh_config, ssh_config
 from fal.dev.cli import box as cli
 from fal.dev.cli import summary
@@ -131,6 +131,18 @@ def test_logs_follow_header_says_how_to_stop(monkeypatch):
     console, out = _console()
     cli.cmd_logs(_logs_args(console, all=False))
     assert "then following (ctrl-c to stop)" in out.getvalue()
+
+
+def test_logs_follow_skips_only_the_overlap_with_history(monkeypatch):
+    box = make_box([make_runner("run-1")])
+    entry = {"timestamp": "2026-11-12T10:00:00Z", "message": "overlap"}
+    box.logs = lambda *args: [entry]
+    streamed = dict(entry, timestamp="2026-11-12T10:00:00.000+00:00")
+    monkeypatch.setattr(cli, "get_box", lambda args: box)
+    monkeypatch.setattr(cli, "_stream_logs", lambda *args: iter([streamed, streamed]))
+    console, out = _console()
+    cli.cmd_logs(_logs_args(console, all=False))
+    assert out.getvalue().count("overlap") == 2
 
 
 def test_logs_flags_parse():
@@ -537,10 +549,25 @@ def test_exit_127_note_depends_on_the_machine():
     assert execute.not_found_note(None) == "(command not found on the sandbox)"
 
 
+@pytest.mark.parametrize("command", [cli.cmd_exec, cli.cmd_shell])
+def test_project_commands_require_local_state(monkeypatch, command):
+    box = make_box([make_runner("run-1")])
+    box.stored_kind = lambda: config.KIND_PROJECT
+    monkeypatch.setattr(cli, "get_box", lambda args: box)
+    monkeypatch.setattr(cli, "warn_if_foreign", lambda box, args: None)
+    monkeypatch.setattr(cli, "shell_session", MagicMock())
+    monkeypatch.setattr(execute, "run", MagicMock())
+    with pytest.raises(DevError, match="project sandbox"):
+        command(SimpleNamespace(command=["python"], console=None))
+    cli.shell_session.assert_not_called()
+    execute.run.assert_not_called()
+
+
 def test_exec_adds_the_note_on_127(monkeypatch, capsys):
     box = SimpleNamespace(
         client=None,
         require_runner=lambda: "r1",
+        stored_kind=lambda: None,
         state=lambda: SimpleNamespace(machine_type="M"),
     )
     monkeypatch.setattr(cli, "get_box", lambda args: box)

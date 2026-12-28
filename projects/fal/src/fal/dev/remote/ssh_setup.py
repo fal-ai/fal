@@ -14,13 +14,16 @@ def config_text(template: str, host_key: Path, excluded: Iterable[str]) -> str:
     # sshd starts sessions with a clean environment. Carry over the image's
     # paths and CUDA settings without forwarding the watchdog credential.
     skip = {*excluded, "HOME", "PWD", "OLDPWD", "SHLVL", "_", "TERM"}
-    env = [
-        f'"{k}={v}"'
-        for k, v in sorted(os.environ.items())
-        if k not in skip
-        and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
-        and not re.search(r'["\\\n]', v)
-    ]
+    env = []
+    for k, v in sorted(os.environ.items()):
+        if k in skip or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+            continue
+        # SetEnv is line-oriented. Classic shells also source the private
+        # user env file, which can carry multiline secrets.
+        if "\n" in v or "\r" in v:
+            continue
+        escaped = v.replace("\\", "\\\\").replace('"', '\\"')
+        env.append(f'"{k}={escaped}"')
     return Template(template).safe_substitute(HOST_KEY=host_key, ENV=" ".join(env))
 
 

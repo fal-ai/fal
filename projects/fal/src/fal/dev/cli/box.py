@@ -20,7 +20,13 @@ from rich.prompt import Confirm, Prompt
 from rich.text import Text
 
 from fal.api.client import SyncServerlessClient
-from fal.cli.runners import LogPrinter, _iter_logs, _stream_logs, shell_session
+from fal.cli.runners import (
+    LogPrinter,
+    _iter_logs,
+    _stream_logs,
+    _without_replay,
+    shell_session,
+)
 from fal.cli.runners import _get_runner_info as get_runner_info
 from fal.console.icons import get_inline_separator_icon as sep
 from fal.dev import config, execute, inventory, project_box, state
@@ -871,6 +877,7 @@ def cmd_delete(args):
 def cmd_shell(args):
     box = get_box(args)
     warn_if_foreign(box, args)
+    project = project_box.connection_project(box)
     runner_id = box.require_runner()
     print(
         "exit or ctrl-d to leave; the sandbox keeps running (fal sandbox down to stop)",
@@ -880,7 +887,7 @@ def cmd_shell(args):
     return shell_session(
         box.client,
         runner_id,
-        project_box.runtime_command(project_box.saved_project(box), None),
+        project_box.runtime_command(project, None),
         interactive=True,
         remote_tty=True,
         console=args.console,
@@ -915,7 +922,7 @@ def cmd_exec(args):
         )
     box = get_box(args)
     warn_if_foreign(box, args)
-    wrapped = project_box.runtime_command(project_box.saved_project(box), command)
+    wrapped = project_box.runtime_command(project_box.connection_project(box), command)
     assert wrapped is not None
     code = execute.run(
         box.client, box.require_runner(), wrapped, args.console, stdin=stdin
@@ -1005,24 +1012,26 @@ def _clock(at) -> str:
     return at.astimezone().strftime("%H:%M") if at else "?"
 
 
-def _print_history(box, runner_id, printer, since, tail) -> None:
+def _print_history(box, runner_id, printer, since, tail) -> list[dict]:
     """The runner's log up to now, oldest first: all of it, or the last `tail`."""
     if tail is not None:
         # The API's newest-first history, so a quiet box shows its latest lines.
-        for entry in box.logs(runner_id, tail, since):
-            printer.print(entry)
-        return
-    rest = box.client._create_rest_client()
-    info = get_runner_info(rest, runner_id)
-    # Not clamped to started_at: setup output is logged before the runner starts.
-    entries = list(_iter_logs(rest, {"job_id": runner_id}, since, info.ended_at))
-    for entry in reversed(entries):
+        entries = box.logs(runner_id, tail, since)
+    else:
+        rest = box.client._create_rest_client()
+        info = get_runner_info(rest, runner_id)
+        # Setup output is logged before the runner starts.
+        entries = list(_iter_logs(rest, {"job_id": runner_id}, since, info.ended_at))
+        entries.reverse()
+    for entry in entries:
         printer.print(entry)
+    return entries
 
 
-def _follow(box, runner_id, printer, since) -> None:
+def _follow(box, runner_id, printer, since, replay) -> None:
     rest = box.client._create_rest_client()
-    for entry in _stream_logs(rest, {"job_id": runner_id}, since, None):
+    stream = _stream_logs(rest, {"job_id": runner_id}, since, None)
+    for entry in _without_replay(stream, replay):
         printer.print(entry)
 
 
@@ -1047,16 +1056,11 @@ def cmd_logs(args):
             f"[dim]last lines of {runner_id}"
             + (", then following (ctrl-c to stop) ...[/]" if follow else "[/]")
         )
-        _print_history(
-            box,
-            runner_id,
-            printer,
-            since,
-            FOLLOW_BACKLOG_LINES if tail is None else tail,
-        )
+        count = FOLLOW_BACKLOG_LINES if tail is None else tail
+        replay = _print_history(box, runner_id, printer, since, count)
         if follow:
             with contextlib.suppress(KeyboardInterrupt):
-                _follow(box, runner_id, printer, now)
+                _follow(box, runner_id, printer, now, replay)
         return
     runners = box.runners(since=since)
     if not runners:

@@ -778,6 +778,7 @@ def test_a_cpu_update_does_not_inherit_a_remembered_gpu_count():
     assert _gpus_and_idle(box, machine_type="GPU-H100", num_gpus=8)["gpus"] == "8"
 
     assert _gpus_and_idle(box, machine_type="XS")["gpus"] == "1"
+    assert _gpus_and_idle(box, machine_type="GPU-H100")["gpus"] == "8"
 
 
 def test_a_first_deploy_uses_the_default_gpu_count_and_idle_time():

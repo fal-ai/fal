@@ -803,6 +803,20 @@ def _log_key(log: dict) -> tuple:
     return (ts, log.get("message"))
 
 
+def _without_replay(stream: Iterator[dict], replay: list[dict]) -> Iterator[dict]:
+    """Skip only as many matching lines as history already printed."""
+    seen = Counter(_log_key(log) for log in replay)
+    for log in stream:
+        if seen:
+            key = _log_key(log)
+            if seen[key] > 0:
+                seen[key] -= 1
+                if not seen[key]:
+                    del seen[key]
+                continue
+        yield log
+
+
 def _follow_start(replay: list[dict], replay_count: int) -> datetime:
     """Where the stream starts after the replay: a short overlap, never
     before the oldest replayed line, and no overlap when -n 0 asked for none."""
@@ -946,7 +960,7 @@ def print_logs(
 
     if follow:
         stream_since = window_since
-        seen: Counter[tuple] = Counter()
+        replay: list[dict] = []
         if since is None:
             # Replay the latest lines first so quiet runners show their recent
             # output, then stream with a short overlap, skipping repeats.
@@ -955,14 +969,9 @@ def print_logs(
             )
             for log in replay:
                 emit(log)
-            seen = Counter(_log_key(log) for log in replay)
             stream_since = _follow_start(replay, replay_count)
-        for log in _stream_logs(rest_client, params, stream_since, window_until):
-            if seen:
-                key = _log_key(log)
-                if seen[key] > 0:
-                    seen[key] -= 1
-                    continue
+        stream = _stream_logs(rest_client, params, stream_since, window_until)
+        for log in _without_replay(stream, replay):
             emit(log)
         return
 
