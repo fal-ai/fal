@@ -14,6 +14,17 @@ from .parser import FalClientParser, SinceAction, add_env_argument, get_output_p
 if TYPE_CHECKING:
     from fal.sdk import AliasInfo, ApplicationInfo
 
+
+def _shares(alias: AliasInfo) -> dict[str, int]:
+    if not alias.revisions:
+        return {alias.revision: 100}
+    total_weight = sum(alias.revisions.values())
+    return {
+        revision: round(100 * weight / total_weight)
+        for revision, weight in alias.revisions.items()
+    }
+
+
 CODE_SPECIFIC_SCALING_PARAMS = [
     "max_multiplexing",
     "startup_timeout",
@@ -51,11 +62,9 @@ def _apps_table(apps: list[AliasInfo]):
             concurrency_buffer_str = str(app.concurrency_buffer)
 
         display_name = deconstruct_alias(app.alias, app.environment_name)
-        total_weight = sum(app.revisions.values())
         revision_str = (
             "\n".join(
-                f"{revision} {round(100 * weight / total_weight)}%"
-                for revision, weight in app.revisions.items()
+                f"{revision} {share}%" for revision, share in _shares(app).items()
             )
             if app.revisions
             else app.revision

@@ -8,7 +8,7 @@ from fal.api.client import SyncServerlessClient
 from fal.sdk import deconstruct_alias
 
 from ._utils import get_client
-from .apps import _apps_table
+from .apps import _apps_table, _shares
 from .deploy import _command_hint, _resolve_team_and_app_ref
 from .parser import FalClientParser, RefAction, add_env_argument, get_output_parser
 
@@ -127,16 +127,6 @@ def _add_stage_parser(subparsers, parents):
     )
     add_env_argument(parser)
     parser.set_defaults(func=_stage)
-
-
-def _shares(alias: AliasInfo) -> dict[str, int]:
-    if not alias.revisions:
-        return {alias.revision: 100}
-    total_weight = sum(alias.revisions.values())
-    return {
-        revision: round(100 * weight / total_weight)
-        for revision, weight in alias.revisions.items()
-    }
 
 
 def _traffic(alias: AliasInfo | None, revision: str) -> str:
@@ -368,7 +358,6 @@ def add_parser(main_subparsers, parents):
     versions_help = "Stage revisions of an application and split traffic across them."
     parser = main_subparsers.add_parser(
         "versions",
-        aliases=["version"],
         description=versions_help,
         help=versions_help,
         parents=parents,

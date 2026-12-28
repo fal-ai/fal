@@ -6,7 +6,7 @@ import pytest
 
 from fal.cli.main import parse_args
 from fal.cli.parser import FalParserExit
-from fal.cli.versions import _deploy, _rollback, _traffic
+from fal.cli.versions import _rollback, _traffic
 
 
 def _mock_connection(mock_get_client, *aliases):
@@ -118,10 +118,6 @@ def test_traffic():
     assert _traffic(_alias(), "v1") == "100%"
     assert _traffic(_alias(), "v2") == ""
     assert _traffic(None, "v1") == ""
-
-
-def test_version_alias_parses():
-    assert parse_args(["version", "deploy", "myapp", "v1"]).func == _deploy
 
 
 @patch("fal.cli.versions.get_client")
