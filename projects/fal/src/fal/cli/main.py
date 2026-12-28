@@ -25,6 +25,7 @@ from . import (
     sandbox,
     secrets,
     teams,
+    versions,
     volumes,
 )
 from .debug import debugtools, get_debug_parser
@@ -60,6 +61,7 @@ def _get_main_parser() -> argparse.ArgumentParser:
         environments,
         queue,
         deploy,
+        versions,
         run,
         keys,
         profile,

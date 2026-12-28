@@ -139,12 +139,10 @@ def _resolve_team_and_app_ref(args) -> tuple[str | None, tuple[str | None, str |
     return team, app_ref
 
 
-def _apps_command_hint(
-    command: str, environment_name: str | None, team: str | None
-) -> str:
+def _command_hint(command: str, environment_name: str | None, team: str | None) -> str:
     # `fal apps ...` does not re-resolve the team or environment from
     # pyproject.toml, so hints have to carry what this deploy resolved.
-    hint = f"fal apps {command}"
+    hint = f"fal {command}"
     if environment_name:
         hint += f" --env {environment_name}"
     if team:
@@ -229,11 +227,11 @@ def _render_deploy_result(
         if detached:
             lines.append(f"{section_icon} Status: rolling out ", style="bold")
             lines.append(f"(revision {app_id})\n", style="dim")
-            progress_hint = _apps_command_hint(
-                f"runners {resolved_app_name}", args.env, team
+            progress_hint = _command_hint(
+                f"apps runners {resolved_app_name}", args.env, team
             )
-            rollback_hint = _apps_command_hint(
-                f"set-rev {resolved_app_name} <revision>", args.env, team
+            rollback_hint = _command_hint(
+                f"apps set-rev {resolved_app_name} <revision>", args.env, team
             )
             lines.append("  Progress:  ", style="dim")
             lines.append(f"{progress_hint}\n", style="cyan")
