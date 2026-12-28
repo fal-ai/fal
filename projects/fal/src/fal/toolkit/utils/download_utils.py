@@ -105,6 +105,7 @@ def download_file(
     force: bool = False,
     request_headers: dict[str, str] | None = None,
     filesize_limit: int | None = None,
+    total_timeout: float | None = None,
 ) -> Path:
     """Downloads a file from the specified URL to the target directory.
 
@@ -129,6 +130,8 @@ def download_file(
             the HTTP request. Defaults to `None`.
         filesize_limit: An integer specifying the maximum downloadable size,
             in megabytes. Defaults to `None`.
+        total_timeout: Maximum seconds for the whole HTTP(S) download. Defaults to
+            `None`, which means no limit.
 
 
     Returns:
@@ -183,6 +186,7 @@ def download_file(
                 url,
                 temp_path,
                 headers=_headers(request_headers),
+                total_timeout=total_timeout,
                 max_size=limit_bytes,
                 on_response_headers=raise_if_declared_size_exceeds_limit,
             )
