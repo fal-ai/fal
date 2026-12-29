@@ -14,6 +14,8 @@ from fal.toolkit.file.providers import fal as fal_provider
 
 def install_hook(monkeypatch, hook):
     monkeypatch.setattr(sys.modules["__main__"], "checkpoint", hook, raising=False)
+    # Keep the outcome independent of the machine running the tests.
+    monkeypatch.setattr(_restore, "_gpu_and_free_memory", lambda: None)
 
 
 def test_skipped_without_runtime_hook(monkeypatch, capsys):
@@ -75,6 +77,26 @@ def test_runtime_errors_become_skipped(monkeypatch, capsys, error):
     install_hook(monkeypatch, hook)
     assert restore() is RestoreOutcome.SKIPPED
     assert repr(error) in capsys.readouterr().err
+
+
+def test_skipped_outcome_carries_latest_reason(monkeypatch, capsys):
+    install_hook(monkeypatch, lambda timeout: "skipped")
+    outcome = restore()
+    assert outcome.reason == "a snapshot already exists"
+    assert outcome.reason in capsys.readouterr().err
+
+    monkeypatch.setattr(_restore, "_gpu_and_free_memory", lambda: (241.2, 218.8))
+    outcome = restore()
+    assert outcome is RestoreOutcome.SKIPPED
+    assert "only 218.8 GiB is available" in outcome.reason
+
+
+@pytest.mark.parametrize("reply", ["resume", "restore"])
+def test_other_outcomes_have_no_reason(monkeypatch, reply):
+    install_hook(monkeypatch, lambda timeout: "skipped")
+    restore()
+    install_hook(monkeypatch, lambda timeout: reply)
+    assert restore().reason is None
 
 
 def test_unknown_reply_becomes_skipped(monkeypatch, capsys):

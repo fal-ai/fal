@@ -27,6 +27,11 @@ class RestoreOutcome(str, enum.Enum):
     SKIPPED = "skipped"
     """Nothing was saved or restored; this runner continues cold."""
 
+    @property
+    def reason(self) -> Optional[str]:
+        """Why the latest `restore()` call was skipped; None for other outcomes."""
+        return self.__dict__.get("_reason")
+
     def __str__(self) -> str:
         return self.value
 
@@ -67,7 +72,10 @@ def _gpu_and_free_memory() -> Optional[Tuple[float, float]]:
 
 def _skip(reason: str) -> RestoreOutcome:
     print(f"fal.experimental.restore: skipped: {reason}", file=sys.stderr)
-    return RestoreOutcome.SKIPPED
+    # Stored on the member so that `is` and `==` checks on the outcome hold.
+    outcome = RestoreOutcome.SKIPPED
+    outcome.__dict__["_reason"] = reason
+    return outcome
 
 
 def restore(*, timeout: int = DEFAULT_TIMEOUT) -> RestoreOutcome:
@@ -94,7 +102,8 @@ def restore(*, timeout: int = DEFAULT_TIMEOUT) -> RestoreOutcome:
     process), a snapshot already exists, GPU memory in use does not fit in
     the available RAM, or the runtime cannot take a snapshot within
     `timeout` seconds, this returns `RestoreOutcome.SKIPPED`, logs the reason
-    to stderr, and the runner continues cold.
+    to stderr, and the runner continues cold. The same text is on the
+    returned outcome's `reason`.
     """
     hook = _runtime_hook()
     if hook is None:
