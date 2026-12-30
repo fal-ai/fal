@@ -1,6 +1,7 @@
 from rich.table import Table
 
 from fal.api.client import SyncServerlessClient
+from fal.volumes import canonical_volume_name
 
 from .parser import FalClientParser
 
@@ -9,6 +10,13 @@ def _create(args):
     client = SyncServerlessClient(host=args.host, team=args.team)
     name = client.volumes.create(args.name)
     args.console.print(name)
+
+
+def _delete(args):
+    client = SyncServerlessClient(host=args.host, team=args.team)
+    name = canonical_volume_name(args.name)
+    client.volumes.delete(name)
+    args.console.print(f"[green]Deleted volume '{name}'[/green]")
 
 
 def _list(args):
@@ -53,6 +61,18 @@ def add_parser(main_subparsers, parents):
     )
 
     _add_create_parser(subparsers, parents)
+
+    delete_help = (
+        "Delete a volume. No app alias may point to a revision that mounts it."
+    )
+    delete_parser = subparsers.add_parser(
+        "delete",
+        description=delete_help,
+        help=delete_help,
+        parents=parents,
+    )
+    delete_parser.add_argument("name", help="Volume name (case-insensitive).")
+    delete_parser.set_defaults(func=_delete)
 
     list_help = "List volume names."
     list_parser = subparsers.add_parser(

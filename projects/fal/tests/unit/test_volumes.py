@@ -16,6 +16,8 @@ from fal.exceptions import (
     VolumeControlPlaneUnavailableError,
     VolumeInvalidMountPathError,
     VolumeInvalidNameError,
+    VolumeInUseError,
+    VolumeNotFoundError,
 )
 from fal.sdk import FalServerlessKeyCredentials
 from fal.volumes import Volume, normalize_volumes
@@ -98,6 +100,40 @@ def test_create_volume_returns_canonical_name(rest):
     assert json.loads(request.content) == {"name": "my-volume"}
     assert request.headers["authorization"] == "Key k:s"
     assert rest.client_kwargs["follow_redirects"] is True
+
+
+@pytest.mark.parametrize("group", ["volume", "volumes"])
+def test_delete_volume_cli(rest, capsys, group):
+    rest.response = httpx.Response(204)
+    args = parse_args([group, "delete", "My-Volume", "--host", "api.example.com"])
+    args.func(args)
+
+    assert capsys.readouterr().out == "Deleted volume 'my-volume'\n"
+    (request,) = rest.requests
+    assert request.method == "DELETE"
+    assert str(request.url) == "https://rest.example.com/volumes/my-volume"
+    assert request.headers["authorization"] == "Key k:s"
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "expected"),
+    [
+        (404, "VOLUME_NOT_FOUND", VolumeNotFoundError),
+        (409, "VOLUME_IN_USE", VolumeInUseError),
+    ],
+)
+def test_delete_volume_maps_known_reason(rest, status, reason, expected):
+    rest.response = httpx.Response(status, json={"detail": "nope", "reason": reason})
+    with pytest.raises(expected, match="nope") as exc_info:
+        SyncServerlessClient().volumes.delete("My-Volume")
+    assert exc_info.value.volume_name == "my-volume"
+    assert exc_info.value.http_status == status
+
+
+def test_delete_volume_rejects_path_before_request(rest):
+    with pytest.raises(VolumeInvalidNameError):
+        SyncServerlessClient().volumes.delete("../other")
+    assert rest.requests == []
 
 
 @pytest.mark.parametrize("names", [[], ["cache", "models"]])

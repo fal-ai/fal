@@ -22,6 +22,7 @@ from .volumes import (
     VolumeException,
     VolumeInvalidMountPathError,
     VolumeInvalidNameError,
+    VolumeInUseError,
     VolumeNotFoundError,
     VolumeUnresolvableError,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "VolumeException",
     "VolumeInvalidNameError",
     "VolumeInvalidMountPathError",
+    "VolumeInUseError",
     "VolumeNotFoundError",
     "VolumeUnresolvableError",
     "VolumeAlreadyExistsError",

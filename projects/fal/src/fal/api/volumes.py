@@ -26,6 +26,16 @@ def create_volume(client: "SyncServerlessClient", name: str) -> str:
     )
 
 
+def delete_volume(client: "SyncServerlessClient", name: str) -> None:
+    volume = Volume(name)
+    with _http_client(client) as http:
+        response = http.delete(f"/volumes/{volume.name}")
+    if response.status_code != HTTPStatus.NO_CONTENT:
+        raise _error_from_response(
+            response, f"delete volume {volume.name!r}", volume_name=volume.name
+        )
+
+
 def list_volumes(client: "SyncServerlessClient") -> List[str]:
     with _http_client(client) as http:
         response = http.get("/volumes/")

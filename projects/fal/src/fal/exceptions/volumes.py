@@ -43,6 +43,11 @@ class VolumeInvalidMountPathError(VolumeException, ValueError):
 
 
 @dataclass
+class VolumeInUseError(VolumeException):
+    reason: str = "VOLUME_IN_USE"
+
+
+@dataclass
 class VolumeNotFoundError(VolumeException):
     reason: str = "VOLUME_NOT_FOUND"
 
@@ -72,6 +77,7 @@ VOLUME_ERRORS_BY_REASON: Dict[str, Type[VolumeException]] = {
     for cls in (
         VolumeInvalidNameError,
         VolumeInvalidMountPathError,
+        VolumeInUseError,
         VolumeNotFoundError,
         VolumeUnresolvableError,
         VolumeAlreadyExistsError,
