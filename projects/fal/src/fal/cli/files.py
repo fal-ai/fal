@@ -75,7 +75,7 @@ def _rm(args):
 
 def _format_bytes(num: float) -> str:
     for unit in ("B", "KB", "MB", "GB", "TB"):
-        if num < 1000 or unit == "TB":
+        if round(num, 0 if unit == "B" else 2) < 1000 or unit == "TB":
             return f"{num:.0f} {unit}" if unit == "B" else f"{num:.2f} {unit}"
         num /= 1000
     raise AssertionError("unreachable")
