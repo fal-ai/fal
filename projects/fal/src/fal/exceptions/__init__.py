@@ -20,9 +20,9 @@ from .volumes import (
     VolumeAlreadyExistsError,
     VolumeControlPlaneUnavailableError,
     VolumeException,
+    VolumeInUseError,
     VolumeInvalidMountPathError,
     VolumeInvalidNameError,
-    VolumeInUseError,
     VolumeNotFoundError,
     VolumeUnresolvableError,
 )
