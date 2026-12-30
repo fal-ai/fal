@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from typing import TYPE_CHECKING
 
 from fal.api.client import SyncServerlessClient
-from fal.sdk import deconstruct_alias
+from fal.sdk import RunnerState, deconstruct_alias
 
 from ._utils import get_client
-from .apps import _apps_table, _shares
+from .apps import _shares
 from .deploy import _command_hint, _resolve_team_and_app_ref
 from .parser import FalClientParser, RefAction, add_env_argument, get_output_parser
 
@@ -245,6 +246,65 @@ def _revision_weight(value: str) -> tuple[str, int | None]:
     return revision, int(weight)
 
 
+_READY_STATES = {RunnerState.IDLE, RunnerState.RUNNING}
+_POLL_SECONDS = 2
+
+
+def _serves(alias: AliasInfo | None, revision: str) -> bool:
+    return alias is not None and (
+        alias.revision == revision or revision in alias.revisions
+    )
+
+
+def _follow_rollout(
+    args, connection: FalServerlessConnection, alias_info: AliasInfo, detach: bool
+) -> None:
+    from fal.console.icons import get_check_icon
+
+    console = args.console
+    shares = _shares(alias_info)
+    console.print(f"Application: {args.app_name}")
+    for revision, share in shares.items():
+        current = " (current)" if revision == alias_info.revision else ""
+        console.print(f"- {revision} {share}%{current}")
+
+    runners = connection.list_alias_runners(args.app_name, environment_name=args.env)
+    if not runners:
+        console.print("No runners are up. Each revision starts on its first request.")
+    elif detach:
+        status = _command_hint(f"versions status {args.app_name}", args.env, args.team)
+        console.print(
+            f"Runners start in the background. Check with `{status}`.", markup=False
+        )
+        return
+    else:
+        ready = {r.revision for r in runners if r.state in _READY_STATES}
+        waiting = set(shares) - ready
+        for revision in sorted(waiting):
+            console.print(f"Starting runner for revision {revision}.")
+        while waiting:
+            time.sleep(_POLL_SECONDS)
+            alias = _current_alias(connection, args.app_name, args.env)
+            runners = connection.list_alias_runners(
+                args.app_name, environment_name=args.env
+            )
+            ready = {r.revision for r in runners if r.state in _READY_STATES}
+            for revision in sorted(waiting):
+                if revision in ready:
+                    console.print(f"Runner for revision {revision} up.")
+                    waiting.discard(revision)
+                elif not _serves(alias, revision):
+                    raise RuntimeError(
+                        f"Revision {revision} was removed from {args.app_name} "
+                        "before its runner came up, most likely because its "
+                        "setup failed"
+                    )
+
+    console.print(
+        f"{get_check_icon(console)} Deployed successfully", style="bold green"
+    )
+
+
 def _deploy(args):
     client = get_client(args.host, args.team)
     with client.connect() as connection:
@@ -288,8 +348,7 @@ def _deploy(args):
                 environment_name=args.env,
                 revisions=revisions,
             )
-
-    args.console.print(_apps_table([alias_info]))
+        _follow_rollout(args, connection, alias_info, args.detach)
 
 
 def _add_deploy_parser(subparsers, parents):
@@ -317,6 +376,11 @@ def _add_deploy_parser(subparsers, parents):
         metavar="revision[@percent]",
         help="Revisions to serve, each with its percent of traffic.",
     )
+    parser.add_argument(
+        "--detach",
+        action="store_true",
+        help="Return once the split is saved, without waiting for runners.",
+    )
     add_env_argument(parser)
     parser.set_defaults(func=_deploy)
 
@@ -334,8 +398,7 @@ def _rollback(args):
         alias_info = connection.create_alias(
             args.app_name, current.revision, None, environment_name=args.env
         )
-
-    args.console.print(_apps_table([alias_info]))
+        _follow_rollout(args, connection, alias_info, detach=False)
 
 
 def _add_rollback_parser(subparsers, parents):
