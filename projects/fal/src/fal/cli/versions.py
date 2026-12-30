@@ -276,12 +276,9 @@ def _follow_rollout(
     if not runners:
         console.print("No runners are up. Each revision starts on its first request.")
     elif detach:
-        runners_hint = _command_hint(
-            f"apps runners {args.app_name}", args.env, args.team
-        )
+        status = _command_hint(f"versions status {args.app_name}", args.env, args.team)
         console.print(
-            f"Runners start in the background. Check with `{runners_hint}`.",
-            markup=False,
+            f"Runners start in the background. Check with `{status}`.", markup=False
         )
         return
     else:
