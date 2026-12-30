@@ -243,6 +243,7 @@
 </li>
 <li class="toctree-l3"><a class="reference internal" href="fal.api.html#fal.api.client.VolumesNamespace"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace</span></code></a><ul>
 <li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.client.VolumesNamespace.create"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.create()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.client.VolumesNamespace.delete"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.delete()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.client.VolumesNamespace.list"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.list()</span></code></a></li>
 </ul>
 </li>
@@ -312,6 +313,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="fal.api.html#module-fal.api.volumes">fal.api.volumes module</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="fal.api.html#fal.api.volumes.create_volume"><code class="docutils literal notranslate"><span class="pre">create_volume()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="fal.api.html#fal.api.volumes.delete_volume"><code class="docutils literal notranslate"><span class="pre">delete_volume()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="fal.api.html#fal.api.volumes.list_volumes"><code class="docutils literal notranslate"><span class="pre">list_volumes()</span></code></a></li>
 </ul>
 </li>
@@ -353,6 +355,7 @@
 </li>
 <li class="toctree-l3"><a class="reference internal" href="fal.api.html#fal.api.VolumesNamespace"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace</span></code></a><ul>
 <li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.VolumesNamespace.create"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.create()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.VolumesNamespace.delete"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.delete()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="fal.api.html#fal.api.VolumesNamespace.list"><code class="docutils literal notranslate"><span class="pre">VolumesNamespace.list()</span></code></a></li>
 </ul>
 </li>
@@ -788,6 +791,10 @@
 <li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#id5"><code class="docutils literal notranslate"><span class="pre">VolumeException.volume_name</span></code></a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.volumes.VolumeInUseError"><code class="docutils literal notranslate"><span class="pre">VolumeInUseError</span></code></a><ul>
+<li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.volumes.VolumeInUseError.reason"><code class="docutils literal notranslate"><span class="pre">VolumeInUseError.reason</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.volumes.VolumeInvalidMountPathError"><code class="docutils literal notranslate"><span class="pre">VolumeInvalidMountPathError</span></code></a><ul>
 <li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.volumes.VolumeInvalidMountPathError.reason"><code class="docutils literal notranslate"><span class="pre">VolumeInvalidMountPathError.reason</span></code></a></li>
 </ul>
@@ -882,6 +889,11 @@
 <li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#id15"><code class="docutils literal notranslate"><span class="pre">VolumeException.mount_path</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#id16"><code class="docutils literal notranslate"><span class="pre">VolumeException.reason</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#id17"><code class="docutils literal notranslate"><span class="pre">VolumeException.volume_name</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.VolumeInUseError"><code class="docutils literal notranslate"><span class="pre">VolumeInUseError</span></code></a><ul>
+<li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.VolumeInUseError.message"><code class="docutils literal notranslate"><span class="pre">VolumeInUseError.message</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.VolumeInUseError.reason"><code class="docutils literal notranslate"><span class="pre">VolumeInUseError.reason</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="fal.exceptions.html#fal.exceptions.VolumeInvalidMountPathError"><code class="docutils literal notranslate"><span class="pre">VolumeInvalidMountPathError</span></code></a><ul>
