@@ -73,28 +73,24 @@ def _rm(args):
     _get_fs(args).rm(args.path)
 
 
-def _format_bytes(num: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if round(num, 0 if unit == "B" else 2) < 1000 or unit == "TB":
-            return f"{num:.0f} {unit}" if unit == "B" else f"{num:.2f} {unit}"
-        num /= 1000
-    raise AssertionError("unreachable")
-
-
 def _usage(args):
+    from rich.filesize import decimal
+
     usage = _get_fs(args)._request("GET", "/files/usage").json()
     if "used_bytes" not in usage:
-        args.console.print(f"Used: {_format_bytes(usage['size_bytes'])} (/data only)")
+        args.console.print(
+            f"Used: {decimal(usage['size_bytes'], precision=2)} (/data only)"
+        )
         return
     used = usage["used_bytes"]
     quota = usage.get("quota_bytes")
     if quota:
         args.console.print(
-            f"Used: {_format_bytes(used)} of {_format_bytes(quota)} "
+            f"Used: {decimal(used, precision=2)} of {decimal(quota, precision=2)} "
             f"({used / quota * 100:.1f}%)"
         )
     else:
-        args.console.print(f"Used: {_format_bytes(used)} (no quota)")
+        args.console.print(f"Used: {decimal(used, precision=2)} (no quota)")
 
 
 def add_parser(main_subparsers, parents):
