@@ -32,6 +32,8 @@ class FieldException(FalServerlessException):
         message: A descriptive message explaining the error.
         status_code: The HTTP status code associated with the error. Defaults to 422
         type: The type of error. Defaults to "value_error"
+        billable_units: The units to bill for the request. Defaults to 0. Set to
+            None to leave the units unreported, so the endpoint's default applies.
     """
 
     field: str
