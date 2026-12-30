@@ -1547,6 +1547,20 @@ name = client.volumes.create(“my-volume”)</p>
 </dl>
 </dd></dl>
 
+<dl class="py function">
+<dt class="sig sig-object py" id="fal.api.deploy.request_current_user">
+<span class="sig-prename descclassname"><span class="pre">fal.api.deploy.</span></span><span class="sig-name descname"><span class="pre">request_current_user</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">client</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fal.api.deploy.request_current_user" title="Link to this definition">¶</a></dt>
+<dd><p>GET /users/current, unparsed.</p>
+<p>The generated CurrentUser parses lock_reason into a closed enum, which
+raises on every reason added to the API since the client was generated.
+Callers read the JSON fields they need instead.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Response</span></code></span></p>
+</dd>
+</dl>
+</dd></dl>
+
 </section>
 <section id="module-fal.api.environments">
 <span id="fal-api-environments-module"></span><h2>fal.api.environments module<a class="headerlink" href="#module-fal.api.environments" title="Link to this heading">¶</a></h2>
