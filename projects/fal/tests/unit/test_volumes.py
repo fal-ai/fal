@@ -106,6 +106,7 @@ def test_create_volume_returns_canonical_name(rest):
 def test_delete_volume_cli(rest, capsys, group):
     rest.response = httpx.Response(204)
     args = parse_args([group, "delete", "My-Volume", "--host", "api.example.com"])
+    args.console = Console(color_system=None)
     args.func(args)
 
     assert capsys.readouterr().out == "Deleted volume 'my-volume'\n"
