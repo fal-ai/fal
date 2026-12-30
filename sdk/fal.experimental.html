@@ -67,6 +67,12 @@ deliberately not part of the top-level <code class="docutils literal notranslate
 <dd><p>Nothing was saved or restored; this runner continues cold.</p>
 </dd></dl>
 
+<dl class="py property">
+<dt class="sig sig-object py" id="fal.experimental.RestoreOutcome.reason">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">reason</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#fal.experimental.RestoreOutcome.reason" title="Link to this definition">¶</a></dt>
+<dd><p>Why the latest <cite>restore()</cite> call was skipped; None for other outcomes.</p>
+</dd></dl>
+
 </dd></dl>
 
 <dl class="py function">
@@ -84,10 +90,14 @@ outcome is simplest.</p>
 <p>Snapshots are kept per app revision, region and CPU model, so a runner
 elsewhere boots cold and saves its own. Raise <cite>timeout</cite> for snapshots of
 many GPUs or very large memory.</p>
+<p>Saving copies GPU memory into RAM, so release what can be rebuilt (a KV
+cache, for example) before the call.</p>
 <p>Never raises: when there is no snapshot runtime (<cite>fal run</cite>, a local
-process), a snapshot already exists, or the runtime cannot take one
-within <cite>timeout</cite> seconds, this returns <cite>RestoreOutcome.SKIPPED</cite>, logs the
-reason to stderr, and the runner continues cold.</p>
+process), a snapshot already exists, GPU memory in use does not fit in
+the available RAM, or the runtime cannot take a snapshot within
+<cite>timeout</cite> seconds, this returns <cite>RestoreOutcome.SKIPPED</cite>, logs the reason
+to stderr, and the runner continues cold. The same text is on the
+returned outcome’s <cite>reason</cite>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#fal.experimental.RestoreOutcome" title="fal.experimental._restore.RestoreOutcome"><code class="xref py py-class docutils literal notranslate"><span class="pre">RestoreOutcome</span></code></a></span></p>
