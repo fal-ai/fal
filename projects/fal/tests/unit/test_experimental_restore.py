@@ -1,3 +1,5 @@
+import io
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -12,6 +14,8 @@ from fal.toolkit.file.providers import fal as fal_provider
 
 def install_hook(monkeypatch, hook):
     monkeypatch.setattr(sys.modules["__main__"], "checkpoint", hook, raising=False)
+    # Keep the outcome independent of the machine running the tests.
+    monkeypatch.setattr(_restore, "_gpu_and_free_memory", lambda: None)
 
 
 def test_skipped_without_runtime_hook(monkeypatch, capsys):
@@ -75,10 +79,76 @@ def test_runtime_errors_become_skipped(monkeypatch, capsys, error):
     assert repr(error) in capsys.readouterr().err
 
 
+def test_skipped_outcome_carries_latest_reason(monkeypatch, capsys):
+    install_hook(monkeypatch, lambda timeout: "skipped")
+    outcome = restore()
+    assert outcome.reason == "a snapshot already exists"
+    assert outcome.reason in capsys.readouterr().err
+
+    monkeypatch.setattr(_restore, "_gpu_and_free_memory", lambda: (241.2, 218.8))
+    outcome = restore()
+    assert outcome is RestoreOutcome.SKIPPED
+    assert "only 218.8 GiB is available" in outcome.reason
+
+
+@pytest.mark.parametrize("reply", ["resume", "restore"])
+def test_other_outcomes_have_no_reason(monkeypatch, reply):
+    install_hook(monkeypatch, lambda timeout: "skipped")
+    restore()
+    install_hook(monkeypatch, lambda timeout: reply)
+    assert restore().reason is None
+
+
 def test_unknown_reply_becomes_skipped(monkeypatch, capsys):
     install_hook(monkeypatch, lambda timeout: "corrupt")
     assert restore() is RestoreOutcome.SKIPPED
     assert "'corrupt'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "memory, expected",
+    [
+        ((241.2, 218.8), RestoreOutcome.SKIPPED),
+        ((217.2, 218.8), RestoreOutcome.SKIPPED),
+        ((215.2, 218.8), RestoreOutcome.SAVED),
+        (None, RestoreOutcome.SAVED),
+    ],
+)
+def test_skips_when_gpu_memory_exceeds_ram(monkeypatch, capsys, memory, expected):
+    calls = []
+
+    def hook(timeout):
+        calls.append(timeout)
+        return "resume"
+
+    install_hook(monkeypatch, hook)
+    monkeypatch.setattr(_restore, "_gpu_and_free_memory", lambda: memory)
+
+    assert restore() is expected
+    skipped = expected is RestoreOutcome.SKIPPED
+    assert bool(calls) is not skipped
+    assert ("GiB is available" in capsys.readouterr().err) is skipped
+
+
+def test_sums_memory_of_all_gpus(monkeypatch):
+    monkeypatch.setattr(
+        _restore.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "1024\n2048\n"),
+    )
+    monkeypatch.setattr(
+        "builtins.open",
+        lambda path: io.StringIO("MemTotal: 9 kB\nMemAvailable: 4194304 kB\n"),
+    )
+    assert _restore._gpu_and_free_memory() == (3.0, 4.0)
+
+
+def test_memory_is_unknown_without_gpu_tools(monkeypatch):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("nvidia-smi")
+
+    monkeypatch.setattr(_restore.subprocess, "run", missing)
+    assert _restore._gpu_and_free_memory() is None
 
 
 def valid_token():
