@@ -73,6 +73,26 @@ def _rm(args):
     _get_fs(args).rm(args.path)
 
 
+def _usage(args):
+    from rich.filesize import decimal
+
+    usage = _get_fs(args)._request("GET", "/files/usage").json()
+    if "used_bytes" not in usage:
+        args.console.print(
+            f"Used: {decimal(usage['size_bytes'], precision=2)} (/data only)"
+        )
+        return
+    used = usage["used_bytes"]
+    quota = usage.get("quota_bytes")
+    if quota:
+        args.console.print(
+            f"Used: {decimal(used, precision=2)} of {decimal(quota, precision=2)} "
+            f"({used / quota * 100:.1f}%)"
+        )
+    else:
+        args.console.print(f"Used: {decimal(used, precision=2)} (no quota)")
+
+
 def add_parser(main_subparsers, parents):
     files_help = "Manage fal files."
     parser = main_subparsers.add_parser(
@@ -175,3 +195,12 @@ def add_parser(main_subparsers, parents):
         "path", type=str, help="Remote path"
     ).completer = _complete_remote_path  # type: ignore[attr-defined]
     rm_parser.set_defaults(func=_rm)
+
+    usage_help = "Show storage usage and quota."
+    usage_parser = subparsers.add_parser(
+        "usage",
+        description=usage_help,
+        help=usage_help,
+        parents=parents,
+    )
+    usage_parser.set_defaults(func=_usage)
