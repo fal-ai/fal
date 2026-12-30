@@ -257,7 +257,11 @@ def _serves(alias: AliasInfo | None, revision: str) -> bool:
 
 
 def _follow_rollout(
-    args, connection: FalServerlessConnection, alias_info: AliasInfo, detach: bool
+    args,
+    connection: FalServerlessConnection,
+    alias_info: AliasInfo,
+    detach: bool,
+    done: str,
 ) -> None:
     from fal.console.icons import get_check_icon
 
@@ -272,9 +276,12 @@ def _follow_rollout(
     if not runners:
         console.print("No runners are up. Each revision starts on its first request.")
     elif detach:
-        status = _command_hint(f"versions status {args.app_name}", args.env, args.team)
+        runners_hint = _command_hint(
+            f"apps runners {args.app_name}", args.env, args.team
+        )
         console.print(
-            f"Runners start in the background. Check with `{status}`.", markup=False
+            f"Runners start in the background. Check with `{runners_hint}`.",
+            markup=False,
         )
         return
     else:
@@ -300,9 +307,7 @@ def _follow_rollout(
                         "setup failed"
                     )
 
-    console.print(
-        f"{get_check_icon(console)} Deployed successfully", style="bold green"
-    )
+    console.print(f"{get_check_icon(console)} {done}", style="bold green")
 
 
 def _deploy(args):
@@ -348,7 +353,9 @@ def _deploy(args):
                 environment_name=args.env,
                 revisions=revisions,
             )
-        _follow_rollout(args, connection, alias_info, args.detach)
+        _follow_rollout(
+            args, connection, alias_info, args.detach, "Deployed successfully"
+        )
 
 
 def _add_deploy_parser(subparsers, parents):
@@ -398,7 +405,7 @@ def _rollback(args):
         alias_info = connection.create_alias(
             args.app_name, current.revision, None, environment_name=args.env
         )
-        _follow_rollout(args, connection, alias_info, detach=False)
+        _follow_rollout(args, connection, alias_info, False, "Rolled back successfully")
 
 
 def _add_rollback_parser(subparsers, parents):

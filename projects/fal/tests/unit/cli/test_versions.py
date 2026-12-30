@@ -113,6 +113,29 @@ def test_deploy_waits_for_the_canary_runner(mock_get_client, mock_sleep):
 
 @patch("fal.cli.versions.time.sleep")
 @patch("fal.cli.versions.get_client")
+def test_deploy_waits_for_every_new_revision(mock_get_client, mock_sleep):
+    split = _alias(revisions={"v1": 80, "v2": 10, "v3": 10})
+    connection = _mock_connection(mock_get_client, split)
+    connection.list_alias_runners.side_effect = [
+        [_runner("v1")],
+        [_runner("v1"), _runner("v2")],
+        [_runner("v1"), _runner("v2"), _runner("v3")],
+    ]
+
+    args = parse_args(["versions", "deploy", "myapp", "v1@80", "v2@10", "v3@10"])
+    args.console = MagicMock()
+    args.func(args)
+
+    printed = _printed(args.console)
+    assert printed.index("Runner for revision v2 up.") < printed.index(
+        "Runner for revision v3 up."
+    )
+    assert printed[-1].endswith("Deployed successfully")
+    assert mock_sleep.call_count == 2
+
+
+@patch("fal.cli.versions.time.sleep")
+@patch("fal.cli.versions.get_client")
 def test_deploy_fails_when_the_canary_is_removed(mock_get_client, _sleep):
     connection = _mock_connection(
         mock_get_client, _alias(revisions={"v1": 90, "v2": 10})
@@ -163,6 +186,7 @@ def test_rollback_returns_to_the_current_revision(mock_get_client):
     connection.create_alias.assert_called_once_with(
         "myapp", "v1", None, environment_name=None
     )
+    assert _printed(args.console)[-1].endswith("Rolled back successfully")
 
 
 @patch("fal.cli.versions.get_client")
