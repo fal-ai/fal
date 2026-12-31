@@ -33,9 +33,13 @@ def _queue_size(args):
 
     data = resp.json()
     size = data.get("size", data.get("queue_size", 0))
+    in_progress = data.get("in_progress")
 
     if args.output == "json":
         output = {"size": size}
+
+        if in_progress is not None:
+            output["in_progress"] = in_progress
 
         if data.get("by_user") is not None:
             output["by_user"] = data["by_user"]
@@ -55,11 +59,17 @@ def _queue_size(args):
             args.console.print(table)
 
         args.console.print(f"Total queue size: {size}")
+        if in_progress is not None:
+            args.console.print(
+                f"Active requests: {in_progress} "
+                "(including requests waiting for a runner)"
+            )
 
 
 def _queue_flush(args):
     from fal.api.client import SyncServerlessClient
     from fal.api.deploy import _get_user
+    from fal.flags import FAL_QUEUE_RUN_HOST
 
     client = SyncServerlessClient(host=args.host, team=args.team)._create_rest_client()
     user = _get_user(client)
@@ -80,7 +90,15 @@ def _queue_flush(args):
             detail = resp.text
         raise RuntimeError(f"Failed to flush queue: {detail}")
 
-    args.console.print("Queue flushed successfully.")
+    cancel_url = (
+        f"https://{FAL_QUEUE_RUN_HOST}/{user.username}/{args.app_name}"
+        "/requests/<request-id>/cancel"
+    )
+    args.console.print(
+        "Waiting requests flushed. Running requests are not cancelled. "
+        "On older servers, requests waiting for a runner may survive. "
+        f"Cancel one by request ID with PUT {cancel_url}."
+    )
 
 
 def add_parser(main_subparsers, parents):
@@ -99,7 +117,7 @@ def add_parser(main_subparsers, parents):
         parser_class=FalClientParser,
     )
 
-    size_help = "Get queue size for an application."
+    size_help = "Show waiting queue size and active requests (including runner waits)."
     size_parser = subparsers.add_parser(
         "size",
         description=size_help,
@@ -114,11 +132,16 @@ def add_parser(main_subparsers, parents):
         "--by-user",
         action="store_true",
         default=False,
-        help="Group queue size by user.",
+        help="Group waiting queue size by user.",
     )
     size_parser.set_defaults(func=_queue_size)
 
-    flush_help = "Flush all pending requests in an application queue."
+    flush_help = (
+        "Flush waiting requests (including scheduled retries). Running requests "
+        "are not cancelled; on older servers, requests waiting for a runner may "
+        "survive. Cancel a single request by ID with PUT "
+        "/<owner>/<app>/requests/<request-id>/cancel."
+    )
     flush_parser = subparsers.add_parser(
         "flush",
         description=flush_help,
@@ -134,8 +157,8 @@ def add_parser(main_subparsers, parents):
         default=None,
         type=str,
         help=(
-            "Only flush requests from this user ID. "
-            "If not provided, all requests will be flushed."
+            "Only flush waiting requests from this user ID. "
+            "If not provided, all waiting requests are flushed."
         ),
     )
     flush_parser.set_defaults(func=_queue_flush)
