@@ -409,7 +409,8 @@ class File(BaseModel):
         """Upload the file at `path`.
 
         `extra_headers` are sent with the upload if the repository supports them,
-        and ignored otherwise.
+        and ignored otherwise. An app that signs the file itself unless the CDN
+        does must use `reserve`, which tells it before the file is sent.
         """
         file_path = Path(path)
         if not file_path.exists():
