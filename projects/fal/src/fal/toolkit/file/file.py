@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass, field
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
-from typing import Any, Callable, Optional
+from typing import Any, Callable, ClassVar, Optional
 from urllib.parse import urlparse
 from zipfile import ZipFile
 
@@ -249,6 +249,9 @@ class File(BaseModel):
         exclude=True,
         repr=False,
     )
+    # Not a pydantic private attribute: that would change how every File subclass is
+    # built, pickled and compared. from_path overrides it on the instance.
+    _cdn_signing_requested: ClassVar[bool] = False
 
     # Pydantic custom validator for input type conversion
     if IS_PYDANTIC_V2:
@@ -401,7 +404,13 @@ class File(BaseModel):
         request: Optional[Request] = None,
         save_kwargs: Optional[dict] = None,
         fallback_save_kwargs: Optional[dict] = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> File:
+        """Upload the file at `path`.
+
+        `extra_headers` are sent with the upload if the repository supports them,
+        and ignored otherwise.
+        """
         file_path = Path(path)
         if not file_path.exists():
             raise FileNotFoundError(f"File {file_path} does not exist")
@@ -456,22 +465,31 @@ class File(BaseModel):
         save_kwargs.setdefault("content_type", content_type)
         fallback_save_kwargs.setdefault("content_type", content_type)
 
-        url, data = _try_with_fallback(
-            "save_file",
-            [file_path],
+        save = partial(
+            _try_with_fallback,
             repository=repository,
             fallback_repository=fallback_repository,
             save_kwargs=save_kwargs,
             fallback_save_kwargs=fallback_save_kwargs,
         )
+        cdn_signing_requested = False
+        if extra_headers:
+            url, data, cdn_signing_requested = save(
+                "_save_file_with_headers", [file_path, extra_headers]
+            )
+        else:
+            url, data = save("save_file", [file_path])
 
-        return cls(
+        file = cls(
             url=url,
             file_data=data.data if data else None,
             content_type=content_type,
             file_name=file_path.name,
             file_size=file_path.stat().st_size,
         )
+        if cdn_signing_requested:
+            file.__dict__["_cdn_signing_requested"] = True
+        return file
 
     @classmethod
     async def from_path_async(
