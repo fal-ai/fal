@@ -86,12 +86,13 @@ class LocalFileRepository(FileRepository):
     ) -> str:
         """Return the URL once accepted, or once on the CDN when waiting."""
         headers = _headers(data.content_type, object_lifecycle_preference)
-        return upload(
+        url, _ = upload(
             data.file_name,
             data.data,
             headers,
             wait_for_completion=wait_for_completion,
         )
+        return url
 
     @_or_direct
     def save_file(
@@ -106,21 +107,52 @@ class LocalFileRepository(FileRepository):
         wait_for_completion: bool = False,
     ) -> tuple[str, FileData | None]:
         """Stream large files; small ones are read once and returned as FileData."""
+        url, data, _ = self._upload_file(
+            file_path,
+            {},
+            content_type=content_type,
+            multipart=multipart,
+            multipart_threshold=multipart_threshold,
+            object_lifecycle_preference=object_lifecycle_preference,
+            wait_for_completion=wait_for_completion,
+        )
+        return url, data
+
+    @_or_direct
+    def _save_file_with_headers(
+        self, file_path: str | Path, extra_headers: dict[str, str], **kwargs: Any
+    ) -> tuple[str, FileData | None, bool]:
+        return self._upload_file(file_path, extra_headers, **kwargs)
+
+    def _upload_file(
+        self,
+        file_path: str | Path,
+        extra_headers: dict[str, str],
+        *,
+        content_type: str,
+        multipart: bool | None = None,
+        multipart_threshold: int | None = None,
+        multipart_chunk_size: int | None = None,
+        multipart_max_concurrency: int | None = None,
+        object_lifecycle_preference: dict[str, str] | None = None,
+        wait_for_completion: bool = False,
+    ) -> tuple[str, FileData | None, bool]:
         path = Path(file_path)
         if multipart is None:
             threshold = multipart_threshold or MultipartUploadV3.MULTIPART_THRESHOLD
             multipart = path.stat().st_size > threshold
         headers = _headers(content_type, object_lifecycle_preference)
-        if multipart:
-            url = upload(
-                path.name, path, headers, wait_for_completion=wait_for_completion
-            )
-            return url, None
-        data = FileData(path.read_bytes(), content_type, path.name)
-        url = upload(
-            path.name, data.data, headers, wait_for_completion=wait_for_completion
+        headers.update(extra_headers)
+        data = None
+        if not multipart:
+            data = FileData(path.read_bytes(), content_type, path.name)
+        url, cdn_signing_requested = upload(
+            path.name,
+            path if data is None else data.data,
+            headers,
+            wait_for_completion=wait_for_completion,
         )
-        return url, data
+        return url, data, cdn_signing_requested
 
     @_or_direct
     def reserve(
@@ -240,4 +272,5 @@ def _upload_with_policy(
     }
     if request_id := _request_id(request):
         headers["X-Fal-Request-ID"] = request_id
-    return upload(name, content, headers, request=request)
+    url, _ = upload(name, content, headers, request=request)
+    return url

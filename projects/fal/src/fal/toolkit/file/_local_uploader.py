@@ -75,9 +75,10 @@ def upload(
     *,
     wait_for_completion: bool = False,
     request: Any = None,
-) -> str:
-    """Return the URL once the complete body is durably accepted, or once the
-    CDN has it when waiting for completion.
+) -> tuple[str, bool]:
+    """Return the URL, and whether the CDN was asked to sign the file, once the
+    complete body is durably accepted, or once the CDN has it when waiting for
+    completion.
 
     A rejected submission is replayed briefly; a file is reopened for each
     attempt.
@@ -89,10 +90,10 @@ def upload(
         "Content-Length": str(size),
     }
     with _new_client() as http:
-        upload_id, file_url = _accept(http, content, headers)
+        upload_id, file_url, cdn_signing_requested = _accept(http, content, headers)
         if wait_for_completion:
             _wait_for_completion(http, upload_id)
-    return file_url
+    return file_url, cdn_signing_requested
 
 
 def upload_stream(
@@ -107,7 +108,7 @@ def upload_stream(
     """
     with _new_client() as http:
         session_id, _, _ = _open_session(http, file_name, headers)
-        upload_id, file_url = _send(http, session_id, chunks)
+        upload_id, file_url, _ = _send(http, session_id, chunks)
         if wait_for_completion:
             _wait_for_completion(http, upload_id)
     return file_url
@@ -163,7 +164,7 @@ def _with_request_headers(
 
 def _accept(
     http: httpx.Client, content: bytes | Path, headers: dict[str, str]
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     for delay in _REJECTION_DELAYS:
         try:
             return _submit(http, content, headers)
@@ -174,7 +175,7 @@ def _accept(
 
 def _submit(
     http: httpx.Client, content: bytes | Path, headers: dict[str, str]
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     body: bytes | Iterator[bytes] = (
         content if isinstance(content, bytes) else _chunks(content)
     )
@@ -190,13 +191,12 @@ def _open_session(
         "X-Fal-File-Name": _header_file_name(file_name),
     }
     response = _request(http, "POST", "/v1/upload-sessions", 201, headers=headers)
-    session_id, url = _receipt(response, "receiving")
-    return session_id, url, response.json().get("cdn_signing_requested") is True
+    return _receipt(response, "receiving")
 
 
 def _send(
     http: httpx.Client, session_id: str, chunks: Iterable[bytes]
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     """Accept only on an explicit finish carrying the final byte count; any
     failure, including a raising producer, aborts the session.
     """
@@ -270,11 +270,17 @@ def _request(
     return response
 
 
-def _receipt(response: httpx.Response, state: str) -> tuple[str, str]:
+def _receipt(response: httpx.Response, state: str) -> tuple[str, str, bool]:
+    """The ID, the URL, and whether the CDN was asked to sign the file, which older
+    uploaders leave out."""
     try:
         result = response.json()
         if result["state"] == state:
-            return result["upload_id"], result["file_url"]
+            return (
+                result["upload_id"],
+                result["file_url"],
+                result.get("cdn_signing_requested") is True,
+            )
     except (ValueError, KeyError, TypeError):
         pass
     raise LocalUploadError("Local uploader returned an invalid response.")

@@ -811,6 +811,51 @@ def test_reserve_reports_cdn_signing_for_selected_destination(
     assert headers["x-fal-request-id"] == "rid"
 
 
+@pytest.mark.parametrize(
+    "response,signed",
+    [
+        (httpx.Response(202, json={**ACCEPTED, "cdn_signing_requested": True}), True),
+        (httpx.Response(202, json={**ACCEPTED, "cdn_signing_requested": False}), False),
+        (httpx.Response(202, json=ACCEPTED), False),  # older uploader
+        (httpx.Response(403), False),  # uploaded directly instead
+    ],
+)
+@pytest.mark.parametrize("multipart", [True, False])
+def test_from_path_reports_whether_the_cdn_was_asked_to_sign(
+    monkeypatch, local_upload, transport, tmp_path, response, signed, multipart
+):
+    requests = transport(_respond(response))
+    direct = Mock(return_value=("https://direct/file", None))
+    monkeypatch.setattr(remote.FalFileRepositoryV3, "save_file", direct)
+    path = tmp_path / "out.mp4"
+    path.write_bytes(b"mp4")
+    file = files.File.from_path(
+        path,
+        content_type="video/mp4",
+        multipart=multipart,
+        extra_headers={"x-fal-provenance": "true"},
+    )
+    assert file._cdn_signing_requested is signed
+    assert requests[0].headers["x-fal-provenance"] == "true"
+    assert direct.called is (response.status_code == 403)
+    if files.IS_PYDANTIC_V2 or not signed:
+        assert "_cdn_signing_requested" not in json.loads(file.json())
+
+
+def test_from_path_without_the_uploader_ignores_extra_headers(
+    monkeypatch, local_upload, tmp_path
+):
+    monkeypatch.delenv("FAL_USE_LOCAL_UPLOADER")
+    calls = _fake_cdn(monkeypatch)
+    path = tmp_path / "out.mp4"
+    path.write_bytes(b"mp4")
+    file = files.File.from_path(path, extra_headers={"x-fal-provenance": "true"})
+    assert file.url == "https://v3.fal.media/out"
+    assert file._cdn_signing_requested is False
+    assert not any(call.has_header("X-fal-provenance") for call in calls)
+    assert not local_upload
+
+
 def test_ambient_provenance_does_not_sign_an_unselected_output(
     local_upload, transport, caller
 ):

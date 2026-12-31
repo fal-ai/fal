@@ -93,3 +93,10 @@ class FileRepository:
             multipart_max_concurrency=multipart_max_concurrency,
             object_lifecycle_preference=object_lifecycle_preference,
         ), data
+
+    def _save_file_with_headers(
+        self, file_path: str | Path, extra_headers: dict[str, str], **kwargs: Any
+    ) -> tuple[str, FileData | None, bool]:
+        """`save_file`, and whether the CDN was asked to sign the file. Repositories
+        that send no extra headers never ask."""
+        return (*self.save_file(file_path, **kwargs), False)
